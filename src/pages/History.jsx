@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
-import { useAuth } from '@clerk/clerk-react';
+import { supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import {
   Clock,
   Search,
@@ -42,7 +43,10 @@ const FILTER_OPTIONS = ['All', 'X', 'LinkedIn', 'Instagram', 'Facebook', 'Reddit
 
 export default function History() {
   const { addToast } = useToast();
-  const { userId } = useAuth();
+  const [userId, setUserId] = useState(null);
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id));
+  }, []);
   const [historyItems, setHistoryItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -53,11 +57,8 @@ export default function History() {
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        const res = await fetch(`/api/history?userId=${userId || 'default_user'}`);
-        if (res.ok) {
-          const data = await res.json();
-          setHistoryItems(data);
-        }
+        const data = await apiFetch(`/api/history`);
+        setHistoryItems(data);
       } catch (err) {
         console.error('Failed to load history', err);
       } finally {

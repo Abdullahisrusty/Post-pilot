@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@clerk/clerk-react';
+import { supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import {
   Sparkles,
   Send,
@@ -120,7 +121,10 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 export default function Dashboard() {
   const navigate = useNavigate();
   const { addToast } = useToast();
-  const { userId } = useAuth();
+  const [userId, setUserId] = useState(null);
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id));
+  }, []);
 
   const [connections, setConnections] = useState({});
   useEffect(() => {
@@ -278,7 +282,8 @@ export default function Dashboard() {
 
     try {
       const payload = {
-        userId: userId || 'default_user',
+        // userId is derived server-side from the JWT; not sent from client.
+        userId,
         // In a real app, you might publish different content to different platforms.
         // For MVP, we send the content of the first generated card or a combined text,
         // or we change the backend to accept an array of { platform, text }.
@@ -288,12 +293,10 @@ export default function Dashboard() {
         platforms: selectedPlatforms,
       };
 
-      const res = await fetch('/api/publish', {
+      const data = await apiFetch('/api/publish', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
       
       if (data.success) {
         const hasErrors = data.results?.some(r => r.status === 'error');

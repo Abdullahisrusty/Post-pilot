@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useAuth } from '@clerk/clerk-react';
-import { 
-  Link2, 
+import { supabase } from '../lib/supabase';
+import {
+  Link2,
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
@@ -13,7 +13,14 @@ import './Integrations.css';
 export default function Integrations() {
   const { addToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { userId } = useAuth();
+  const [userId, setUserId] = useState(null);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUserId(data.user?.id);
+    });
+  }, []);
+
   const [connections, setConnections] = useState(() => {
     const saved = localStorage.getItem('postpilot_connections');
     if (saved) return JSON.parse(saved);

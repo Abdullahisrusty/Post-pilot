@@ -8,6 +8,7 @@ import { generateMediaHandler, serveMediaHandler } from './media.js';
 import authRouter from './auth.js';
 import publishRouter from './publish.js';
 import { getPosts } from './db.js';
+import { requireAuth, supabaseServer } from './supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +26,7 @@ const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY
 });
 
-app.post('/api/generate', async (req, res) => {
+app.post('/api/generate', requireAuth, async (req, res) => {
   try {
     const { content, platforms, tone } = req.body;
     
@@ -89,13 +90,24 @@ Return ONLY valid JSON. Do not include markdown formatting like \`\`\`json.`;
 app.use('/api/auth', authRouter);
 
 // Publish Route
-app.use('/api/publish', publishRouter);
+app.use('/api/publish', requireAuth, publishRouter);
 
 // History Route
-app.get('/api/history', async (req, res) => {
-  const { userId } = req.query;
+app.get('/api/history', requireAuth, async (req, res) => {
+  const userId = req.userId;
   const posts = await getPosts(userId);
   res.json(posts);
+});
+
+// Protected profile endpoint
+app.get('/api/me', requireAuth, async (req, res) => {
+  const { data, error } = await supabaseServer
+    .from('profiles')
+    .select('*')
+    .eq('id', req.userId)
+    .single();
+  if (error) return res.status(404).json({ error: 'Profile not found' });
+  res.json(data);
 });
 
 // New Media Generation Routes

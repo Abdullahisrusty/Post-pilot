@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { UserButton, useUser } from '@clerk/clerk-react';
+import { supabase } from '../lib/supabase';
 import {
   LayoutDashboard,
   MessageSquare,
@@ -13,9 +13,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
+  LogOut,
   X
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import './Sidebar.css';
 
 const navItems = [
@@ -31,8 +32,19 @@ const navItems = [
 
 export default function Sidebar({ isOpen, onClose }) {
   const navigate = useNavigate();
-  const { user } = useUser();
   const [collapsed, setCollapsed] = useState(false);
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data.user);
+    });
+  }, []);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    navigate('/login');
+  };
 
   return (
     <>
@@ -85,14 +97,53 @@ export default function Sidebar({ isOpen, onClose }) {
         )}
 
         <div className="sidebar-footer" style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px' }}>
-          <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: { width: '100%', display: 'flex', justifyContent: 'flex-start' } } }} />
-          {!collapsed && (
-            <div className="sidebar-user-info" style={{ overflow: 'hidden' }}>
-              <span className="sidebar-user-name" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                {user?.fullName || user?.primaryEmailAddress?.emailAddress || 'User'}
-              </span>
-              <span className="sidebar-user-plan" style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>Pro Plan</span>
-            </div>
+          {!collapsed ? (
+            <>
+              <div className="sidebar-user-info" style={{ overflow: 'hidden', flex: 1 }}>
+                <span className="sidebar-user-name" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                  {user?.user_metadata?.full_name || user?.email || 'User'}
+                </span>
+                <span className="sidebar-user-plan" style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  {user?.email || ''}
+                </span>
+              </div>
+              <button
+                onClick={handleLogout}
+                style={{
+                  padding: '8px',
+                  borderRadius: '6px',
+                  background: 'transparent',
+                  border: '1px solid var(--border-primary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--text-secondary)',
+                }}
+                title="Sign out"
+              >
+                <LogOut size={16} />
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={handleLogout}
+              style={{
+                padding: '8px',
+                borderRadius: '6px',
+                background: 'transparent',
+                border: '1px solid var(--border-primary)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--text-secondary)',
+                width: '100%',
+              }}
+              title="Sign out"
+            >
+              <LogOut size={16} />
+            </button>
           )}
         </div>
       </aside>
