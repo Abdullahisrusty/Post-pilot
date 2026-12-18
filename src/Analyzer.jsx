@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Check, Folder, Menu, X } from "lucide-react";
 import "./analyzer.css";
 import IdeaForm from "./components/analyzer/IdeaForm.jsx";
 import AnalysisResults from "./components/analyzer/AnalysisResults.jsx";
@@ -8,10 +8,36 @@ import FloatingPlatformsRig from "./components/analyzer/FloatingPlatformsRig.jsx
 import InstagramConnectModal from "./components/analyzer/InstagramConnectModal.jsx";
 import RecentHistoryBar from "./components/analyzer/RecentHistoryBar.jsx";
 import ConnectAccountsView from "./components/analyzer/ConnectAccountsView.jsx";
+import ABComparisonResults from "./components/analyzer/ABComparisonResults.jsx";
+import AppMenuDrawer from "./components/analyzer/AppMenuDrawer.jsx";
+import PricingModal from "./components/analyzer/PricingModal.jsx";
+import ProjectsView from "./components/analyzer/ProjectsView.jsx";
+import PlannerView from "./components/analyzer/PlannerView.jsx";
+import StudioView from "./components/analyzer/StudioView.jsx";
+import InsightsView from "./components/analyzer/InsightsView.jsx";
+import ClipperView from "./components/analyzer/ClipperView.jsx";
+import { readVideoClipMetadata } from "./components/analyzer/videoUtils.js";
+import {
+  PROJECTS_STORAGE_KEY,
+  createProjectRecord,
+  createSampleProjects,
+  deriveProjectTitle,
+  serializeClipForProject,
+} from "./components/analyzer/projectsStore.js";
 
 const IG_STORAGE_KEY = "postpilot_ig_profile_v1";
 const HISTORY_STORAGE_KEY = "postpilot_history_v1";
 const CONNECTED_PLATFORMS_KEY = "postpilot_connected_platforms_v1";
+const SETTINGS_STORAGE_KEY = "postpilot_settings_v1";
+const DEFAULT_SETTINGS = {
+  theme: "light",
+  themeExplicit: false,
+  glassMotion: true,
+  defaultNiche: "",
+  defaultBand: "",
+  autoOpenLab: false,
+  selectedPlanId: "free",
+};
 const MAX_HISTORY_ITEMS = 6;
 
 function loadStoredJson(key, fallback) {
@@ -23,7 +49,7 @@ function loadStoredJson(key, fallback) {
   }
 }
 
-function buildIdeaPayload(ideaText, clip, igProfile, connectedPlatforms) {
+function buildIdeaPayload(ideaText, captionText, clip, igProfile, connectedPlatforms) {
   const parts = [];
   const trimmedIdea = ideaText.trim();
 
@@ -33,6 +59,10 @@ function buildIdeaPayload(ideaText, clip, igProfile, connectedPlatforms) {
     parts.push(
       `Evaluate this full attached short-form video clip ("${clip.name}") based on its measured visual pacing, hook movement, audio opening, duration, and aspect ratio. Infer its niche independently (even if it differs from any linked account) and give a blunt verdict on hook, format, length, caption, and realistic views.`
     );
+  }
+
+  if (captionText && captionText.trim()) {
+    parts.push(`[Draft caption / title: "${captionText.trim()}"]`);
   }
 
   if (clip) {
@@ -72,25 +102,67 @@ function buildIdeaPayload(ideaText, clip, igProfile, connectedPlatforms) {
 }
 
 export default function Analyzer() {
+  const [settings, setSettings] = useState(() => {
+    const stored = loadStoredJson(SETTINGS_STORAGE_KEY, {});
+    return {
+      ...DEFAULT_SETTINGS,
+      ...stored,
+      theme: stored.themeExplicit ? stored.theme : DEFAULT_SETTINGS.theme,
+    };
+  });
   const [activeView, setActiveView] = useState("analyzer");
   const [idea, setIdea] = useState("");
-  const [band, setBand] = useState("");
-  const [niche, setNiche] = useState("");
+  const [ideaB, setIdeaB] = useState("");
+  const [abOpen, setAbOpen] = useState(false);
+  const [labOpen, setLabOpen] = useState(() =>
+    Boolean(loadStoredJson(SETTINGS_STORAGE_KEY, {}).autoOpenLab)
+  );
+  const [caption, setCaption] = useState("");
+  const [band, setBand] = useState(() => loadStoredJson(SETTINGS_STORAGE_KEY, {}).defaultBand || "");
+  const [niche, setNiche] = useState(() => loadStoredJson(SETTINGS_STORAGE_KEY, {}).defaultNiche || "");
   const [clip, setClip] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [abComparison, setAbComparison] = useState(null);
   const [submittedWithBaseline, setSubmittedWithBaseline] = useState(false);
   const [igModalOpen, setIgModalOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pricingOpen, setPricingOpen] = useState(false);
   const [igProfile, setIgProfile] = useState(() => loadStoredJson(IG_STORAGE_KEY, null));
   const [connectedPlatforms, setConnectedPlatforms] = useState(() =>
     loadStoredJson(CONNECTED_PLATFORMS_KEY, [])
   );
   const [history, setHistory] = useState(() => loadStoredJson(HISTORY_STORAGE_KEY, []));
   const [activeHistoryId, setActiveHistoryId] = useState(null);
+  const [projects, setProjects] = useState(() => loadStoredJson(PROJECTS_STORAGE_KEY, []));
+  const [activeProjectId, setActiveProjectId] = useState(null);
+  const [teleprompterProject, setTeleprompterProject] = useState(null);
+  const [toastMsg, setToastMsg] = useState("");
 
   const textareaRef = useRef(null);
   const clipUrlRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [projects]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  function showToast(msg) {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(""), 2400);
+  }
 
   useEffect(() => {
     const previousUrl = clipUrlRef.current;
@@ -107,6 +179,34 @@ export default function Analyzer() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    const theme = settings.theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.glassMotion =
+      settings.glassMotion === false ? "off" : "on";
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [settings]);
+
+  function updateSettings(patch) {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      if ("defaultNiche" in patch && !idea.trim()) {
+        setNiche(patch.defaultNiche || "");
+      }
+      if ("defaultBand" in patch && !result && !abComparison) {
+        setBand(patch.defaultBand || "");
+      }
+      if ("autoOpenLab" in patch) {
+        setLabOpen(Boolean(patch.autoOpenLab));
+      }
+      return next;
+    });
+  }
 
   function saveIgProfile(nextProfile) {
     setIgProfile(nextProfile);
@@ -168,10 +268,28 @@ export default function Analyzer() {
     }
   }
 
+  async function postAnalyzeRequest(ideaPayload, activeBand, nicheText) {
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        idea: ideaPayload,
+        usual_views: activeBand,
+        niche: nicheText,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Unable to analyze this idea right now.");
+    }
+    return data;
+  }
+
   async function submit(e) {
     e.preventDefault();
     setError("");
     setResult(null);
+    setAbComparison(null);
     setActiveHistoryId(null);
 
     if (!idea.trim() && !clip) {
@@ -180,27 +298,31 @@ export default function Analyzer() {
     }
 
     const activeBand = band;
-    const ideaPayload = buildIdeaPayload(idea, clip, igProfile, connectedPlatforms);
-    const ideaLabel = idea.trim() || (clip ? `Clip: ${clip.name}` : "Post idea");
+    const nicheText = niche.trim();
+    const hasBaseline = Boolean(activeBand);
+    const isAbBattle = Boolean(abOpen && ideaB.trim());
+
     setLoading(true);
 
     try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          idea: ideaPayload,
-          usual_views: activeBand,
-          niche: niche.trim(),
-        }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to analyze this idea right now.");
+      if (isAbBattle) {
+        const payloadA = buildIdeaPayload(idea, caption, clip, igProfile, connectedPlatforms);
+        const payloadB = buildIdeaPayload(ideaB, caption, clip, igProfile, connectedPlatforms);
+        const [dataA, dataB] = await Promise.all([
+          postAnalyzeRequest(payloadA, activeBand, nicheText),
+          postAnalyzeRequest(payloadB, activeBand, nicheText),
+        ]);
+        setSubmittedWithBaseline(hasBaseline);
+        setAbComparison({
+          a: { text: idea.trim() || clip?.name || "Variant A", result: dataA },
+          b: { text: ideaB.trim(), result: dataB },
+        });
+        return;
       }
 
-      const hasBaseline = Boolean(activeBand);
+      const ideaPayload = buildIdeaPayload(idea, caption, clip, igProfile, connectedPlatforms);
+      const ideaLabel = idea.trim() || (clip ? `Clip: ${clip.name}` : "Post idea");
+      const data = await postAnalyzeRequest(ideaPayload, activeBand, nicheText);
       const entryId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
       setSubmittedWithBaseline(hasBaseline);
@@ -212,7 +334,7 @@ export default function Analyzer() {
         ideaText: idea,
         ideaLabel: ideaLabel.length > 44 ? `${ideaLabel.slice(0, 44)}…` : ideaLabel,
         band: activeBand,
-        niche: niche.trim(),
+        niche: nicheText,
         hasBaseline,
         result: data,
       });
@@ -225,12 +347,20 @@ export default function Analyzer() {
 
   function handleSelectHistory(item) {
     setError("");
+    setAbComparison(null);
     setIdea(item.ideaText ?? "");
     setBand(item.band ?? "");
     setNiche(item.niche ?? "");
     setSubmittedWithBaseline(Boolean(item.hasBaseline));
     setResult(item.result);
     setActiveHistoryId(item.id);
+  }
+
+  function handlePromoteVariant(variantText, variantData) {
+    setIdea(variantText);
+    setAbOpen(false);
+    setAbComparison(null);
+    setResult(variantData);
   }
 
   function handleRefine() {
@@ -240,9 +370,154 @@ export default function Analyzer() {
 
   function handleReset() {
     setResult(null);
+    setAbComparison(null);
     setError("");
     setSubmittedWithBaseline(false);
     setActiveHistoryId(null);
+  }
+
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+
+  function handleSaveCurrentToProjects() {
+    const clipMeta = serializeClipForProject(clip);
+    if (activeProject) {
+      const updated = {
+        ...activeProject,
+        ideaText: idea,
+        ideaB,
+        caption,
+        niche: niche || result?.niche || activeProject.niche,
+        band,
+        clipMeta: clipMeta || activeProject.clipMeta,
+        result: result || activeProject.result,
+        status: result && activeProject.status === "idea" ? "ready" : activeProject.status,
+        updatedAt: new Date().toISOString(),
+      };
+      setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      showToast(`Updated "${updated.title}"`);
+      return;
+    }
+
+    const created = createProjectRecord({
+      title: deriveProjectTitle(idea, clipMeta),
+      status: result ? "ready" : "idea",
+      ideaText: idea,
+      ideaB,
+      caption,
+      niche: niche || result?.niche || "",
+      band,
+      clipMeta,
+      result: result || null,
+    });
+    setProjects((prev) => [created, ...prev]);
+    setActiveProjectId(created.id);
+    showToast(`Saved "${created.title}" to Projects`);
+  }
+
+  function handleCreateProject(newProj) {
+    setProjects((prev) => [newProj, ...prev]);
+    showToast(`Created "${newProj.title}"`);
+  }
+
+  function handleUpdateProject(updatedProj) {
+    setProjects((prev) => prev.map((p) => (p.id === updatedProj.id ? updatedProj : p)));
+  }
+
+  function handleDuplicateProject(proj) {
+    const copy = createProjectRecord({
+      ...proj,
+      id: undefined,
+      title: `${proj.title} (Copy)`,
+      status: proj.status === "published" ? "scripting" : proj.status,
+      scheduledDate: "",
+      createdAt: undefined,
+      updatedAt: undefined,
+    });
+    setProjects((prev) => [copy, ...prev]);
+    showToast(`Duplicated "${proj.title}"`);
+  }
+
+  function handleDeleteProject(projId) {
+    setProjects((prev) => prev.filter((p) => p.id !== projId));
+    if (activeProjectId === projId) setActiveProjectId(null);
+  }
+
+  function handleSeedSamples() {
+    const samples = createSampleProjects();
+    setProjects((prev) => [...samples, ...prev]);
+    showToast("Loaded 3 sample video projects");
+  }
+
+  function handleOpenProjectInAnalyzer(proj) {
+    setError("");
+    setAbComparison(null);
+    setActiveHistoryId(null);
+    setActiveProjectId(proj.id);
+    setIdea(proj.ideaText || "");
+    setIdeaB(proj.ideaB || "");
+    setAbOpen(Boolean(proj.ideaB));
+    setCaption(proj.caption || "");
+    if (proj.caption) setLabOpen(true);
+    setNiche(proj.niche || "");
+    setBand(proj.band || "");
+    setSubmittedWithBaseline(Boolean(proj.band));
+    setResult(proj.result || null);
+    setActiveView("analyzer");
+  }
+
+  function handleOpenProjectInTeleprompter(proj) {
+    setTeleprompterProject(proj);
+    setActiveView("studio");
+  }
+
+  function handleUseTemplateInAnalyzer(templateText) {
+    setActiveProjectId(null);
+    setResult(null);
+    setAbComparison(null);
+    setError("");
+    setIdea(templateText);
+    setActiveView("analyzer");
+  }
+
+  async function handleSendClipToAnalyzer(clipFile, meta = {}) {
+    setActiveProjectId(null);
+    setResult(null);
+    setAbComparison(null);
+    setError("");
+    if (meta.ideaText) setIdea(meta.ideaText);
+    if (meta.caption) {
+      setCaption(meta.caption);
+      setLabOpen(true);
+    }
+    if (meta.niche) setNiche(meta.niche);
+    setActiveView("analyzer");
+
+    if (clipFile) {
+      try {
+        const clipMeta = await readVideoClipMetadata(clipFile);
+        setClip(clipMeta);
+        showToast("Clip attached to Analyzer");
+      } catch (err) {
+        setError(err.message || "Unable to inspect exported clip.");
+      }
+    }
+  }
+
+  function handleExportWorkspace() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      projects,
+      history,
+      settings,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `postpilot-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Workspace JSON exported");
   }
 
   return (
@@ -264,6 +539,44 @@ export default function Analyzer() {
                 onClick={() => setActiveView("analyzer")}
               >
                 Analyzer
+              </button>
+              <button
+                type="button"
+                className={`pp-nav-pill${activeView === "clipper" ? " is-active" : ""}`}
+                onClick={() => setActiveView("clipper")}
+              >
+                Clipper
+              </button>
+              <button
+                type="button"
+                className={`pp-nav-pill${activeView === "projects" ? " is-active" : ""}`}
+                onClick={() => setActiveView("projects")}
+              >
+                <span>Projects</span>
+                {projects.length > 0 && (
+                  <span className="pp-nav-count">{projects.length}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`pp-nav-pill${activeView === "planner" ? " is-active" : ""}`}
+                onClick={() => setActiveView("planner")}
+              >
+                Planner
+              </button>
+              <button
+                type="button"
+                className={`pp-nav-pill${activeView === "studio" ? " is-active" : ""}`}
+                onClick={() => setActiveView("studio")}
+              >
+                Studio
+              </button>
+              <button
+                type="button"
+                className={`pp-nav-pill${activeView === "insights" ? " is-active" : ""}`}
+                onClick={() => setActiveView("insights")}
+              >
+                Insights
               </button>
               <button
                 type="button"
@@ -297,6 +610,17 @@ export default function Analyzer() {
               </svg>
               <span>{igProfile?.handle ? `@${igProfile.handle}` : "Link Instagram"}</span>
             </button>
+
+            <button
+              type="button"
+              className="pp-menu-btn"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu and settings"
+              aria-expanded={menuOpen}
+              title="Menu, theme & settings"
+            >
+              <Menu size={16} aria-hidden="true" />
+            </button>
           </div>
         </header>
 
@@ -307,6 +631,50 @@ export default function Analyzer() {
               onConnectPlatform={handleConnectPlatform}
               onDisconnectPlatform={handleDisconnectPlatform}
               onBackToAnalyzer={() => setActiveView("analyzer")}
+            />
+          ) : activeView === "clipper" ? (
+            <ClipperView
+              defaultNiche={niche || settings.defaultNiche || ""}
+              onSendClipToAnalyzer={handleSendClipToAnalyzer}
+              onSaveProject={handleCreateProject}
+            />
+          ) : activeView === "projects" ? (
+            <ProjectsView
+              projects={projects}
+              activeProjectId={activeProjectId}
+              hasUnsavedComposerDraft={Boolean(idea.trim() || clip)}
+              onSaveCurrentDraft={handleSaveCurrentToProjects}
+              onCreateProject={handleCreateProject}
+              onUpdateProject={handleUpdateProject}
+              onDuplicateProject={handleDuplicateProject}
+              onDeleteProject={handleDeleteProject}
+              onSeedSamples={handleSeedSamples}
+              onOpenInAnalyzer={handleOpenProjectInAnalyzer}
+              onOpenInTeleprompter={handleOpenProjectInTeleprompter}
+            />
+          ) : activeView === "planner" ? (
+            <PlannerView
+              projects={projects}
+              onUpdateProject={handleUpdateProject}
+              onCreateProject={handleCreateProject}
+              onOpenInAnalyzer={handleOpenProjectInAnalyzer}
+              onOpenProjects={() => setActiveView("projects")}
+            />
+          ) : activeView === "studio" ? (
+            <StudioView
+              projects={projects}
+              initialScriptProject={teleprompterProject}
+              onUseTemplateInAnalyzer={handleUseTemplateInAnalyzer}
+              onCreateProject={handleCreateProject}
+              onUpdateProject={handleUpdateProject}
+            />
+          ) : activeView === "insights" ? (
+            <InsightsView
+              projects={projects}
+              history={history}
+              connectedCount={connectedPlatforms.length}
+              onOpenAnalyzer={() => setActiveView("analyzer")}
+              onOpenProjects={() => setActiveView("projects")}
             />
           ) : (
             <>
@@ -325,9 +693,49 @@ export default function Analyzer() {
                 </div>
               </section>
 
+              {activeProject && (
+                <div className="pp-active-project-bar">
+                  <div className="pp-active-project-info">
+                    <Folder size={13} aria-hidden="true" />
+                    <span>
+                      Editing project: <strong>{activeProject.title}</strong>
+                    </span>
+                  </div>
+                  <div className="pp-active-project-actions">
+                    <button
+                      type="button"
+                      className="pp-mini-link-btn"
+                      onClick={handleSaveCurrentToProjects}
+                    >
+                      Save changes
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-icon-btn"
+                      onClick={() => setActiveProjectId(null)}
+                      title="Detach from project"
+                      aria-label="Detach active project"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <IdeaForm
                 idea={idea}
                 onIdeaChange={setIdea}
+                ideaB={ideaB}
+                onIdeaBChange={setIdeaB}
+                abOpen={abOpen}
+                onToggleAb={() => {
+                  setAbOpen((prev) => !prev);
+                  if (abOpen) setIdeaB("");
+                }}
+                labOpen={labOpen}
+                onToggleLab={() => setLabOpen((prev) => !prev)}
+                caption={caption}
+                onCaptionChange={setCaption}
                 niche={niche}
                 onNicheChange={setNiche}
                 band={band}
@@ -337,6 +745,8 @@ export default function Analyzer() {
                 onClipError={setError}
                 igProfile={igProfile}
                 onOpenIgModal={() => setIgModalOpen(true)}
+                activeProject={activeProject}
+                onSaveDraft={handleSaveCurrentToProjects}
                 loading={loading}
                 textareaRef={textareaRef}
                 onSubmit={submit}
@@ -364,10 +774,21 @@ export default function Analyzer() {
                 </div>
               )}
 
+              {!loading && abComparison && (
+                <ABComparisonResults
+                  comparison={abComparison}
+                  hasBaseline={submittedWithBaseline}
+                  onPromoteVariant={handlePromoteVariant}
+                  onReset={handleReset}
+                />
+              )}
+
               {!loading && result && (
                 <AnalysisResults
                   result={result}
                   hasBaseline={submittedWithBaseline}
+                  activeProject={activeProject}
+                  onSaveToProject={handleSaveCurrentToProjects}
                   onRefine={handleRefine}
                   onReset={handleReset}
                 />
@@ -384,6 +805,39 @@ export default function Analyzer() {
         onUnlink={() => saveIgProfile(null)}
         onClose={() => setIgModalOpen(false)}
       />
+
+      <AppMenuDrawer
+        isOpen={menuOpen}
+        settings={settings}
+        onUpdateSettings={updateSettings}
+        igProfile={igProfile}
+        connectedCount={connectedPlatforms.length}
+        historyCount={history.length}
+        projectsCount={projects.length}
+        activeView={activeView}
+        selectedPlanId={settings.selectedPlanId || "free"}
+        onNavigateView={(viewId) => setActiveView(viewId)}
+        onOpenConnectView={() => setActiveView("connect")}
+        onOpenIgModal={() => setIgModalOpen(true)}
+        onOpenPricing={() => setPricingOpen(true)}
+        onExportWorkspace={handleExportWorkspace}
+        onClearHistory={clearHistory}
+        onClose={() => setMenuOpen(false)}
+      />
+
+      <PricingModal
+        isOpen={pricingOpen}
+        selectedPlanId={settings.selectedPlanId || "free"}
+        onSelectPlan={(planId) => updateSettings({ selectedPlanId: planId })}
+        onClose={() => setPricingOpen(false)}
+      />
+
+      {toastMsg && (
+        <div className="pp-toast pp-glass" role="status" aria-live="polite">
+          <Check size={13} aria-hidden="true" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }

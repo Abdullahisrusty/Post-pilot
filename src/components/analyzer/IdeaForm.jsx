@@ -1,18 +1,40 @@
 import { useRef, useState } from "react";
-import { ArrowRight, Eye, Film, Loader2, Paperclip, Pause, Play, X } from "lucide-react";
+import {
+  ArrowRight,
+  Clock,
+  Eye,
+  Film,
+  FolderPlus,
+  Loader2,
+  Paperclip,
+  Pause,
+  Play,
+  Split,
+  X,
+} from "lucide-react";
 import UsualViewsSelector from "./UsualViewsSelector.jsx";
 import { VIEW_BANDS } from "./constants.js";
 import { readVideoClipMetadata } from "./videoUtils.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 import SafeZonePreviewModal from "./SafeZonePreviewModal.jsx";
 import ClipPulseMap from "./ClipPulseMap.jsx";
+import HookCaptionLab from "./HookCaptionLab.jsx";
 
 /**
- * Primary idea composer with optional video clip attachment, niche, and baseline views selector.
+ * Primary idea composer with optional video clip attachment, Hook & Caption Lab,
+ * A/B hook comparator, niche, and baseline views selector.
  */
 export default function IdeaForm({
   idea,
   onIdeaChange,
+  ideaB,
+  onIdeaBChange,
+  abOpen,
+  onToggleAb,
+  labOpen,
+  onToggleLab,
+  caption,
+  onCaptionChange,
   niche,
   onNicheChange,
   band,
@@ -22,6 +44,8 @@ export default function IdeaForm({
   onClipError,
   igProfile,
   onOpenIgModal,
+  activeProject,
+  onSaveDraft,
   loading,
   textareaRef,
   onSubmit,
@@ -37,6 +61,7 @@ export default function IdeaForm({
   const { ref: glassRef, glassProps } = useLiquidGlass(0.32);
 
   const selectedBand = VIEW_BANDS.find((item) => item.value === band);
+  const isComparing = Boolean(abOpen && ideaB?.trim());
 
   function handleKeyDown(e) {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !loading) {
@@ -196,6 +221,28 @@ export default function IdeaForm({
               <span>{clip ? "Replace video clip" : "Attach video clip"}</span>
             </button>
 
+            <button
+              type="button"
+              className={`pp-attach-btn${labOpen ? " is-active" : ""}`}
+              onClick={onToggleLab}
+              aria-expanded={labOpen}
+              disabled={loading}
+            >
+              <Clock size={13} aria-hidden="true" />
+              <span>Hook &amp; Caption</span>
+            </button>
+
+            <button
+              type="button"
+              className={`pp-attach-btn${abOpen ? " is-active" : ""}`}
+              onClick={onToggleAb}
+              aria-expanded={abOpen}
+              disabled={loading}
+            >
+              <Split size={13} aria-hidden="true" />
+              <span>{abOpen ? "Remove B" : "Compare A/B"}</span>
+            </button>
+
             {igProfile?.handle && (
               <button
                 type="button"
@@ -325,6 +372,35 @@ export default function IdeaForm({
             )}
           </div>
         )}
+
+        {abOpen && (
+          <div className="pp-ab-composer">
+            <div className="pp-field-header">
+              <label htmlFor="post-idea-b-input" className="pp-label">
+                Variant B hook or angle <span className="pp-optional-badge">side-by-side battle</span>
+              </label>
+            </div>
+            <textarea
+              id="post-idea-b-input"
+              className="pp-textarea pp-textarea-compact"
+              rows={3}
+              value={ideaB}
+              onChange={(e) => onIdeaBChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              disabled={loading}
+              placeholder="Write a sharper opening hook or alternate format to compare against your main idea..."
+            />
+          </div>
+        )}
+
+        {labOpen && (
+          <HookCaptionLab
+            idea={idea}
+            caption={caption}
+            onCaptionChange={onCaptionChange}
+            disabled={loading}
+          />
+        )}
       </div>
 
       <div className="pp-composer-meta">
@@ -363,19 +439,34 @@ export default function IdeaForm({
           )}
         </span>
 
-        <button type="submit" className="pp-btn-primary" disabled={loading} aria-busy={loading}>
-          {loading ? (
-            <>
-              <Loader2 size={15} className="pp-spin" aria-hidden="true" />
-              <span>Analyzing Idea...</span>
-            </>
-          ) : (
-            <>
-              <span>Analyze Idea</span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </>
+        <div className="pp-composer-footer-actions">
+          {(idea.trim() || clip) && onSaveDraft && (
+            <button
+              type="button"
+              className="pp-btn-ghost"
+              onClick={onSaveDraft}
+              disabled={loading}
+              title="Save this video draft to Projects"
+            >
+              <FolderPlus size={14} aria-hidden="true" />
+              <span>{activeProject ? "Update Project" : "Save Draft"}</span>
+            </button>
           )}
-        </button>
+
+          <button type="submit" className="pp-btn-primary" disabled={loading} aria-busy={loading}>
+            {loading ? (
+              <>
+                <Loader2 size={15} className="pp-spin" aria-hidden="true" />
+                <span>{isComparing ? "Comparing A vs B..." : "Analyzing Idea..."}</span>
+              </>
+            ) : (
+              <>
+                <span>{isComparing ? "Compare A vs B" : "Analyze Idea"}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </form>
 

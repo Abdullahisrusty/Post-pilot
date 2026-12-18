@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { Check, Copy, FolderPlus, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import MissingDiagnosisCard from "./MissingDiagnosisCard.jsx";
 import MusicAdviceCard from "./MusicAdviceCard.jsx";
 import ResultCard from "./ResultCard.jsx";
@@ -47,13 +47,23 @@ function formatBriefText(result, showViewsEstimate) {
 /**
  * Scannable analysis report rendering all fields from /api/analyze.
  */
-export default function AnalysisResults({ result, hasBaseline, onRefine, onReset }) {
+export default function AnalysisResults({
+  result,
+  hasBaseline,
+  activeProject,
+  onSaveToProject,
+  onRefine,
+  onReset,
+}) {
   const [copiedBrief, setCopiedBrief] = useState(false);
+  const [savedProj, setSavedProj] = useState(false);
   const timerRef = useRef(null);
+  const saveTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, []);
 
@@ -95,6 +105,32 @@ export default function AnalysisResults({ result, hasBaseline, onRefine, onReset
         </div>
 
         <div className="pp-results-actions">
+          {onSaveToProject && (
+            <button
+              type="button"
+              className="pp-btn-ghost"
+              onClick={() => {
+                onSaveToProject();
+                setSavedProj(true);
+                if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = setTimeout(() => setSavedProj(false), 2000);
+              }}
+            >
+              {savedProj ? (
+                <Check size={12} aria-hidden="true" />
+              ) : (
+                <FolderPlus size={12} aria-hidden="true" />
+              )}
+              <span>
+                {savedProj
+                  ? "Saved!"
+                  : activeProject
+                    ? "Update Project"
+                    : "Save to Projects"}
+              </span>
+            </button>
+          )}
+
           <button type="button" className="pp-btn-ghost" onClick={handleCopyBrief}>
             {copiedBrief ? (
               <Check size={12} aria-hidden="true" />

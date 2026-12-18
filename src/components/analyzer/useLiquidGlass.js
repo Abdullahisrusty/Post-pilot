@@ -23,6 +23,7 @@ export function useLiquidGlass(maxTilt = 0.45) {
   const handlePointerMove = useCallback(
     (e) => {
       if (reducedMotionRef.current || e.pointerType === "touch") return;
+      if (document.documentElement.dataset.glassMotion === "off") return;
       const el = ref.current;
       if (!el) return;
 

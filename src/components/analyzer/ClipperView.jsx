@@ -1,0 +1,859 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Download,
+  Film,
+  FolderPlus,
+  Link2,
+  Loader2,
+  Pause,
+  Play,
+  Scissors,
+  Sparkles,
+  Upload,
+  Wand2,
+  X,
+} from "lucide-react";
+import {
+  classifyVideoUrl,
+  exportTrimmedVideo,
+  scanLongVideoFile,
+} from "./clipStudioUtils.js";
+import { createProjectRecord } from "./projectsStore.js";
+import { formatDuration } from "./videoUtils.js";
+import { useLiquidGlass } from "./useLiquidGlass.js";
+
+/**
+ * Long Video & URL Analyser + In-Browser Clip Studio.
+ * Supports scanning long local videos, analyzing YouTube/direct URLs via /api/clip-moments,
+ * trimming start/end timestamps, 9:16 reframing, and exporting real video clips in-browser.
+ */
+export default function ClipperView({
+  defaultNiche = "",
+  onSendClipToAnalyzer,
+  onSaveProject,
+}) {
+  const fileInputRef = useRef(null);
+  const videoRef = useRef(null);
+  const abortExportRef = useRef(null);
+  const objectUrlRef = useRef(null);
+  const exportedUrlRef = useRef(null);
+
+  const [sourceMode, setSourceMode] = useState("upload"); // 'upload' | 'url'
+  const [isDragging, setIsDragging] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState(0);
+
+  const [videoSource, setVideoSource] = useState(null);
+  const [urlInput, setUrlInput] = useState("");
+  const [urlLoaded, setUrlLoaded] = useState(null);
+
+  const [titleInput, setTitleInput] = useState("");
+  const [niche, setNiche] = useState(defaultNiche);
+  const [transcript, setTranscript] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const [startSec, setStartSec] = useState(0);
+  const [endSec, setEndSec] = useState(30);
+  const [aspectMode, setAspectMode] = useState("9:16-crop");
+  const [playing, setPlaying] = useState(false);
+  const [loopSelection, setLoopSelection] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState(null);
+  const [activeClipIdx, setActiveClipIdx] = useState(null);
+
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportedClip, setExportedClip] = useState(null);
+  const [error, setError] = useState("");
+
+  const { ref: stageGlassRef, glassProps: stageGlassProps } = useLiquidGlass(0.16);
+  const { ref: aiGlassRef, glassProps: aiGlassProps } = useLiquidGlass(0.18);
+
+  useEffect(() => {
+    const prev = objectUrlRef.current;
+    objectUrlRef.current = videoSource?.objectUrl || null;
+    if (prev && prev !== objectUrlRef.current) {
+      URL.revokeObjectURL(prev);
+    }
+  }, [videoSource]);
+
+  useEffect(() => {
+    const prev = exportedUrlRef.current;
+    exportedUrlRef.current = exportedClip?.url || null;
+    if (prev && prev !== exportedUrlRef.current) {
+      URL.revokeObjectURL(prev);
+    }
+  }, [exportedClip]);
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      if (exportedUrlRef.current) URL.revokeObjectURL(exportedUrlRef.current);
+      if (abortExportRef.current) abortExportRef.current.abort();
+    };
+  }, []);
+
+  const urlInfo = useMemo(() => classifyVideoUrl(urlInput), [urlInput]);
+
+  const playableVideoUrl =
+    sourceMode === "upload"
+      ? videoSource?.objectUrl || ""
+      : urlLoaded?.kind === "direct"
+        ? urlLoaded.normalizedUrl
+        : "";
+
+  const totalDuration =
+    sourceMode === "upload"
+      ? videoSource?.duration || 0
+      : urlLoaded?.duration || 600;
+
+  async function handleFileSelected(file) {
+    if (!file) return;
+    if (!file.type.startsWith("video/")) {
+      setError("Please choose a video file (MP4, MOV, or WebM).");
+      return;
+    }
+    setError("");
+    setExportedClip(null);
+    setAiResult(null);
+    setActiveClipIdx(null);
+    setScanning(true);
+    setScanProgress(0);
+    try {
+      const scanned = await scanLongVideoFile(file, setScanProgress);
+      setSourceMode("upload");
+      setVideoSource(scanned);
+      setTitleInput(scanned.name.replace(/\.[^.]+$/, ""));
+      setStartSec(0);
+      setEndSec(Math.min(Math.round(scanned.duration), 32));
+      setCurrentTime(0);
+    } catch (err) {
+      setError(err.message || "Could not inspect this video.");
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  function handleLoadUrl(e) {
+    e.preventDefault();
+    setError("");
+    setExportedClip(null);
+    setAiResult(null);
+    setActiveClipIdx(null);
+
+    if (urlInfo.kind === "empty" || urlInfo.kind === "invalid") {
+      setError("Enter a valid https:// YouTube, video file (.mp4/.webm), or content URL.");
+      return;
+    }
+
+    setSourceMode("url");
+    setUrlLoaded({ ...urlInfo, duration: 0 });
+    setStartSec(0);
+    setEndSec(35);
+  }
+
+  function clampRange(nextStart, nextEnd) {
+    const maxD = totalDuration > 0 ? totalDuration : 3600;
+    const s = Math.max(0, Math.min(nextStart, maxD - 2));
+    const e = Math.max(s + 2, Math.min(nextEnd, maxD));
+    setStartSec(Math.round(s));
+    setEndSec(Math.round(e));
+  }
+
+  function togglePlaySelection() {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      if (vid.currentTime < startSec || vid.currentTime >= endSec) {
+        vid.currentTime = startSec;
+      }
+      vid.play().catch(() => {});
+      setPlaying(true);
+    } else {
+      vid.pause();
+      setPlaying(false);
+    }
+  }
+
+  function handleVideoTimeUpdate(e) {
+    const vid = e.currentTarget;
+    const t = vid.currentTime || 0;
+    setCurrentTime(t);
+    if (loopSelection && playing && t >= endSec) {
+      vid.currentTime = startSec;
+    }
+  }
+
+  function handleSelectAiClip(clipItem, idx) {
+    setActiveClipIdx(idx);
+    clampRange(clipItem.startSec, clipItem.endSec);
+    if (videoRef.current) {
+      videoRef.current.currentTime = clipItem.startSec;
+      videoRef.current.play().catch(() => {});
+      setPlaying(true);
+    }
+  }
+
+  async function handleFindClips() {
+    setError("");
+    setAiLoading(true);
+    try {
+      const payload = {
+        url: sourceMode === "url" ? urlLoaded?.normalizedUrl || urlInput.trim() : "",
+        title: titleInput.trim() || videoSource?.name || "",
+        durationSeconds:
+          sourceMode === "upload"
+            ? Math.round(videoSource?.duration || 0)
+            : Math.round(urlLoaded?.duration || 0),
+        transcript: transcript.trim(),
+        notes: notes.trim(),
+        niche: niche.trim(),
+        telemetryPeaks: sourceMode === "upload" ? videoSource?.telemetryPeaks || [] : [],
+      };
+
+      const res = await fetch("/api/clip-moments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to find clips right now.");
+      }
+      setAiResult(data);
+      if (data.videoTitle && !titleInput.trim()) {
+        setTitleInput(data.videoTitle);
+      }
+      if (Array.isArray(data.clips) && data.clips.length > 0) {
+        setActiveClipIdx(0);
+        clampRange(data.clips[0].startSec, data.clips[0].endSec);
+      }
+    } catch (err) {
+      setError(err.message || "Clip moment discovery failed.");
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  async function handleExportClip() {
+    if (!playableVideoUrl) return;
+    setError("");
+    setExporting(true);
+    setExportProgress(0);
+    setExportedClip(null);
+
+    const controller = new AbortController();
+    abortExportRef.current = controller;
+
+    try {
+      const activeSuggestion =
+        activeClipIdx !== null ? aiResult?.clips?.[activeClipIdx] : null;
+      const result = await exportTrimmedVideo({
+        sourceUrl: playableVideoUrl,
+        baseName: activeSuggestion?.title || titleInput || videoSource?.name || "clip",
+        startSec,
+        endSec,
+        aspectMode,
+        onProgress: setExportProgress,
+        abortSignal: controller.signal,
+      });
+      setExportedClip({
+        ...result,
+        hookLine: activeSuggestion?.hookLine || "",
+        caption: activeSuggestion?.caption || "",
+        title: activeSuggestion?.title || titleInput || "Exported Short Clip",
+      });
+    } catch (err) {
+      if (err.message !== "Clip export cancelled.") {
+        setError(err.message || "Could not export trimmed clip.");
+      }
+    } finally {
+      setExporting(false);
+      abortExportRef.current = null;
+    }
+  }
+
+  function handleSaveIdeaClip(clipItem) {
+    onSaveProject?.(
+      createProjectRecord({
+        title: clipItem.title,
+        status: "scripting",
+        niche: niche.trim(),
+        ideaText: `${clipItem.hookLine}\n\n[Source timestamp ${formatDuration(
+          clipItem.startSec
+        )}–${formatDuration(clipItem.endSec)}]\n${clipItem.whyItWorks}`,
+        caption: clipItem.caption,
+        notes: urlLoaded?.normalizedUrl
+          ? `Clipped from URL: ${urlLoaded.normalizedUrl} (${formatDuration(
+              clipItem.startSec
+            )}–${formatDuration(clipItem.endSec)})`
+          : `Clipped from ${videoSource?.name || "long video"} (${formatDuration(
+              clipItem.startSec
+            )}–${formatDuration(clipItem.endSec)})`,
+      })
+    );
+  }
+
+  const clipDur = Math.max(0, endSec - startSec);
+  const canAiAnalyze = Boolean(
+    videoSource || urlLoaded || transcript.trim() || notes.trim() || titleInput.trim()
+  );
+
+  return (
+    <section className="pp-window" aria-label="Long Video and URL Clipper">
+      <div className="pp-window-header">
+        <div>
+          <span className="pp-section-eyebrow">Clip Studio</span>
+          <h1 className="pp-window-title">Long Video &amp; URL Clipper</h1>
+          <p className="pp-window-subtitle">
+            Drop a long podcast, vlog, or tutorial—or paste a video URL—to spot viral short
+            moments, trim timestamps, reframe to 9:16, and export ready-to-analyze clips.
+          </p>
+        </div>
+
+        <div className="pp-segmented-tabs" role="tablist" aria-label="Video source type">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceMode === "upload"}
+            className={`pp-seg-tab${sourceMode === "upload" ? " is-active" : ""}`}
+            onClick={() => setSourceMode("upload")}
+          >
+            <Upload size={13} aria-hidden="true" />
+            <span>Long Video File</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceMode === "url"}
+            className={`pp-seg-tab${sourceMode === "url" ? " is-active" : ""}`}
+            onClick={() => setSourceMode("url")}
+          >
+            <Link2 size={13} aria-hidden="true" />
+            <span>Video URL</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Source Input Card */}
+      <div ref={stageGlassRef} {...stageGlassProps} className="pp-card pp-glass pp-clipper-input-card">
+        {sourceMode === "upload" ? (
+          <div
+            className={`pp-dropzone${isDragging ? " is-dragging" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const f = e.dataTransfer?.files?.[0];
+              if (f) handleFileSelected(f);
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,video/*"
+              className="pp-sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                handleFileSelected(f);
+              }}
+            />
+
+            {scanning ? (
+              <div className="pp-dropzone-status">
+                <Loader2 size={18} className="pp-spin" aria-hidden="true" />
+                <span>Scanning timeline &amp; energy peaks… {scanProgress}%</span>
+              </div>
+            ) : videoSource ? (
+              <div className="pp-source-summary">
+                <div className="pp-source-summary-info">
+                  <Film size={16} aria-hidden="true" />
+                  <div>
+                    <strong>{videoSource.name}</strong>
+                    <div className="pp-setting-sub">
+                      {videoSource.durationFormatted} · {videoSource.width}×{videoSource.height} (
+                      {videoSource.aspectLabel}) · {videoSource.sizeFormatted}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Replace video
+                </button>
+              </div>
+            ) : (
+              <div className="pp-dropzone-empty">
+                <Upload size={20} aria-hidden="true" />
+                <div>
+                  <strong>Drop a long video file here</strong>
+                  <p className="pp-setting-sub">
+                    MP4, MOV, or WebM · Processed locally in your browser for instant trimming &amp;
+                    9:16 export
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="pp-btn-primary pp-btn-sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Choose Video File
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <form className="pp-url-form" onSubmit={handleLoadUrl}>
+            <div className="pp-url-row">
+              <input
+                type="url"
+                className="pp-input"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="Paste YouTube URL (youtube.com/watch?v=...) or direct .mp4 / .webm URL"
+                aria-label="Video URL"
+              />
+              <button type="submit" className="pp-btn-primary">
+                Load URL
+              </button>
+            </div>
+            <span className="pp-setting-sub">
+              YouTube links load an embedded preview + title metadata for AI moment discovery.
+              Direct CORS-enabled <code>.mp4</code> / <code>.webm</code> URLs also support
+              in-browser trimming &amp; export.
+            </span>
+          </form>
+        )}
+
+        {/* Context / Transcript Inputs for Smarter AI Clip Discovery */}
+        <div className="pp-clipper-context-grid">
+          <div className="pp-field">
+            <label htmlFor="pp-clipper-title" className="pp-label">
+              Video topic or title <span className="pp-optional-badge">optional</span>
+            </label>
+            <input
+              id="pp-clipper-title"
+              type="text"
+              className="pp-input"
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              placeholder="e.g. Founder podcast ep 14: bootstrapping to 100k MRR"
+            />
+          </div>
+
+          <div className="pp-field">
+            <label htmlFor="pp-clipper-niche" className="pp-label">
+              Niche <span className="pp-optional-badge">optional</span>
+            </label>
+            <input
+              id="pp-clipper-niche"
+              type="text"
+              className="pp-input"
+              value={niche}
+              onChange={(e) => setNiche(e.target.value)}
+              placeholder="Tech, finance, podcast, fitness..."
+            />
+          </div>
+        </div>
+
+        <div className="pp-clipper-context-grid">
+          <div className="pp-field">
+            <label htmlFor="pp-clipper-transcript" className="pp-label">
+              Transcript / timestamps <span className="pp-optional-badge">improves accuracy</span>
+            </label>
+            <textarea
+              id="pp-clipper-transcript"
+              className="pp-textarea pp-textarea-compact"
+              rows={3}
+              value={transcript}
+              onChange={(e) => setTranscript(e.target.value)}
+              placeholder="Paste transcript or key timestamped quotes (e.g. 01:12 - why most creators quit)..."
+            />
+          </div>
+
+          <div className="pp-field">
+            <label htmlFor="pp-clipper-notes" className="pp-label">
+              Target clip style / notes <span className="pp-optional-badge">optional</span>
+            </label>
+            <textarea
+              id="pp-clipper-notes"
+              className="pp-textarea pp-textarea-compact"
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Find 3 sharp contrarian hooks under 35s for IG Reels..."
+            />
+          </div>
+        </div>
+
+        <div className="pp-clipper-run-row">
+          {sourceMode === "upload" && videoSource?.telemetryPeaks?.length > 0 && (
+            <div className="pp-peaks-strip">
+              <span className="pp-optional-badge">Energy peaks:</span>
+              {videoSource.telemetryPeaks.map((pk) => (
+                <button
+                  key={pk.t}
+                  type="button"
+                  className="pp-mini-link-btn"
+                  onClick={() => {
+                    const s = Math.max(0, pk.t - 2);
+                    const e = Math.min(totalDuration, s + 30);
+                    clampRange(s, e);
+                    if (videoRef.current) {
+                      videoRef.current.currentTime = s;
+                    }
+                  }}
+                >
+                  {pk.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="pp-btn-primary pp-clipper-ai-btn"
+            onClick={handleFindClips}
+            disabled={!canAiAnalyze || aiLoading}
+          >
+            {aiLoading ? (
+              <>
+                <Loader2 size={14} className="pp-spin" aria-hidden="true" />
+                <span>Finding Best Moments...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles size={14} aria-hidden="true" />
+                <span>AI Find Best Clips</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="pp-error" role="alert">
+          <AlertTriangle size={16} className="pp-error-icon" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Player & Interactive Trimmer Stage */}
+      {(playableVideoUrl || (sourceMode === "url" && urlLoaded)) && (
+        <div className="pp-clipper-stage-grid">
+          <div className="pp-card pp-glass pp-clipper-player-card">
+            <div className="pp-clipper-player-head">
+              <span className="pp-card-title">
+                {playableVideoUrl ? "Trim & Reframe Preview" : "URL Preview"}
+              </span>
+              {playableVideoUrl && (
+                <div className="pp-pill-group" role="group" aria-label="Export framing">
+                  {[
+                    { id: "9:16-crop", label: "9:16 Crop" },
+                    { id: "9:16-blur", label: "9:16 Blur" },
+                    { id: "original", label: "Original" },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`pp-view-pill${aspectMode === m.id ? " is-active" : ""}`}
+                      onClick={() => setAspectMode(m.id)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {playableVideoUrl ? (
+              <>
+                <div className={`pp-clipper-viewport is-${aspectMode}`}>
+                  <video
+                    ref={videoRef}
+                    src={playableVideoUrl}
+                    playsInline
+                    onLoadedMetadata={(e) => {
+                      const d = e.currentTarget.duration;
+                      if (sourceMode === "url" && Number.isFinite(d) && d > 0) {
+                        setUrlLoaded((prev) => (prev ? { ...prev, duration: d } : prev));
+                        setEndSec(Math.min(Math.round(d), 35));
+                      }
+                    }}
+                    onTimeUpdate={handleVideoTimeUpdate}
+                    onEnded={() => setPlaying(false)}
+                  />
+                </div>
+
+                <div className="pp-clipper-controls">
+                  <div className="pp-clipper-play-bar">
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-sm"
+                      onClick={togglePlaySelection}
+                    >
+                      {playing ? <Pause size={13} /> : <Play size={13} />}
+                      <span>{playing ? "Pause" : "Play Clip"}</span>
+                    </button>
+
+                    <span className="pp-clipper-clock">
+                      {formatDuration(currentTime)} / {formatDuration(totalDuration)}
+                    </span>
+
+                    <label className="pp-clipper-loop-check">
+                      <input
+                        type="checkbox"
+                        checked={loopSelection}
+                        onChange={(e) => setLoopSelection(e.target.checked)}
+                      />
+                      <span>Loop selection ({clipDur}s)</span>
+                    </label>
+                  </div>
+
+                  {/* Energy sparkline if local upload */}
+                  {sourceMode === "upload" && videoSource?.energySeries?.length > 0 && (
+                    <div className="pp-energy-strip" aria-hidden="true">
+                      {videoSource.energySeries.map((pt, i) => {
+                        const inRange = pt.t >= startSec && pt.t <= endSec;
+                        const h = Math.min(100, Math.max(14, pt.deltaPct * 3.5));
+                        return (
+                          <span
+                            key={i}
+                            className={`pp-energy-bar${inRange ? " is-in" : ""}`}
+                            style={{ height: `${h}%` }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Start / End Sliders */}
+                  <div className="pp-trim-sliders">
+                    <div className="pp-trim-row">
+                      <span className="pp-trim-lbl">Start: {formatDuration(startSec)}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(1, Math.floor(totalDuration) - 2)}
+                        value={startSec}
+                        onChange={(e) => clampRange(Number(e.target.value), endSec)}
+                      />
+                    </div>
+                    <div className="pp-trim-row">
+                      <span className="pp-trim-lbl">End: {formatDuration(endSec)}</span>
+                      <input
+                        type="range"
+                        min={2}
+                        max={Math.max(2, Math.floor(totalDuration))}
+                        value={endSec}
+                        onChange={(e) => clampRange(startSec, Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pp-clipper-export-bar">
+                    {exporting ? (
+                      <div className="pp-export-progress-wrap">
+                        <Loader2 size={14} className="pp-spin" aria-hidden="true" />
+                        <span>Rendering {clipDur}s clip… {exportProgress}%</span>
+                        <button
+                          type="button"
+                          className="pp-btn-ghost pp-btn-sm"
+                          onClick={() => abortExportRef.current?.abort()}
+                        >
+                          <X size={12} /> Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pp-btn-primary pp-btn-full"
+                        onClick={handleExportClip}
+                        disabled={clipDur < 2}
+                      >
+                        <Scissors size={14} aria-hidden="true" />
+                        <span>
+                          Render &amp; Export {clipDur}s Clip ({aspectMode})
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : urlLoaded?.kind === "youtube" && urlLoaded.youtubeId ? (
+              <div className="pp-yt-embed-wrap">
+                <iframe
+                  title="YouTube video preview"
+                  src={`https://www.youtube.com/embed/${urlLoaded.youtubeId}?start=${startSec}`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+                <p className="pp-setting-sub">
+                  YouTube streams cannot be downloaded directly as raw MP4 files in-browser due to
+                  platform CORS/DRM. Use AI Find Best Clips to extract timestamps &amp; hooks, or
+                  drop the downloaded MP4 in the <strong>Long Video File</strong> tab to render &amp;
+                  export 9:16 clips.
+                </p>
+              </div>
+            ) : (
+              <div className="pp-url-note-box">
+                <p className="pp-body-text">
+                  Loaded URL: <strong>{urlLoaded?.normalizedUrl}</strong>
+                </p>
+                <p className="pp-setting-sub">
+                  Webpage links cannot be downloaded as raw video bytes in-browser. Run{" "}
+                  <strong>AI Find Best Clips</strong> with your transcript/notes to extract
+                  clippable hooks and save them to Projects, or switch to{" "}
+                  <strong>Long Video File</strong> with an MP4/MOV file to cut &amp; download clips.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Exported Clip Result Card */}
+          {exportedClip && (
+            <div className="pp-card pp-glass pp-exported-card">
+              <div className="pp-card-header">
+                <Scissors size={15} className="pp-card-icon" aria-hidden="true" />
+                <h2 className="pp-card-title">Exported Clip Ready</h2>
+                <span className="pp-optional-badge">
+                  {exportedClip.durationFormatted} · {exportedClip.sizeFormatted}
+                </span>
+              </div>
+
+              <video
+                className="pp-exported-video"
+                src={exportedClip.url}
+                controls
+                playsInline
+              />
+
+              <div className="pp-exported-actions">
+                <a
+                  className="pp-btn-primary pp-btn-sm"
+                  href={exportedClip.url}
+                  download={exportedClip.filename}
+                >
+                  <Download size={13} aria-hidden="true" />
+                  <span>Download</span>
+                </a>
+
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() =>
+                    onSendClipToAnalyzer?.(exportedClip.file, {
+                      ideaText: exportedClip.hookLine || exportedClip.title,
+                      caption: exportedClip.caption,
+                      niche,
+                    })
+                  }
+                >
+                  <Wand2 size={13} aria-hidden="true" />
+                  <span>Analyze in PostPilot</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() =>
+                    onSaveProject?.(
+                      createProjectRecord({
+                        title: exportedClip.title,
+                        status: "ready",
+                        niche: niche.trim(),
+                        ideaText: exportedClip.hookLine || exportedClip.title,
+                        caption: exportedClip.caption,
+                        clipMeta: {
+                          name: exportedClip.filename,
+                          durationFormatted: exportedClip.durationFormatted,
+                          aspectLabel: aspectMode === "original" ? "Original" : "9:16 Vertical",
+                        },
+                      })
+                    )
+                  }
+                >
+                  <FolderPlus size={13} aria-hidden="true" />
+                  <span>Save Project</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* AI Suggested Clips */}
+      {aiResult && (
+        <div ref={aiGlassRef} {...aiGlassProps} className="pp-card pp-glass">
+          <div className="pp-card-header">
+            <Sparkles size={15} className="pp-card-icon" aria-hidden="true" />
+            <h2 className="pp-card-title">
+              AI Clip Moments{aiResult.videoTitle ? ` · ${aiResult.videoTitle}` : ""}
+            </h2>
+          </div>
+
+          {aiResult.summary && <p className="pp-body-text">{aiResult.summary}</p>}
+
+          <div className="pp-ai-clips-grid">
+            {(aiResult.clips || []).map((c, idx) => (
+              <article
+                key={idx}
+                className={`pp-ai-clip-card${activeClipIdx === idx ? " is-active" : ""}`}
+              >
+                <div className="pp-ai-clip-top">
+                  <span className="pp-ai-clip-time">
+                    {formatDuration(c.startSec)} – {formatDuration(c.endSec)} (
+                    {Math.max(1, c.endSec - c.startSec)}s)
+                  </span>
+                  <span className="pp-ai-clip-score">{c.viralScore}/100</span>
+                </div>
+
+                <h3 className="pp-ai-clip-title">{c.title}</h3>
+                {c.hookLine && (
+                  <p className="pp-ai-clip-hook">Hook: &ldquo;{c.hookLine}&rdquo;</p>
+                )}
+                <p className="pp-setting-sub">{c.whyItWorks}</p>
+                {c.caption && (
+                  <div className="pp-template-example">
+                    <span className="pp-fold-label">Caption:</span> {c.caption}
+                  </div>
+                )}
+
+                <div className="pp-ai-clip-actions">
+                  {(playableVideoUrl || urlLoaded?.youtubeId) && (
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-sm"
+                      onClick={() => handleSelectAiClip(c, idx)}
+                    >
+                      <Scissors size={12} aria-hidden="true" />
+                      <span>Load in Trimmer</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() => handleSaveIdeaClip(c)}
+                  >
+                    <FolderPlus size={12} aria-hidden="true" />
+                    <span>Save to Projects</span>
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

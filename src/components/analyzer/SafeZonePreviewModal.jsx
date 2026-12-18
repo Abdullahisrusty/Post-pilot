@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   CheckCircle2,
+  Download,
   Eye,
   Heart,
   MessageCircle,
@@ -52,12 +53,13 @@ const PLATFORM_ZONES = {
 export default function SafeZonePreviewModal({ isOpen, clip, igHandle, onClose }) {
   const videoRef = useRef(null);
   const [platform, setPlatform] = useState("instagram");
-  const [overlayMode, setOverlayMode] = useState("zones"); // 'zones' | 'ui' | 'clean'
+  const [overlayMode, setOverlayMode] = useState("zones"); // 'zones' | 'ui' | 'grid' | 'clean'
   const [testHook, setTestHook] = useState("");
   const [hookPosition, setHookPosition] = useState("top-safe"); // 'top-safe' | 'center' | 'lower'
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
+  const [coverSaved, setCoverSaved] = useState(false);
 
   const { ref: glassRef, glassProps } = useLiquidGlass(0.24);
 
@@ -113,6 +115,105 @@ export default function SafeZonePreviewModal({ isOpen, clip, igHandle, onClose }
       vid.currentTime = next;
       setCurrentTime(next);
     }
+  }
+
+  function handleExportCover() {
+    const vid = videoRef.current;
+    if (!vid || !vid.videoWidth || !vid.videoHeight) return;
+
+    const targetW = 1080;
+    const targetH = 1920;
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Cover-fit video frame into 1080x1920
+    const srcRatio = vid.videoWidth / vid.videoHeight;
+    const dstRatio = targetW / targetH;
+    let drawW = targetW;
+    let drawH = targetH;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (srcRatio > dstRatio) {
+      drawH = targetH;
+      drawW = targetH * srcRatio;
+      offsetX = (targetW - drawW) / 2;
+    } else {
+      drawW = targetW;
+      drawH = targetW / srcRatio;
+      offsetY = (targetH - drawH) / 2;
+    }
+
+    ctx.fillStyle = "#050507";
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(vid, offsetX, offsetY, drawW, drawH);
+
+    // Burn in test hook text if present
+    const label = testHook.trim();
+    if (label) {
+      ctx.font = "700 46px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const maxBoxW = targetW * 0.76;
+      const words = label.split(/\s+/);
+      const lines = [];
+      let line = "";
+      for (const word of words) {
+        const testLine = line ? `${line} ${word}` : word;
+        if (ctx.measureText(testLine).width > maxBoxW && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) lines.push(line);
+
+      const lineH = 58;
+      const boxH = lines.length * lineH + 40;
+      const boxW = Math.min(
+        maxBoxW + 56,
+        Math.max(...lines.map((l) => ctx.measureText(l).width)) + 56
+      );
+      const boxX = (targetW - boxW) / 2;
+      const centerY =
+        hookPosition === "top-safe"
+          ? targetH * 0.24
+          : hookPosition === "center"
+            ? targetH * 0.46
+            : targetH * 0.78;
+      const boxY = centerY - boxH / 2;
+
+      ctx.fillStyle = "rgba(9, 9, 11, 0.84)";
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxW, boxH, 18);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      lines.forEach((l, idx) => {
+        const y = boxY + 20 + lineH * (idx + 0.5);
+        ctx.fillText(l, targetW / 2, y);
+      });
+    }
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const baseName = (clip.name || "postpilot").replace(/\.[^.]+$/, "");
+      a.href = url;
+      a.download = `${baseName}-cover-1080x1920.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setCoverSaved(true);
+      setTimeout(() => setCoverSaved(false), 1800);
+    }, "image/png");
   }
 
   return (
@@ -244,6 +345,27 @@ export default function SafeZonePreviewModal({ isOpen, clip, igHandle, onClose }
                 </div>
               )}
 
+              {/* Profile Grid Crop Overlay (3:4 Profile Grid & 1:1 Center) */}
+              {overlayMode === "grid" && (
+                <div className="pp-zones-overlay" aria-hidden="true">
+                  <div className="pp-zone-danger pp-zone-top" style={{ height: "12.5%" }}>
+                    <span>Cropped off in 3:4 profile grid</span>
+                  </div>
+                  <div className="pp-zone-danger pp-zone-bottom" style={{ height: "12.5%" }}>
+                    <span>Cropped off in 3:4 profile grid</span>
+                  </div>
+                  <div
+                    className="pp-zone-safe-box"
+                    style={{ top: "12.5%", bottom: "12.5%", left: "0%", right: "0%" }}
+                  >
+                    <span className="pp-zone-safe-label">3:4 Profile Grid Tile</span>
+                  </div>
+                  <div className="pp-zone-square-guide">
+                    <span>1:1 Center</span>
+                  </div>
+                </div>
+              )}
+
               {/* Optional Test Hook Overlay */}
               {testHook.trim() && (
                 <div className={`pp-test-hook-pill is-${hookPosition}`}>{testHook.trim()}</div>
@@ -311,10 +433,11 @@ export default function SafeZonePreviewModal({ isOpen, clip, igHandle, onClose }
 
             <div className="pp-field">
               <span className="pp-label">Overlay mode</span>
-              <div className="pp-segmented-3" role="group" aria-label="Overlay mode">
+              <div className="pp-segmented-4" role="group" aria-label="Overlay mode">
                 {[
                   { id: "zones", label: "Safe Zones" },
                   { id: "ui", label: "Feed UI" },
+                  { id: "grid", label: "Grid Crop" },
                   { id: "clean", label: "Clean" },
                 ].map((m) => (
                   <button
@@ -381,6 +504,20 @@ export default function SafeZonePreviewModal({ isOpen, clip, igHandle, onClose }
               </div>
               <p className="pp-safezone-tip">{spec.tip}</p>
             </div>
+
+            <button
+              type="button"
+              className="pp-btn-ghost pp-export-cover-btn"
+              onClick={handleExportCover}
+              title="Scrub to any frame above and download a 1080×1920 Reel/Short cover PNG"
+            >
+              <Download size={13} aria-hidden="true" />
+              <span>
+                {coverSaved
+                  ? "Cover PNG downloaded!"
+                  : `Export Cover PNG (${formatDuration(currentTime)})`}
+              </span>
+            </button>
           </div>
         </div>
       </div>

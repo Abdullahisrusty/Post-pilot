@@ -183,8 +183,8 @@ export default function FloatingPlatformsRig() {
       >
         <defs>
           <linearGradient id="pp-string-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.14)" />
+            <stop offset="0%" stopColor="var(--rig-string-start, rgba(255,255,255,0.34))" />
+            <stop offset="100%" stopColor="var(--rig-string-end, rgba(255,255,255,0.14))" />
           </linearGradient>
         </defs>
         {PLATFORMS.map((p) => {
