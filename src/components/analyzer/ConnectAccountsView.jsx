@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Plug, Unplug, X } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, Loader2, LogIn, Plug, Unplug, X } from "lucide-react";
 import PostPilotLogo from "./PostPilotLogo.jsx";
 import { useLiquidGlass } from "./useLiquidGlass.js";
+import ConsentCheckbox from "../ConsentCheckbox.jsx";
 
 const APPS = [
   {
@@ -9,18 +10,24 @@ const APPS = [
     name: "Instagram",
     subtitle: "Reels & audio sync",
     color: "#f472b6",
+    placeholderHandle: "@yourhandle",
+    placeholderUrl: "https://instagram.com/yourhandle",
   },
   {
     id: "youtube",
     name: "YouTube",
     subtitle: "Shorts & retention",
     color: "#f87171",
+    placeholderHandle: "@yourchannel",
+    placeholderUrl: "https://youtube.com/@yourchannel",
   },
   {
     id: "facebook",
     name: "Facebook",
     subtitle: "Reels & cross-posting",
     color: "#60a5fa",
+    placeholderHandle: "@yourpage",
+    placeholderUrl: "https://facebook.com/yourpage",
   },
 ];
 
@@ -28,15 +35,7 @@ function AppIcon({ id }) {
   if (id === "instagram") {
     return (
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect
-          x="3"
-          y="3"
-          width="18"
-          height="18"
-          rx="5"
-          stroke="currentColor"
-          strokeWidth="1.75"
-        />
+        <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" strokeWidth="1.75" />
         <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.75" />
         <circle cx="17.25" cy="6.75" r="1.15" fill="currentColor" />
       </svg>
@@ -46,15 +45,7 @@ function AppIcon({ id }) {
   if (id === "youtube") {
     return (
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect
-          x="2.5"
-          y="5.2"
-          width="19"
-          height="13.6"
-          rx="4"
-          stroke="currentColor"
-          strokeWidth="1.75"
-        />
+        <rect x="2.5" y="5.2" width="19" height="13.6" rx="4" stroke="currentColor" strokeWidth="1.75" />
         <path d="M10.2 9.4L15.4 12L10.2 14.6V9.4Z" fill="currentColor" />
       </svg>
     );
@@ -82,19 +73,124 @@ function buildCordPath(ax, ay, bx, by) {
   )}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${bx.toFixed(1)} ${by.toFixed(1)}`;
 }
 
-function LinkStubModal({ app, onClose }) {
+function LinkAccountModal({
+  app,
+  existingConnection,
+  authUser,
+  onOpenAuth,
+  onSavedConnection,
+  onClose,
+}) {
+  const [oauthState, setOauthState] = useState({
+    loading: true,
+    configured: false,
+    authUrl: "",
+    callbackUri: "",
+    scope: "",
+    message: "",
+  });
+  const [handle, setHandle] = useState("");
+  const [accountUrl, setAccountUrl] = useState("");
+  const [showAdvancedToken, setShowAdvancedToken] = useState(false);
+  const [accessToken, setAccessToken] = useState("");
+  const [pageId, setPageId] = useState("");
+  const [igUserId, setIgUserId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const { ref, glassProps } = useLiquidGlass(0.3);
 
   useEffect(() => {
     if (!app) return undefined;
+    setHandle(existingConnection?.handle || "");
+    setAccountUrl(existingConnection?.account_url || "");
+    setPageId(existingConnection?.page_id || "");
+    setIgUserId(existingConnection?.ig_user_id || "");
+    setAccessToken("");
+    setShowAdvancedToken(false);
+    setError("");
+    let cancelled = false;
+
+    setOauthState({
+      loading: true,
+      configured: false,
+      authUrl: "",
+      callbackUri: "",
+      scope: "",
+      message: "",
+    });
+    fetch(`/api/oauth/connect?platform=${encodeURIComponent(app.id)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        setOauthState({
+          loading: false,
+          configured: Boolean(data.configured),
+          requiresSignIn: Boolean(data.requiresSignIn),
+          authUrl: data.authUrl || "",
+          callbackUri: data.callbackUri || "",
+          scope: data.scope || "",
+          message: data.message || data.error || "",
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOauthState({
+            loading: false,
+            configured: false,
+            authUrl: "",
+            callbackUri: "",
+            scope: "",
+            message: "",
+          });
+        }
+      });
+
     const onKeyDown = (e) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [app, onClose]);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [app, existingConnection, onClose]);
 
   if (!app) return null;
+
+  async function handleSaveManual(e) {
+    e.preventDefault();
+    setError("");
+    if (!handle.trim() && !accountUrl.trim() && !accessToken.trim()) {
+      setError("Enter a channel handle, profile URL, or API token.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/oauth/connections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: app.id,
+          handle: handle.trim(),
+          accountUrl: accountUrl.trim(),
+          accessToken: accessToken.trim() || undefined,
+          pageId: pageId.trim() || undefined,
+          igUserId: igUserId.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Could not save platform connection.");
+      }
+      onSavedConnection?.(data.connection);
+      onClose();
+    } catch (err) {
+      setError(err.message || "Failed to save account.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div
@@ -109,63 +205,174 @@ function LinkStubModal({ app, onClose }) {
       <div ref={ref} {...glassProps} className="pp-modal pp-glass">
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
-            <span
-              className={`pp-stub-app-badge pp-stub-app-badge--${app.id}`}
-              aria-hidden="true"
-            >
+            <span className={`pp-stub-app-badge pp-stub-app-badge--${app.id}`} aria-hidden="true">
               <AppIcon id={app.id} />
             </span>
             <div>
               <h2 id="pp-stub-modal-title" className="pp-modal-title">
                 Link {app.name} Account
               </h2>
-              <span className="pp-stub-status">Backend integration pending</span>
+              <span className="pp-stub-status">
+                {oauthState.configured ? "OAuth 2.0 Ready" : "Handle & Channel Sync"}
+              </span>
             </div>
           </div>
-          <button
-            type="button"
-            className="pp-icon-btn"
-            onClick={onClose}
-            aria-label="Close popup"
-          >
+          <button type="button" className="pp-icon-btn" onClick={onClose} aria-label="Close popup">
             <X size={15} />
           </button>
         </div>
 
-        <p className="pp-modal-desc">
-          <strong>{app.name}</strong> is now tethered to PostPilot. Live OAuth and account syncing
-          for {app.name} aren&apos;t active yet—once you hook up your backend, this popup will
-          complete the account authorization flow.
-        </p>
-
-        <div className="pp-stub-preview">
-          <div className="pp-field">
-            <label htmlFor="pp-stub-handle" className="pp-label">
-              {app.name} handle or channel URL{" "}
-              <span className="pp-optional-badge">coming soon</span>
-            </label>
-            <input
-              id="pp-stub-handle"
-              type="text"
-              className="pp-input"
-              disabled
-              placeholder={`Connect your ${app.name} profile once backend is live`}
-            />
+        {!authUser ? (
+          <div className="pp-modal-form" style={{ marginTop: 12 }}>
+            <p className="pp-modal-desc" style={{ margin: 0 }}>
+              Sign in to your PostPilot Cloud Account to authorize <strong>{app.name}</strong> and
+              save your channel handle to Cloudflare D1.
+            </p>
+            <div className="pp-modal-actions">
+              <button type="button" className="pp-btn-ghost" onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="pp-btn-primary"
+                onClick={() => {
+                  onClose();
+                  onOpenAuth?.();
+                }}
+              >
+                <LogIn size={14} />
+                <span>Sign In / Cloud Sync</span>
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <form className="pp-modal-form" onSubmit={handleSaveManual} style={{ marginTop: 12 }}>
+            {oauthState.loading ? (
+              <div className="pp-setting-sub">Checking OAuth credentials...</div>
+            ) : oauthState.configured && oauthState.authUrl ? (
+              <a className="pp-btn-primary" href={oauthState.authUrl} style={{ justifyContent: "center" }}>
+                <ExternalLink size={14} />
+                <span>Continue with {app.name} OAuth</span>
+              </a>
+            ) : oauthState.message ? (
+              <p className="pp-setting-sub" style={{ margin: 0 }}>
+                {oauthState.message}
+              </p>
+            ) : null}
 
-        <div className="pp-modal-actions">
-          <span className="pp-stub-connected-note">
-            <Check size={13} aria-hidden="true" />
-            <span>Logo connected</span>
-          </span>
+            <div className="pp-field">
+              <label htmlFor="pp-acct-handle" className="pp-label">
+                {app.name} Handle
+              </label>
+              <input
+                id="pp-acct-handle"
+                type="text"
+                className="pp-input"
+                placeholder={app.placeholderHandle}
+                value={handle}
+                onChange={(e) => setHandle(e.target.value)}
+              />
+            </div>
 
-          <div className="pp-modal-actions-right">
-            <button type="button" className="pp-btn-primary" onClick={onClose}>
-              Done
+            <div className="pp-field">
+              <label htmlFor="pp-acct-url" className="pp-label">
+                Channel / Profile URL
+              </label>
+              <input
+                id="pp-acct-url"
+                type="url"
+                className="pp-input"
+                placeholder={app.placeholderUrl}
+                value={accountUrl}
+                onChange={(e) => setAccountUrl(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="button"
+              className="pp-mini-link-btn"
+              onClick={() => setShowAdvancedToken((v) => !v)}
+              style={{ alignSelf: "flex-start" }}
+            >
+              {showAdvancedToken
+                ? "Hide Direct API Upload Token"
+                : "Advanced: Paste API Token for 1-Click Upload"}
             </button>
-          </div>
-        </div>
+
+            {showAdvancedToken && (
+              <>
+                <div className="pp-field">
+                  <label htmlFor="pp-acct-token" className="pp-label">
+                    OAuth Access Token
+                  </label>
+                  <input
+                    id="pp-acct-token"
+                    type="password"
+                    className="pp-input"
+                    placeholder="Paste YouTube OAuth or Meta Graph access token"
+                    value={accessToken}
+                    onChange={(e) => setAccessToken(e.target.value)}
+                  />
+                </div>
+
+                {app.id === "facebook" && (
+                  <div className="pp-field">
+                    <label htmlFor="pp-acct-pageid" className="pp-label">
+                      Facebook Page ID
+                    </label>
+                    <input
+                      id="pp-acct-pageid"
+                      type="text"
+                      className="pp-input"
+                      placeholder="Numeric Facebook Page ID"
+                      value={pageId}
+                      onChange={(e) => setPageId(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {app.id === "instagram" && (
+                  <div className="pp-field">
+                    <label htmlFor="pp-acct-igid" className="pp-label">
+                      Instagram Business Account ID
+                    </label>
+                    <input
+                      id="pp-acct-igid"
+                      type="text"
+                      className="pp-input"
+                      placeholder="Numeric IG User ID from Meta Graph API"
+                      value={igUserId}
+                      onChange={(e) => setIgUserId(e.target.value)}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            {error && <div className="pp-modal-error">{error}</div>}
+
+            <ConsentCheckbox id="pp-connect-acct-consent">
+              I consent to storing this account link and token in my workspace to enable publishing.
+            </ConsentCheckbox>
+
+            <div className="pp-modal-actions">
+              <span className="pp-stub-connected-note">
+                <Check size={13} aria-hidden="true" />
+                <span>Saved in D1</span>
+              </span>
+
+              <div className="pp-modal-actions-right">
+                <button type="button" className="pp-btn-ghost" onClick={onClose}>
+                  Close
+                </button>
+                <button type="submit" className="pp-btn-primary" disabled={saving}>
+                  {saving ? <Loader2 size={14} className="pp-spin" /> : null}
+                  <span>Save Link</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
@@ -173,10 +380,14 @@ function LinkStubModal({ app, onClose }) {
 
 /**
  * Interactive Connect Accounts view: drag a string from the PostPilot logo
- * down to Instagram, YouTube, or Facebook to tether and open its account link popup.
+ * down to Instagram, YouTube, or Facebook to authorize via OAuth or save your channel link.
  */
 export default function ConnectAccountsView({
   connectedIds,
+  connections = [],
+  authUser = null,
+  onOpenAuth,
+  onSavedConnection,
   onConnectPlatform,
   onDisconnectPlatform,
   onBackToAnalyzer,
@@ -193,7 +404,7 @@ export default function ConnectAccountsView({
     targets: {},
   });
   const [dragState, setDragState] = useState(null);
-  const [activeStubApp, setActiveStubApp] = useState(null);
+  const [activeAppModal, setActiveAppModal] = useState(null);
   const { ref: glassStageRef, glassProps } = useLiquidGlass(0.22);
 
   const measureLayout = useCallback(() => {
@@ -304,7 +515,7 @@ export default function ConnectAccountsView({
     if (targetId) {
       onConnectPlatform(targetId);
       const matched = APPS.find((a) => a.id === targetId);
-      if (matched) setActiveStubApp(matched);
+      if (matched) setActiveAppModal(matched);
     }
   }
 
@@ -312,7 +523,7 @@ export default function ConnectAccountsView({
     if (!connectedIds.includes(app.id)) {
       onConnectPlatform(app.id);
     }
-    setActiveStubApp(app);
+    setActiveAppModal(app);
   }
 
   const dragEndPoint = dragState
@@ -328,7 +539,7 @@ export default function ConnectAccountsView({
           <h1 className="pp-title">Connect your accounts.</h1>
           <p className="pp-subtitle">
             Pull a string down from the PostPilot logo to Instagram, YouTube, or Facebook to link
-            them together.
+            via OAuth or save your channel profile in D1.
           </p>
         </div>
 
@@ -351,7 +562,6 @@ export default function ConnectAccountsView({
       >
         <div className="pp-rig-grid-bg" aria-hidden="true" />
 
-        {/* Dynamic SVG Strings Layer */}
         <svg
           className="pp-connect-svg"
           viewBox={`0 0 ${Math.max(1, coords.width)} ${Math.max(1, coords.height)}`}
@@ -378,12 +588,7 @@ export default function ConnectAccountsView({
           {dragState && dragEndPoint && (
             <g>
               <path
-                d={buildCordPath(
-                  coords.source.x,
-                  coords.source.y,
-                  dragEndPoint.x,
-                  dragEndPoint.y
-                )}
+                d={buildCordPath(coords.source.x, coords.source.y, dragEndPoint.x, dragEndPoint.y)}
                 stroke={
                   dragState.hoveredId
                     ? APPS.find((a) => a.id === dragState.hoveredId)?.color || "#f4f4f5"
@@ -407,7 +612,6 @@ export default function ConnectAccountsView({
           )}
         </svg>
 
-        {/* Top PostPilot Logo Anchor + Pull Cord Port */}
         <div className="pp-connect-top">
           <div className="pp-connect-logo-card">
             <div className="pp-connect-logo-inner">
@@ -431,10 +635,10 @@ export default function ConnectAccountsView({
           </div>
         </div>
 
-        {/* Bottom 3 App Nodes */}
         <div className="pp-connect-apps-grid">
           {APPS.map((app) => {
             const isConnected = connectedIds.includes(app.id);
+            const connRecord = connections.find((c) => c.platform === app.id);
             const isHovered = dragState?.hoveredId === app.id;
             return (
               <div
@@ -465,9 +669,13 @@ export default function ConnectAccountsView({
                   <div className="pp-app-sub">
                     {isHovered
                       ? "Release to connect"
-                      : isConnected
-                        ? "Connected"
-                        : app.subtitle}
+                      : connRecord?.publishReady
+                        ? `${connRecord.handle || "OAuth"} · Upload Ready`
+                        : connRecord?.handle
+                          ? connRecord.handle
+                          : isConnected
+                            ? "Connected"
+                            : app.subtitle}
                   </div>
                 </div>
 
@@ -479,7 +687,7 @@ export default function ConnectAccountsView({
                         className="pp-btn-ghost"
                         onClick={() => handleOpenOrConnect(app)}
                       >
-                        Link Account
+                        {connRecord?.handle ? "Configure" : "Link Account"}
                       </button>
                       <button
                         type="button"
@@ -492,9 +700,13 @@ export default function ConnectAccountsView({
                       </button>
                     </>
                   ) : (
-                    <span className="pp-drop-hint">
-                      {dragState ? "Drop cord here" : "Awaiting string"}
-                    </span>
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-sm"
+                      onClick={() => handleOpenOrConnect(app)}
+                    >
+                      {dragState ? "Drop cord here" : "Connect"}
+                    </button>
                   )}
                 </div>
               </div>
@@ -503,7 +715,14 @@ export default function ConnectAccountsView({
         </div>
       </div>
 
-      <LinkStubModal app={activeStubApp} onClose={() => setActiveStubApp(null)} />
+      <LinkAccountModal
+        app={activeAppModal}
+        existingConnection={connections.find((c) => c.platform === activeAppModal?.id)}
+        authUser={authUser}
+        onOpenAuth={onOpenAuth}
+        onSavedConnection={onSavedConnection}
+        onClose={() => setActiveAppModal(null)}
+      />
     </section>
   );
 }

@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import {
   ArrowRight,
+  Bot,
+  ChevronDown,
   Clock,
   Eye,
   Film,
@@ -9,6 +11,11 @@ import {
   Paperclip,
   Pause,
   Play,
+  RotateCcw,
+  RotateCw,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
   Split,
   X,
 } from "lucide-react";
@@ -19,6 +26,34 @@ import { useLiquidGlass } from "./useLiquidGlass.js";
 import SafeZonePreviewModal from "./SafeZonePreviewModal.jsx";
 import ClipPulseMap from "./ClipPulseMap.jsx";
 import HookCaptionLab from "./HookCaptionLab.jsx";
+
+const ASSISTANT_STARTERS = [
+  "How do I navigate Post Pilot?",
+  "How do I fix a weak 3-second hook?",
+  "Best pacing & ratio for Reels vs Shorts?",
+  "How do I publish to YouTube, IG & FB?",
+];
+
+const EXAMPLE_IDEAS = [
+  {
+    label: "Finance Reel",
+    idea: "Stop calling a 7% FD safe. Show a 3-step sticky-note math breakdown of tax + inflation in 28 seconds.",
+    niche: "Personal Finance",
+    caption: "Your 7% FD isn't actually making 7%. Here's the real math.",
+  },
+  {
+    label: "Desk Setup Tip",
+    idea: "Turn off your ceiling tube light and use one 45-degree lamp so phone videos stop looking flat and muddy.",
+    niche: "Tech & Filming",
+    caption: "Your phone camera isn't bad—your overhead light is.",
+  },
+  {
+    label: "Fitness Myth",
+    idea: "Why 20 minutes of fasted cardio won't beat fixing your sleep and protein—explained with 3 visual props.",
+    niche: "Fitness",
+    caption: "Do this before adding another cardio session.",
+  },
+];
 
 /**
  * Primary idea composer with optional video clip attachment, Hook & Caption Lab,
@@ -52,12 +87,25 @@ export default function IdeaForm({
 }) {
   const fileInputRef = useRef(null);
   const previewVideoRef = useRef(null);
+  const chartWrapRef = useRef(null);
+  const chatScrollRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isPlayingClip, setIsPlayingClip] = useState(false);
   const [readingClip, setReadingClip] = useState(false);
   const [safeZoneOpen, setSafeZoneOpen] = useState(false);
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
   const [clipTime, setClipTime] = useState(0);
   const [loopingHook, setLoopingHook] = useState(false);
+  const [assistantFlipped, setAssistantFlipped] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatMessages, setChatMessages] = useState([
+    {
+      role: "assistant",
+      content:
+        "Hey! I'm your Post Pilot Creator Assistant. Ask me anything about navigating this web app, improving your Reels/Shorts/YouTube videos, fixing hooks, or using the Pro Video Editor.",
+    },
+  ]);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.32);
 
   const selectedBand = VIEW_BANDS.find((item) => item.value === band);
@@ -85,6 +133,9 @@ export default function IdeaForm({
       setClipTime(0);
       setLoopingHook(false);
       onClipChange(metadata);
+      window.setTimeout(() => {
+        chartWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 140);
     } catch (err) {
       onClipError?.(err.message || "Unable to read this video clip.");
     } finally {
@@ -156,33 +207,83 @@ export default function IdeaForm({
     setClipTime(t);
   }
 
+  async function sendAssistantMessage(rawText) {
+    const text = String(rawText ?? chatInput).trim();
+    if (!text || chatBusy) return;
+    const nextHistory = [...chatMessages, { role: "user", content: text }];
+    setChatMessages(nextHistory);
+    setChatInput("");
+    setChatBusy(true);
+    window.setTimeout(() => {
+      chatScrollRef.current?.scrollTo({ top: chatScrollRef.current.scrollHeight, behavior: "smooth" });
+    }, 30);
+
+    try {
+      const res = await fetch("/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: nextHistory }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const reply = res.ok && data?.reply
+        ? data.reply
+        : data?.error || "Could not reach the assistant right now. Try again in a second.";
+      setChatMessages((prev) => [...prev, { role: "assistant", content: reply }]);
+    } catch {
+      setChatMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: "Network issue reaching Post Pilot Assistant. Try again shortly." },
+      ]);
+    } finally {
+      setChatBusy(false);
+      window.setTimeout(() => {
+        chatScrollRef.current?.scrollTo({ top: chatScrollRef.current.scrollHeight, behavior: "smooth" });
+      }, 40);
+    }
+  }
+
   return (
     <>
-      <form
-        ref={glassRef}
-      {...glassProps}
-      className={`pp-composer pp-glass${isDragging ? " is-dragging" : ""}`}
-      onSubmit={onSubmit}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!loading) setIsDragging(true);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) {
-          setIsDragging(false);
-        }
-      }}
-      onDrop={handleDrop}
-      noValidate
-    >
+      <div className={`pp-composer-flip-scene${assistantFlipped ? " is-flipped" : ""}`}>
+        <div className="pp-composer-flip-inner">
+          {/* FRONT FACE: What is your next video about? */}
+          <form
+            ref={glassRef}
+            {...glassProps}
+            className={`pp-composer pp-glass pp-composer-face is-front${isDragging ? " is-dragging" : ""}`}
+            onSubmit={onSubmit}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!loading) setIsDragging(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) {
+                setIsDragging(false);
+              }
+            }}
+            onDrop={handleDrop}
+            noValidate
+          >
       <div className="pp-composer-main">
         <div className="pp-field-header">
           <label htmlFor="post-idea-input" className="pp-label">
-            What is your next post about?
+            What is your next video about?
           </label>
-          <span className="pp-shortcut-hint" aria-hidden="true">
-            ⌘/Ctrl + Enter
-          </span>
+          <div className="pp-field-header-right">
+            <button
+              type="button"
+              className="pp-flip-assistant-btn"
+              onClick={() => setAssistantFlipped(true)}
+              title="Flip card to chat with the Post Pilot AI Assistant about the app, Reels, Shorts & videos"
+            >
+              <Bot size={12} aria-hidden="true" />
+              <span>Flip · AI Assistant</span>
+              <RotateCw size={11} aria-hidden="true" />
+            </button>
+            <span className="pp-shortcut-hint" aria-hidden="true">
+              ⌘/Ctrl + Enter
+            </span>
+          </div>
         </div>
 
         <textarea
@@ -194,8 +295,28 @@ export default function IdeaForm({
           onChange={(e) => onIdeaChange(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={loading}
-          placeholder="Reel explaining why fixed deposits lose to inflation after tax, using a 3-step visual breakdown..."
+          placeholder="Example: 30-second Reel explaining why fixed deposits lose to inflation, using 3 sticky notes on a desk..."
         />
+
+        {!idea.trim() && !clip && (
+          <div className="pp-example-chips" aria-label="Try an example idea">
+            <span className="pp-example-label">Try an example:</span>
+            {EXAMPLE_IDEAS.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                className="pp-mini-link-btn"
+                onClick={() => {
+                  onIdeaChange(ex.idea);
+                  if (!niche.trim()) onNicheChange(ex.niche);
+                  if (!caption.trim()) onCaptionChange(ex.caption);
+                }}
+              >
+                {ex.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="pp-attach-toolbar">
           <div className="pp-attach-actions">
@@ -212,35 +333,26 @@ export default function IdeaForm({
               className="pp-attach-btn"
               onClick={() => fileInputRef.current?.click()}
               disabled={loading || readingClip}
+              title="Optional: upload a short video to check pacing, silence gaps, and safe zones"
             >
               {readingClip ? (
                 <Loader2 size={13} className="pp-spin" aria-hidden="true" />
               ) : (
                 <Paperclip size={13} aria-hidden="true" />
               )}
-              <span>{clip ? "Replace video clip" : "Attach video clip"}</span>
+              <span>{clip ? "Replace Video Clip" : "Add Video Clip"}</span>
             </button>
 
             <button
               type="button"
-              className={`pp-attach-btn${labOpen ? " is-active" : ""}`}
-              onClick={onToggleLab}
-              aria-expanded={labOpen}
+              className={`pp-attach-btn${moreOptionsOpen ? " is-active" : ""}`}
+              onClick={() => setMoreOptionsOpen((v) => !v)}
+              aria-expanded={moreOptionsOpen}
               disabled={loading}
             >
-              <Clock size={13} aria-hidden="true" />
-              <span>Hook &amp; Caption</span>
-            </button>
-
-            <button
-              type="button"
-              className={`pp-attach-btn${abOpen ? " is-active" : ""}`}
-              onClick={onToggleAb}
-              aria-expanded={abOpen}
-              disabled={loading}
-            >
-              <Split size={13} aria-hidden="true" />
-              <span>{abOpen ? "Remove B" : "Compare A/B"}</span>
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              <span>More Options</span>
+              <ChevronDown size={12} aria-hidden="true" />
             </button>
 
             {igProfile?.handle && (
@@ -346,13 +458,15 @@ export default function IdeaForm({
               </div>
             </div>
 
-            <ClipPulseMap
-              clip={clip}
-              currentTime={clipTime}
-              loopingHook={loopingHook}
-              onToggleHookLoop={handleToggleHookLoop}
-              onSeek={handleSeekClip}
-            />
+            <div ref={chartWrapRef}>
+              <ClipPulseMap
+                clip={clip}
+                currentTime={clipTime}
+                loopingHook={loopingHook}
+                onToggleHookLoop={handleToggleHookLoop}
+                onSeek={handleSeekClip}
+              />
+            </div>
 
             {Array.isArray(clip.thumbnails) && clip.thumbnails.length > 0 && (
               <div className="pp-clip-frames" aria-label="Sampled video frames across clip">
@@ -377,7 +491,8 @@ export default function IdeaForm({
           <div className="pp-ab-composer">
             <div className="pp-field-header">
               <label htmlFor="post-idea-b-input" className="pp-label">
-                Variant B hook or angle <span className="pp-optional-badge">side-by-side battle</span>
+                Second Hook Option (B){" "}
+                <span className="pp-optional-badge">we&apos;ll compare A vs B side by side</span>
               </label>
             </div>
             <textarea
@@ -388,7 +503,7 @@ export default function IdeaForm({
               onChange={(e) => onIdeaBChange(e.target.value)}
               onKeyDown={handleKeyDown}
               disabled={loading}
-              placeholder="Write a sharper opening hook or alternate format to compare against your main idea..."
+              placeholder="Write a second way to open this video so we can tell you which one is stronger..."
             />
           </div>
         )}
@@ -403,39 +518,66 @@ export default function IdeaForm({
         )}
       </div>
 
-      <div className="pp-composer-meta">
-        <div className="pp-field">
-          <label htmlFor="post-niche-input" className="pp-label">
-            Niche <span className="pp-optional-badge">optional</span>
-          </label>
-          <input
-            id="post-niche-input"
-            type="text"
-            className="pp-input"
-            value={niche}
-            onChange={(e) => onNicheChange(e.target.value)}
-            disabled={loading}
-            placeholder="Finance, fitness, comedy... (auto-detected if blank)"
-          />
-        </div>
+      {moreOptionsOpen && (
+        <div className="pp-composer-meta">
+          <div className="pp-field" style={{ gridColumn: "1 / -1" }}>
+            <div className="pp-attach-actions">
+              <button
+                type="button"
+                className={`pp-attach-btn${labOpen ? " is-active" : ""}`}
+                onClick={onToggleLab}
+                aria-expanded={labOpen}
+                disabled={loading}
+              >
+                <Clock size={13} aria-hidden="true" />
+                <span>Hook 3s Timer &amp; Caption Preview</span>
+              </button>
+              <button
+                type="button"
+                className={`pp-attach-btn${abOpen ? " is-active" : ""}`}
+                onClick={onToggleAb}
+                aria-expanded={abOpen}
+                disabled={loading}
+              >
+                <Split size={13} aria-hidden="true" />
+                <span>{abOpen ? "Hide Second Hook" : "Compare 2 Hooks (A/B)"}</span>
+              </button>
+            </div>
+          </div>
 
-        <div className="pp-field">
-          <span className="pp-label">
-            Usual views <span className="pp-optional-badge">optional</span>
-          </span>
-          <UsualViewsSelector value={band} onChange={onBandChange} disabled={loading} />
+          <div className="pp-field">
+            <label htmlFor="post-niche-input" className="pp-label">
+              Topic / Niche <span className="pp-optional-badge">optional</span>
+            </label>
+            <input
+              id="post-niche-input"
+              type="text"
+              className="pp-input"
+              value={niche}
+              onChange={(e) => onNicheChange(e.target.value)}
+              disabled={loading}
+              placeholder="Gaming, cooking, finance, tech... (auto-detected if empty)"
+            />
+          </div>
+
+          <div className="pp-field">
+            <span className="pp-label">
+              Your usual views <span className="pp-optional-badge">optional</span>
+            </span>
+            <UsualViewsSelector value={band} onChange={onBandChange} disabled={loading} />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="pp-composer-footer">
         <span className="pp-footer-note">
           {selectedBand ? (
             <>
-              Estimating realistic reach against your <strong>{selectedBand.label}</strong>{" "}
-              baseline.
+              We&apos;ll estimate realistic views based on your usual{" "}
+              <strong>{selectedBand.label}</strong> range.
             </>
           ) : (
-            "Select usual views to unlock a calibrated reach estimate."
+            "Tip: pick your usual views above if you want a realistic view prediction."
           )}
         </span>
 
@@ -446,10 +588,10 @@ export default function IdeaForm({
               className="pp-btn-ghost"
               onClick={onSaveDraft}
               disabled={loading}
-              title="Save this video draft to Projects"
+              title="Save this draft to Your Videos"
             >
               <FolderPlus size={14} aria-hidden="true" />
-              <span>{activeProject ? "Update Project" : "Save Draft"}</span>
+              <span>{activeProject ? "Update Project" : "Save to Your Videos"}</span>
             </button>
           )}
 
@@ -457,11 +599,11 @@ export default function IdeaForm({
             {loading ? (
               <>
                 <Loader2 size={15} className="pp-spin" aria-hidden="true" />
-                <span>{isComparing ? "Comparing A vs B..." : "Analyzing Idea..."}</span>
+                <span>{isComparing ? "Comparing Both Hooks..." : "Checking Video..."}</span>
               </>
             ) : (
               <>
-                <span>{isComparing ? "Compare A vs B" : "Analyze Idea"}</span>
+                <span>{isComparing ? "Compare Both Hooks" : "Check My Video"}</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </>
             )}
@@ -469,6 +611,90 @@ export default function IdeaForm({
         </div>
       </div>
     </form>
+
+          {/* BACK FACE: Post Pilot AI Creator Assistant Chatbot */}
+          <div className="pp-composer pp-glass pp-composer-face is-back pp-assistant-card">
+            <div className="pp-assistant-head">
+              <div className="pp-assistant-title-row">
+                <span className="pp-assistant-badge" aria-hidden="true">
+                  <Sparkles size={14} />
+                </span>
+                <div>
+                  <h2 className="pp-assistant-title">Post Pilot AI Assistant</h2>
+                  <p className="pp-assistant-sub">
+                    Ask about navigating Post Pilot, Reels, Shorts, YouTube hooks &amp; video editing
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="pp-flip-assistant-btn"
+                onClick={() => setAssistantFlipped(false)}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                <span>Flip back</span>
+              </button>
+            </div>
+
+            <div ref={chatScrollRef} className="pp-assistant-log">
+              {chatMessages.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className={`pp-assistant-bubble${msg.role === "user" ? " is-user" : " is-bot"}`}
+                >
+                  {msg.content}
+                </div>
+              ))}
+              {chatBusy && (
+                <div className="pp-assistant-bubble is-bot is-thinking">
+                  <Loader2 size={13} className="pp-spin" />
+                  <span>Thinking…</span>
+                </div>
+              )}
+            </div>
+
+            <div className="pp-assistant-starters">
+              {ASSISTANT_STARTERS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className="pp-mini-link-btn"
+                  disabled={chatBusy}
+                  onClick={() => sendAssistantMessage(q)}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+
+            <div className="pp-assistant-input-row">
+              <input
+                type="text"
+                className="pp-input"
+                placeholder="Ask anything about Post Pilot, hooks, Reels, editing..."
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    sendAssistantMessage();
+                  }
+                }}
+                disabled={chatBusy}
+              />
+              <button
+                type="button"
+                className="pp-btn-primary"
+                disabled={chatBusy || !chatInput.trim()}
+                onClick={() => sendAssistantMessage()}
+              >
+                {chatBusy ? <Loader2 size={14} className="pp-spin" /> : <Send size={14} />}
+                <span>Ask</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <SafeZonePreviewModal
         isOpen={safeZoneOpen}

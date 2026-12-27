@@ -1,5 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, Folder, Menu, X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BRAND_NAME } from "./config/brand";
+import {
+  AlertTriangle,
+  BarChart3,
+  Calendar,
+  Check,
+  Clapperboard,
+  Film,
+  Folder,
+  FolderKanban,
+  Link2,
+  Lock,
+  Menu,
+  Scissors,
+  Send,
+  SlidersHorizontal,
+  User,
+  Wand2,
+  X,
+} from "lucide-react";
 import "./analyzer.css";
 import IdeaForm from "./components/analyzer/IdeaForm.jsx";
 import AnalysisResults from "./components/analyzer/AnalysisResults.jsx";
@@ -11,16 +31,22 @@ import ConnectAccountsView from "./components/analyzer/ConnectAccountsView.jsx";
 import ABComparisonResults from "./components/analyzer/ABComparisonResults.jsx";
 import AppMenuDrawer from "./components/analyzer/AppMenuDrawer.jsx";
 import PricingModal from "./components/analyzer/PricingModal.jsx";
+import AuthModal from "./components/analyzer/AuthModal.jsx";
+import PublishModal from "./components/analyzer/PublishModal.jsx";
+import WorkMiniGamesModal from "./components/analyzer/WorkMiniGamesModal.jsx";
+import LegalFooter from "./components/LegalFooter";
 import ProjectsView from "./components/analyzer/ProjectsView.jsx";
 import PlannerView from "./components/analyzer/PlannerView.jsx";
 import StudioView from "./components/analyzer/StudioView.jsx";
 import InsightsView from "./components/analyzer/InsightsView.jsx";
 import ClipperView from "./components/analyzer/ClipperView.jsx";
+import VideoEditorView from "./components/analyzer/VideoEditorView.jsx";
+import BackgroundWatermark from "./components/analyzer/BackgroundWatermark.jsx";
 import { readVideoClipMetadata } from "./components/analyzer/videoUtils.js";
+import { deleteProjectVideo } from "./components/analyzer/projectVideoStore.js";
 import {
   PROJECTS_STORAGE_KEY,
   createProjectRecord,
-  createSampleProjects,
   deriveProjectTitle,
   serializeClipForProject,
 } from "./components/analyzer/projectsStore.js";
@@ -38,6 +64,7 @@ const DEFAULT_SETTINGS = {
   autoOpenLab: false,
   selectedPlanId: "free",
 };
+const FREE_VIEWS = new Set(["analyzer", "projects"]);
 const MAX_HISTORY_ITEMS = 6;
 
 function loadStoredJson(key, fallback) {
@@ -137,8 +164,17 @@ export default function Analyzer() {
   const [activeHistoryId, setActiveHistoryId] = useState(null);
   const [projects, setProjects] = useState(() => loadStoredJson(PROJECTS_STORAGE_KEY, []));
   const [activeProjectId, setActiveProjectId] = useState(null);
-  const [teleprompterProject, setTeleprompterProject] = useState(null);
+  const [teleprompterProject] = useState(null);
+  const [editorFile, setEditorFile] = useState(null);
+  const [publishTarget, setPublishTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
+  const [authUser, setAuthUser] = useState(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authReason, setAuthReason] = useState("");
+  const [pendingView, setPendingView] = useState(null);
+  const [miniGamesState, setMiniGamesState] = useState({ open: false, game: "bubbles" });
+  const [platformConnections, setPlatformConnections] = useState([]);
+  const [cloudReady, setCloudReady] = useState(false);
 
   const textareaRef = useRef(null);
   const clipUrlRef = useRef(null);
@@ -157,6 +193,76 @@ export default function Analyzer() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // Load Cloudflare D1 session + cloud workspace on mount + handle OAuth callback flags
+  const hydrateCloudWorkspace = async () => {
+    try {
+      const res = await fetch("/api/workspace");
+      if (!res.ok) return;
+      const ws = await res.json();
+      if (Array.isArray(ws.projects) && ws.projects.length > 0) setProjects(ws.projects);
+      if (Array.isArray(ws.history) && ws.history.length > 0) setHistory(ws.history);
+      if (ws.settings && Object.keys(ws.settings).length > 0) {
+        setSettings((prev) => ({ ...prev, ...ws.settings }));
+      }
+      if (ws.igProfile) setIgProfile(ws.igProfile);
+      if (Array.isArray(ws.connectedPlatforms)) setConnectedPlatforms(ws.connectedPlatforms);
+      if (Array.isArray(ws.connections)) setPlatformConnections(ws.connections); const cr=await fetch("/api/oauth/connections").catch(()=>null); if(cr&&cr.ok){const cd=await cr.json().catch(()=>({})); if(Array.isArray(cd.connections)) setPlatformConnections(cd.connections);}
+    } catch {
+      // Ignore offline errors.
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const params = new URLSearchParams(window.location.search);
+      const oauthOk = params.get("oauth_connected");
+      const oauthErr = params.get("oauth_error");
+      if (oauthOk || oauthErr) {
+        window.history.replaceState({}, "", window.location.pathname);
+        setActiveView("connect");
+        if (oauthOk) showToast(`Connected ${oauthOk} via OAuth`);
+        else showToast(`OAuth error: ${oauthErr}`);
+      }
+
+      try {
+        const res = await fetch("/api/auth");
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && data.authenticated && data.user) {
+          setAuthUser(data.user);
+          await hydrateCloudWorkspace();
+        }
+      } catch {
+        // Offline local mode fallback.
+      } finally {
+        if (!cancelled) setCloudReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced sync to Cloudflare D1 when signed in
+  useEffect(() => {
+    if (!authUser || !cloudReady) return undefined;
+    const timer = setTimeout(() => {
+      fetch("/api/workspace", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          settings,
+          igProfile,
+          connectedPlatforms,
+          projects,
+          history,
+          replaceProjects: true,
+        }),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [authUser, cloudReady, settings, igProfile, connectedPlatforms, projects, history]);
 
   function showToast(msg) {
     setToastMsg(msg);
@@ -244,6 +350,12 @@ export default function Analyzer() {
       }
       return next;
     });
+    setPlatformConnections((prev) => prev.filter((c) => c.platform !== platformId));
+    if (authUser) {
+      fetch(`/api/oauth/connections?platform=${encodeURIComponent(platformId)}`, {
+        method: "DELETE",
+      }).catch(() => {});
+    }
   }
 
   function pushHistory(entry) {
@@ -419,33 +531,30 @@ export default function Analyzer() {
     showToast(`Created "${newProj.title}"`);
   }
 
-  function handleUpdateProject(updatedProj) {
-    setProjects((prev) => prev.map((p) => (p.id === updatedProj.id ? updatedProj : p)));
-  }
-
-  function handleDuplicateProject(proj) {
-    const copy = createProjectRecord({
-      ...proj,
-      id: undefined,
-      title: `${proj.title} (Copy)`,
-      status: proj.status === "published" ? "scripting" : proj.status,
-      scheduledDate: "",
-      createdAt: undefined,
-      updatedAt: undefined,
-    });
-    setProjects((prev) => [copy, ...prev]);
-    showToast(`Duplicated "${proj.title}"`);
-  }
+  function handleUpdateProject(projOrId, maybePatch) { if (typeof projOrId === "string") { setProjects((prev) => prev.map((p) => (p.id === projOrId ? { ...p, ...maybePatch } : p))); return; } setProjects((prev) => prev.map((p) => (p.id === projOrId.id ? projOrId : p))); }
 
   function handleDeleteProject(projId) {
     setProjects((prev) => prev.filter((p) => p.id !== projId));
     if (activeProjectId === projId) setActiveProjectId(null);
+    deleteProjectVideo(projId);
   }
 
-  function handleSeedSamples() {
-    const samples = createSampleProjects();
-    setProjects((prev) => [...samples, ...prev]);
-    showToast("Loaded 3 sample video projects");
+  function handleOpenProjectInEditor(proj, videoFile) {
+    if (videoFile) setEditorFile(videoFile);
+    navigateView("editor");
+  }
+
+  function handlePublishProject(proj, videoFile) {
+    if (!authUser) {
+      setAuthReason("Sign in to publish videos to YouTube, Instagram, and Facebook.");
+      setAuthOpen(true);
+      return;
+    }
+    setPublishTarget({
+      file: videoFile || null,
+      title: proj?.title || "",
+      caption: proj?.caption || "",
+    });
   }
 
   function handleOpenProjectInAnalyzer(proj) {
@@ -463,11 +572,6 @@ export default function Analyzer() {
     setSubmittedWithBaseline(Boolean(proj.band));
     setResult(proj.result || null);
     setActiveView("analyzer");
-  }
-
-  function handleOpenProjectInTeleprompter(proj) {
-    setTeleprompterProject(proj);
-    setActiveView("studio");
   }
 
   function handleUseTemplateInAnalyzer(templateText) {
@@ -520,75 +624,66 @@ export default function Analyzer() {
     showToast("Workspace JSON exported");
   }
 
+  function navigateView(viewId) {
+    if (!FREE_VIEWS.has(viewId) && !authUser) {
+      setPendingView(viewId);
+      setAuthReason("Sign in to unlock Clip Video, Edit Video, AI tools, Calendar & Publishing.");
+      setAuthOpen(true);
+      return;
+    }
+    setActiveView(viewId);
+  }
+
+  function handleOpenPublishQuickAction() {
+    if (!authUser) {
+      setAuthReason("Sign in to publish videos to YouTube, Instagram, and Facebook.");
+      setAuthOpen(true);
+      return;
+    }
+    setPublishTarget({ file: null, title: activeProject?.title || "", caption: "" });
+  }
+
   return (
     <div className="pp-page">
-      <div className="pp-container">
+      <BackgroundWatermark
+        handle={igProfile?.handle}
+        niche={niche || settings.defaultNiche}
+      />
+      <div className={`pp-container${activeView === "editor" ? " is-editor-wide" : ""}`}>
         <header className="pp-header">
-          <div className="pp-brand">
+          <Link
+            to="/"
+            className="pp-brand"
+            style={{ textDecoration: "none", color: "inherit" }}
+            title={`Back to ${BRAND_NAME} home`}
+          >
             <span className="pp-brand-mark" aria-hidden="true">
               <PostPilotLogo size={15} />
             </span>
-            <span className="pp-brand-name">PostPilot</span>
-          </div>
+            <span className="pp-brand-name">{BRAND_NAME}</span>
+          </Link>
 
           <div className="pp-header-actions">
-            <nav className="pp-nav-pills" aria-label="Workspace views">
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "analyzer" ? " is-active" : ""}`}
-                onClick={() => setActiveView("analyzer")}
-              >
-                Analyzer
-              </button>
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "clipper" ? " is-active" : ""}`}
-                onClick={() => setActiveView("clipper")}
-              >
-                Clipper
-              </button>
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "projects" ? " is-active" : ""}`}
-                onClick={() => setActiveView("projects")}
-              >
-                <span>Projects</span>
-                {projects.length > 0 && (
-                  <span className="pp-nav-count">{projects.length}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "planner" ? " is-active" : ""}`}
-                onClick={() => setActiveView("planner")}
-              >
-                Planner
-              </button>
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "studio" ? " is-active" : ""}`}
-                onClick={() => setActiveView("studio")}
-              >
-                Studio
-              </button>
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "insights" ? " is-active" : ""}`}
-                onClick={() => setActiveView("insights")}
-              >
-                Insights
-              </button>
-              <button
-                type="button"
-                className={`pp-nav-pill${activeView === "connect" ? " is-active" : ""}`}
-                onClick={() => setActiveView("connect")}
-              >
-                <span>Connect</span>
-                {connectedPlatforms.length > 0 && (
-                  <span className="pp-nav-count">{connectedPlatforms.length}/3</span>
-                )}
-              </button>
-            </nav>
+            <button
+              type="button"
+              className={`pp-ig-link-btn${authUser ? " is-linked" : ""}`}
+              onClick={() => {
+                if (authUser) {
+                  setMenuOpen(true);
+                } else {
+                  setAuthReason("");
+                  setAuthOpen(true);
+                }
+              }}
+              title={
+                authUser
+                  ? `Signed in as ${authUser.email}`
+                  : "Sign in to unlock editing, AI tools, and account backup"
+              }
+            >
+              <User size={13} aria-hidden="true" />
+              <span>{authUser ? authUser.name : "Sign In"}</span>
+            </button>
 
             <button
               type="button"
@@ -624,10 +719,93 @@ export default function Analyzer() {
           </div>
         </header>
 
-        <main>
+        <div className="pp-workspace-shell">
+          {/* Left Sidebar with 3D Pop-Out Hover Effects */}
+          <aside className="pp-sidebar" aria-label="Workspace navigation">
+            {[
+              { id: "analyzer", label: "Check Idea", sub: "Free test", icon: Wand2, free: true, tip: "Free — check your idea before posting" },
+              { id: "projects", label: "Your Videos", sub: "YT · IG · FB", icon: Film, free: true, badge: projects.length > 0 ? projects.length : null, tip: "Free — Your YouTube, Instagram & Facebook videos" },
+              { id: "editor", label: "Edit Videos", sub: "Cut & SFX", icon: SlidersHorizontal, free: false, tip: "Full timeline video editor & gadgets" },
+              { id: "clipper", label: "Clip Videos", sub: "Long → Short", icon: Scissors, free: false, tip: "Cut short clips from long videos" },
+              { id: "studio", label: "Scripts", sub: "Hooks & read", icon: Clapperboard, free: false, tip: "Hooks, scripts & teleprompter" },
+              { id: "planner", label: "Calendar", sub: "Schedule", icon: Calendar, free: false, tip: "Schedule posting dates" },
+              { id: "insights", label: "Analytics", sub: "YT · IG · FB", icon: BarChart3, free: false, tip: "Your YouTube Channel, Instagram & Facebook Profile Analytics" },
+              { id: "connect", label: "Accounts", sub: "Link apps", icon: Link2, free: false, badge: connectedPlatforms.length > 0 ? `${connectedPlatforms.length}/3` : null, tip: "Link YouTube, Instagram & Facebook" },
+            ].map((item, idx) => {
+              const Icon = item.icon;
+              const locked = !item.free && !authUser;
+              const isActive = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  style={{ "--side-i": idx }}
+                  className={`pp-side-btn${isActive ? " is-active" : ""}${locked ? " is-locked" : ""}`}
+                  onClick={() => navigateView(item.id)}
+                  title={locked ? `${item.tip} (Sign in required)` : item.tip}
+                >
+                  <span className="pp-side-btn-left">
+                    <Icon size={14} aria-hidden="true" />
+                    <span className="pp-side-btn-copy">
+                      <span>{item.label}</span>
+                      <small>{item.sub}</small>
+                    </span>
+                  </span>
+                  {item.badge != null ? (
+                    <span className="pp-nav-count">{item.badge}</span>
+                  ) : locked ? (
+                    <Lock size={11} className="pp-side-lock" aria-hidden="true" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </aside>
+
+          <main className="pp-workspace-main">
+            {/* Clean, Self-Explanatory Quick Actions Bar */}
+            <div className="pp-window-quickbar" role="toolbar" aria-label="Quick workspace actions">
+              <button
+                type="button"
+                className="pp-quickbar-btn is-primary"
+                onClick={handleOpenPublishQuickAction}
+              >
+                <Send size={13} aria-hidden="true" />
+                <span>Publish Video</span>
+              </button>
+              <button
+                type="button"
+                className={`pp-quickbar-btn${activeView === "editor" ? " is-active" : ""}`}
+                onClick={() => navigateView("editor")}
+              >
+                <SlidersHorizontal size={13} aria-hidden="true" />
+                <span>Edit Video</span>
+              </button>
+              <button
+                type="button"
+                className={`pp-quickbar-btn${activeView === "projects" ? " is-active" : ""}`}
+                onClick={() => navigateView("projects")}
+              >
+                <FolderKanban size={13} aria-hidden="true" />
+                <span>Your Videos</span>
+                {projects.length > 0 && <span className="pp-nav-count">{projects.length}</span>}
+              </button>
+            </div>
+
+            <div key={activeView} className="pp-view-transition">
           {activeView === "connect" ? (
             <ConnectAccountsView
               connectedIds={connectedPlatforms}
+              connections={platformConnections}
+              authUser={authUser}
+              onOpenAuth={() => setAuthOpen(true)}
+              onSavedConnection={(conn) => {
+                if (!conn) return;
+                setPlatformConnections((prev) => [
+                  ...prev.filter((c) => c.platform !== conn.platform),
+                  conn,
+                ]);
+                showToast(`Saved ${conn.platform} (${conn.handle || "linked"})`);
+              }}
               onConnectPlatform={handleConnectPlatform}
               onDisconnectPlatform={handleDisconnectPlatform}
               onBackToAnalyzer={() => setActiveView("analyzer")}
@@ -636,21 +814,21 @@ export default function Analyzer() {
             <ClipperView
               defaultNiche={niche || settings.defaultNiche || ""}
               onSendClipToAnalyzer={handleSendClipToAnalyzer}
+              onSendClipToEditor={(file) => {
+                setEditorFile(file);
+                setActiveView("editor");
+              }}
+              onPublishVideo={(payload) => setPublishTarget(payload)}
               onSaveProject={handleCreateProject}
             />
-          ) : activeView === "projects" ? (
+          ) : activeView === "editor" ? null : activeView === "projects" ? (
             <ProjectsView
               projects={projects}
-              activeProjectId={activeProjectId}
-              hasUnsavedComposerDraft={Boolean(idea.trim() || clip)}
-              onSaveCurrentDraft={handleSaveCurrentToProjects}
               onCreateProject={handleCreateProject}
               onUpdateProject={handleUpdateProject}
-              onDuplicateProject={handleDuplicateProject}
               onDeleteProject={handleDeleteProject}
-              onSeedSamples={handleSeedSamples}
-              onOpenInAnalyzer={handleOpenProjectInAnalyzer}
-              onOpenInTeleprompter={handleOpenProjectInTeleprompter}
+              onOpenInEditor={handleOpenProjectInEditor}
+              onPublishProject={handlePublishProject}
             />
           ) : activeView === "planner" ? (
             <PlannerView
@@ -663,6 +841,7 @@ export default function Analyzer() {
           ) : activeView === "studio" ? (
             <StudioView
               projects={projects}
+              defaultNiche={niche || settings.defaultNiche || ""}
               initialScriptProject={teleprompterProject}
               onUseTemplateInAnalyzer={handleUseTemplateInAnalyzer}
               onCreateProject={handleCreateProject}
@@ -671,20 +850,24 @@ export default function Analyzer() {
           ) : activeView === "insights" ? (
             <InsightsView
               projects={projects}
-              history={history}
-              connectedCount={connectedPlatforms.length}
+              authUser={authUser}
+              platformConnections={platformConnections}
               onOpenAnalyzer={() => setActiveView("analyzer")}
               onOpenProjects={() => setActiveView("projects")}
+              onOpenAccounts={() => navigateView("connect")}
+              onOpenAuth={() => setAuthOpen(true)}
             />
           ) : (
             <>
               <section className="pp-hero pp-hero-grid">
                 <div className="pp-hero-copy">
+                  <div className="pp-hero-kicker-row">
+                    <span className="pp-section-eyebrow">Free Idea Checker</span>
+                  </div>
                   <h1 className="pp-title">Know before you post.</h1>
                   <p className="pp-subtitle">
-                    Evaluate your short-form video idea or clip before publishing. Diagnose gaps in
-                    your hook, format, length, and caption, dial in audio and visual direction, and
-                    get a blunt verdict.
+                    Type your video idea or upload a clip before posting. We check if your opening
+                    hooks viewers, suggest matching music, estimate views, and tell you what to fix.
                   </p>
                 </div>
 
@@ -749,6 +932,7 @@ export default function Analyzer() {
                 onSaveDraft={handleSaveCurrentToProjects}
                 loading={loading}
                 textareaRef={textareaRef}
+                onOpenHookGame={() => setMiniGamesState({ open: true, game: "bubbles" })}
                 onSubmit={submit}
               />
 
@@ -795,7 +979,23 @@ export default function Analyzer() {
               )}
             </>
           )}
-        </main>
+
+            </div>
+
+            {/* Keep VideoEditorView mounted across tab switches so edits, clips, and audio survive */}
+            <div style={{ display: activeView === "editor" ? undefined : "none" }}>
+              <VideoEditorView
+                isVisible={activeView === "editor"}
+                initialFile={editorFile}
+                onClearInitialFile={() => setEditorFile(null)}
+                onSendToAnalyzer={handleSendClipToAnalyzer}
+                onPublishVideo={(payload) => setPublishTarget(payload)}
+                onSaveProject={handleCreateProject}
+              />
+            </div>
+          </main>
+        </div>
+        {activeView !== "editor" && <LegalFooter variant="app" />}
       </div>
 
       <InstagramConnectModal
@@ -810,14 +1010,26 @@ export default function Analyzer() {
         isOpen={menuOpen}
         settings={settings}
         onUpdateSettings={updateSettings}
+        authUser={authUser}
+        onOpenAuth={() => setAuthOpen(true)}
+        onLogout={async () => {
+          await fetch("/api/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "logout" }),
+          }).catch(() => {});
+          setAuthUser(null);
+          setPlatformConnections([]);
+          showToast("Signed out of Cloud Sync");
+        }}
         igProfile={igProfile}
         connectedCount={connectedPlatforms.length}
         historyCount={history.length}
         projectsCount={projects.length}
         activeView={activeView}
         selectedPlanId={settings.selectedPlanId || "free"}
-        onNavigateView={(viewId) => setActiveView(viewId)}
-        onOpenConnectView={() => setActiveView("connect")}
+        onNavigateView={(viewId) => navigateView(viewId)}
+        onOpenConnectView={() => navigateView("connect")}
         onOpenIgModal={() => setIgModalOpen(true)}
         onOpenPricing={() => setPricingOpen(true)}
         onExportWorkspace={handleExportWorkspace}
@@ -825,11 +1037,65 @@ export default function Analyzer() {
         onClose={() => setMenuOpen(false)}
       />
 
+      <AuthModal
+        isOpen={authOpen}
+        reason={authReason}
+        seedWorkspace={{
+          settings,
+          igProfile,
+          connectedPlatforms,
+          projects,
+          history,
+        }}
+        onAuthSuccess={async (user, isNew) => {
+          setAuthUser(user);
+          if (!isNew) {
+            await hydrateCloudWorkspace();
+          }
+          if (pendingView) {
+            setActiveView(pendingView);
+            setPendingView(null);
+          }
+          setAuthReason("");
+          showToast(`Signed in as ${user.name}`);
+        }}
+        onClose={() => {
+          setAuthOpen(false);
+          setPendingView(null);
+          setAuthReason("");
+        }}
+      />
+
       <PricingModal
         isOpen={pricingOpen}
         selectedPlanId={settings.selectedPlanId || "free"}
         onSelectPlan={(planId) => updateSettings({ selectedPlanId: planId })}
         onClose={() => setPricingOpen(false)}
+      />
+
+      <PublishModal
+        isOpen={Boolean(publishTarget)}
+        file={publishTarget?.file || null}
+        defaultTitle={publishTarget?.title || ""}
+        defaultCaption={publishTarget?.caption || ""}
+        authUser={authUser}
+        platformConnections={platformConnections}
+        onOpenAuth={() => setAuthOpen(true)}
+        onGoToAccounts={() => setActiveView("connect")}
+        onClose={() => setPublishTarget(null)}
+      />
+
+      <WorkMiniGamesModal
+        isOpen={miniGamesState.open}
+        initialGame={miniGamesState.game}
+        ideaText={idea}
+        onApplyCleanedIdea={(cleaned) => {
+          setIdea(cleaned);
+          setActiveView("analyzer");
+          showToast("Applied fluff-free hook!");
+        }}
+        onOpenEditor={() => navigateView("editor")}
+        onClose={() => setMiniGamesState((prev) => ({ ...prev, open: false }))}
       />
 
       {toastMsg && (

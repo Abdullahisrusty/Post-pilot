@@ -1,25 +1,35 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   BarChart3,
   Calendar,
   Clapperboard,
+  Cloud,
+  Cookie,
   CreditCard,
   Download,
+  FileText,
   Film,
   Keyboard,
   Link2,
+  LogOut,
   Moon,
+  RotateCcw,
   Scissors,
+  ShieldCheck,
   Sliders,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Trash2,
+  UserCheck,
   Wand2,
   X,
 } from "lucide-react";
 import PostPilotLogo from "./PostPilotLogo.jsx";
 import { VIEW_BANDS } from "./constants.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
+import { openCookieSettings } from "../../lib/consent";
 
 /**
  * 3-line Menu slide-over panel housing dark/light mode, glass settings,
@@ -29,6 +39,9 @@ export default function AppMenuDrawer({
   isOpen,
   settings,
   onUpdateSettings,
+  authUser,
+  onOpenAuth,
+  onLogout,
   igProfile,
   connectedCount,
   historyCount,
@@ -60,7 +73,7 @@ export default function AppMenuDrawer({
 
   const isDark = settings.theme !== "light";
   const planLabel =
-    selectedPlanId === "pro" ? "Creator Pro (Preview)" : selectedPlanId === "studio" ? "Studio (Preview)" : "Starter · Free";
+    selectedPlanId === "pro" ? "Creator Pro" : selectedPlanId === "studio" ? "Studio" : "Free Plan";
 
   return (
     <div
@@ -90,11 +103,51 @@ export default function AppMenuDrawer({
           </button>
         </header>
 
-        <div className="pp-drawer-body">
-          {/* Plan & Subscription Box */}
-          <div className="pp-drawer-plan-card">
+        <div className="pp-drawer-body pp-menu-animated">
+          {/* Account Card */}
+          <div className="pp-drawer-plan-card pp-stair-item" style={{ "--st": 0 }}>
             <div className="pp-drawer-plan-info">
-              <span className="pp-drawer-section-label">Plan</span>
+              <span className="pp-drawer-section-label">Your Account</span>
+              <div className="pp-drawer-plan-name">
+                {authUser ? authUser.name : "Guest mode"}
+              </div>
+              {authUser?.email ? (
+                <span className="pp-setting-sub">{authUser.email}</span>
+              ) : (
+                <span className="pp-setting-sub">Sign in to unlock editing &amp; AI tools</span>
+              )}
+            </div>
+            {authUser ? (
+              <button
+                type="button"
+                className="pp-btn-ghost pp-drawer-upgrade-btn"
+                onClick={() => {
+                  onClose();
+                  onLogout?.();
+                }}
+              >
+                <LogOut size={13} aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="pp-btn-primary pp-drawer-upgrade-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenAuth?.();
+                }}
+              >
+                <Cloud size={13} aria-hidden="true" />
+                <span>Sign In</span>
+              </button>
+            )}
+          </div>
+
+          {/* Plan & Subscription Box */}
+          <div className="pp-drawer-plan-card pp-stair-item" style={{ "--st": 1 }}>
+            <div className="pp-drawer-plan-info">
+              <span className="pp-drawer-section-label">Your Plan</span>
               <div className="pp-drawer-plan-name">{planLabel}</div>
             </div>
             <button
@@ -112,27 +165,31 @@ export default function AppMenuDrawer({
 
           {/* Workspace Windows */}
           <div className="pp-drawer-section">
-            <span className="pp-drawer-section-label">Workspace Windows</span>
+            <span className="pp-drawer-section-label pp-stair-item" style={{ "--st": 2 }}>
+              Workspace Windows
+            </span>
 
             {[
-              { id: "analyzer", label: "Analyzer", meta: "Idea & clip audit", icon: Wand2 },
-              { id: "clipper", label: "Long Video & URL Clipper", meta: "AI peaks & trim", icon: Scissors },
+              { id: "analyzer", label: "Check Idea", meta: "Free", icon: Wand2 },
+              { id: "clipper", label: "Clip Videos", meta: "Cut long videos", icon: Scissors },
+              { id: "editor", label: "Edit Videos", meta: "Timeline & music", icon: SlidersHorizontal },
               {
                 id: "projects",
-                label: "Your Videos (Projects)",
+                label: "Your Videos",
                 meta: `${projectsCount} saved`,
                 icon: Film,
               },
-              { id: "planner", label: "Content Planner", meta: "Calendar & queue", icon: Calendar },
-              { id: "studio", label: "Script & Teleprompter", meta: "Hooks & specs", icon: Clapperboard },
-              { id: "insights", label: "Creator Insights", meta: "Telemetry & sims", icon: BarChart3 },
-            ].map((win) => {
+              { id: "planner", label: "Calendar", meta: "Plan post dates", icon: Calendar },
+              { id: "studio", label: "Scripts & Teleprompter", meta: "Hooks & rules", icon: Clapperboard },
+              { id: "insights", label: "Stats & Estimator", meta: "Progress & views", icon: BarChart3 },
+            ].map((win, idx) => {
               const Icon = win.icon;
               return (
                 <button
                   key={win.id}
                   type="button"
-                  className={`pp-drawer-link-row${activeView === win.id ? " is-active" : ""}`}
+                  style={{ "--st": 3 + idx }}
+                  className={`pp-drawer-link-row pp-stair-item${activeView === win.id ? " is-active" : ""}`}
                   onClick={() => {
                     onClose();
                     onNavigateView?.(win.id);
@@ -333,6 +390,81 @@ export default function AppMenuDrawer({
                 <span>{clearedNote ? "Local history cleared" : "Clear saved history"}</span>
               </span>
               <span className="pp-drawer-link-meta">{historyCount} saved</span>
+            </button>
+          </div>
+
+          {/* Legal & Policies (ascending reverse stagger: Cookie Settings -> Grievance -> Refund -> Terms -> Privacy -> Legal heading) */}
+          <div className="pp-drawer-section">
+            <span className="pp-drawer-section-label pp-legal-stair" style={{ "--lst": 5 }}>
+              Legal &amp; Policies
+            </span>
+
+            <Link
+              to="/privacy"
+              className="pp-drawer-link-row pp-legal-stair"
+              style={{ "--lst": 4 }}
+              onClick={onClose}
+            >
+              <span className="pp-drawer-link-left">
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Privacy Policy</span>
+              </span>
+              <span className="pp-drawer-link-meta">DPDP</span>
+            </Link>
+
+            <Link
+              to="/terms"
+              className="pp-drawer-link-row pp-legal-stair"
+              style={{ "--lst": 3 }}
+              onClick={onClose}
+            >
+              <span className="pp-drawer-link-left">
+                <FileText size={14} aria-hidden="true" />
+                <span>Terms &amp; Conditions</span>
+              </span>
+              <span className="pp-drawer-link-meta">Rules</span>
+            </Link>
+
+            <Link
+              to="/refund-policy"
+              className="pp-drawer-link-row pp-legal-stair"
+              style={{ "--lst": 2 }}
+              onClick={onClose}
+            >
+              <span className="pp-drawer-link-left">
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Refund &amp; Cancellation</span>
+              </span>
+              <span className="pp-drawer-link-meta">7-day</span>
+            </Link>
+
+            <Link
+              to="/grievance"
+              className="pp-drawer-link-row pp-legal-stair"
+              style={{ "--lst": 1 }}
+              onClick={onClose}
+            >
+              <span className="pp-drawer-link-left">
+                <UserCheck size={14} aria-hidden="true" />
+                <span>Grievance Officer</span>
+              </span>
+              <span className="pp-drawer-link-meta">IT Rules</span>
+            </Link>
+
+            <button
+              type="button"
+              className="pp-drawer-link-row pp-legal-stair"
+              style={{ "--lst": 0 }}
+              onClick={() => {
+                onClose();
+                openCookieSettings();
+              }}
+            >
+              <span className="pp-drawer-link-left">
+                <Cookie size={14} aria-hidden="true" />
+                <span>Cookie Settings</span>
+              </span>
+              <span className="pp-drawer-link-meta">Manage</span>
             </button>
           </div>
 

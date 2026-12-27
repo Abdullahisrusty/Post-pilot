@@ -50,6 +50,11 @@ export default function HookCaptionLab({ idea, caption, onCaptionChange, disable
 
   return (
     <div className="pp-lab-drawer" aria-label="Hook timing and caption fold lab">
+      <p className="pp-lab-explainer">
+        Viewers decide in <strong>3 seconds</strong> whether to keep watching, and Instagram hides
+        captions after <strong>125 letters</strong>. Use this box to check both before posting.
+      </p>
+
       {/* Spoken Hook Timing Meter */}
       <div className="pp-lab-section">
         <div className="pp-lab-header">
@@ -74,13 +79,13 @@ export default function HookCaptionLab({ idea, caption, onCaptionChange, disable
           <p className="pp-lab-note">
             {hookStats.slowIntroMatch ? (
               <span className="pp-lab-warn-text">
-                Slow wind-up detected in line 1—cut greetings/preambles and open directly on the
-                payoff or tension.
+                Slow opening detected in line 1 — skip greetings like &ldquo;Hey guys&rdquo; and
+                start straight with the main point.
               </span>
             ) : hookFitsWindow ? (
-              "Fits inside the 3.0s skip threshold at normal 150 WPM delivery."
+              "Good! Your opening sentence takes under 3 seconds to say out loud, so viewers won't scroll away."
             ) : (
-              "Takes over 3s to speak—tighten line 1 to 7 words or fewer so viewers don't swipe before the point lands."
+              "Takes over 3 seconds to speak — shorten line 1 to 7 words or fewer so viewers don't swipe past."
             )}
           </p>
         )}
@@ -96,11 +101,11 @@ export default function HookCaptionLab({ idea, caption, onCaptionChange, disable
           </label>
           <span className="pp-lab-counters">
             <span className={overYtTitle ? "is-warn" : ""}>
-              YT {caption.length}/{YT_TITLE_LIMIT}
+              YouTube {caption.length}/{YT_TITLE_LIMIT}
             </span>
             <span aria-hidden="true">·</span>
             <span className={overIgFold ? "is-warn" : ""}>
-              IG fold {caption.length}/{IG_FOLD_LIMIT}
+              Instagram {caption.length}/{IG_FOLD_LIMIT}
             </span>
             {hashtagMatches.length > 0 && (
               <>

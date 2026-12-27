@@ -1,19 +1,23 @@
-const json = (obj, status = 200) =>
-  new Response(JSON.stringify(obj), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+import { callGroqJson } from "../lib/groq.js";
+import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody } from "../lib/http.js";
 
-function isYouTubeUrl(rawUrl) {
+function extractYouTubeVideoId(rawUrl) {
   try {
     const u = new URL(rawUrl);
-    return (
-      u.hostname.includes("youtube.com") ||
-      u.hostname.includes("youtu.be")
-    );
+    if (u.hostname.includes("youtu.be")) {
+      return u.pathname.replace(/^\//, "").split("/")[0] || "";
+    }
+    if (u.hostname.includes("youtube.com")) {
+      const v = u.searchParams.get("v");
+      if (v) return v;
+      const parts = u.pathname.split("/").filter(Boolean);
+      const idx = parts.findIndex((p) => p === "shorts" || p === "embed" || p === "live");
+      if (idx >= 0 && parts[idx + 1]) return parts[idx + 1];
+    }
   } catch {
-    return false;
+    return "";
   }
+  return "";
 }
 
 async function fetchYouTubeOEmbed(rawUrl) {
@@ -34,6 +38,75 @@ async function fetchYouTubeOEmbed(rawUrl) {
     };
   } catch {
     return null;
+  }
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Attempts to extract public timed captions & duration from a YouTube watch page.
+ */
+async function fetchYouTubeCaptions(videoId) {
+  if (!videoId) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const pageRes = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+      signal: controller.signal,
+      headers: { "Accept-Language": "en-US,en;q=0.9" },
+    });
+    if (!pageRes.ok) return null;
+    const html = await pageRes.text();
+
+    let durationSeconds = 0;
+    const durMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
+    if (durMatch) durationSeconds = Number(durMatch[1]) || 0;
+
+    const capMatch = html.match(/"captionTracks"\s*:\s*(\[[^\]]+\])/);
+    if (!capMatch) return { durationSeconds, transcript: "" };
+
+    const tracks = JSON.parse(capMatch[1]);
+    const preferred =
+      tracks.find((t) => String(t.languageCode || "").startsWith("en") && !t.kind) ||
+      tracks.find((t) => String(t.languageCode || "").startsWith("en")) ||
+      tracks[0];
+    if (!preferred?.baseUrl) return { durationSeconds, transcript: "" };
+
+    const xmlRes = await fetch(preferred.baseUrl, { signal: controller.signal });
+    if (!xmlRes.ok) return { durationSeconds, transcript: "" };
+    const xml = await xmlRes.text();
+
+    const lines = [];
+    const tagRe = /<text\s+start="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+    let m;
+    while ((m = tagRe.exec(xml)) !== null) {
+      const startSec = Math.round(Number(m[1]) || 0);
+      const text = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, ""));
+      if (text) {
+        const mins = Math.floor(startSec / 60);
+        const secs = String(startSec % 60).padStart(2, "0");
+        lines.push(`[${mins}:${secs}] ${text}`);
+      }
+      if (lines.length >= 160) break;
+    }
+
+    return {
+      durationSeconds,
+      transcript: lines.join("\n"),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -67,12 +140,11 @@ function clampClips(clips, durationSeconds) {
 }
 
 export async function onRequestPost({ request, env }) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: "Bad JSON" }, 400);
-  }
+  const rl = await checkRateLimit(env, `clip:${getClientIp(request)}`, 40, 60);
+  if (!rl.allowed) return jsonResponse({ error: "Rate limit exceeded." }, 429);
+
+  const body = await parseJsonBody(request);
+  if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
 
   const {
     url = "",
@@ -85,32 +157,42 @@ export async function onRequestPost({ request, env }) {
   } = body || {};
 
   const trimmedUrl = String(url).trim();
-  const trimmedTranscript = String(transcript).trim();
+  let trimmedTranscript = String(transcript).trim();
   const trimmedNotes = String(notes).trim();
   const trimmedTitle = String(title).trim();
 
   if (!trimmedUrl && !trimmedTranscript && !trimmedNotes && !trimmedTitle && !durationSeconds) {
-    return json(
+    return jsonResponse(
       { error: "Provide a video file, URL, transcript, or topic notes to analyze." },
       400
     );
   }
 
   let oembed = null;
-  if (trimmedUrl && isYouTubeUrl(trimmedUrl)) {
-    oembed = await fetchYouTubeOEmbed(trimmedUrl);
+  let extractedDur = Number(durationSeconds) || 0;
+  const ytId = trimmedUrl ? extractYouTubeVideoId(trimmedUrl) : "";
+
+  if (ytId) {
+    const [oe, capInfo] = await Promise.all([
+      fetchYouTubeOEmbed(trimmedUrl),
+      trimmedTranscript ? Promise.resolve(null) : fetchYouTubeCaptions(ytId),
+    ]);
+    oembed = oe;
+    if (capInfo) {
+      if (!trimmedTranscript && capInfo.transcript) trimmedTranscript = capInfo.transcript;
+      if (!extractedDur && capInfo.durationSeconds) extractedDur = capInfo.durationSeconds;
+    }
   }
 
   const resolvedTitle = oembed?.title || trimmedTitle || trimmedUrl || "Long-form video";
 
   const system = `You are a blunt, expert short-form video editor and content strategist who turns long videos (podcasts, tutorials, vlogs, streams) into viral 15-55 second Reels, Shorts, and TikToks.
-Analyze the provided video metadata, optional transcript/notes, and motion/audio peak timestamps.
+Analyze the provided video metadata, optional timestamped transcript/notes, and motion/audio peak timestamps.
 Return 3 to 5 distinct, self-contained clippable short-form moments.
 Rules:
 1. If durationSeconds > 0, every startSec and endSec MUST lie within 0..durationSeconds, and each clip should ideally be 15 to 55 seconds long (unless the whole video is shorter).
-2. If telemetryPeaks timestamps are provided without a transcript, align clip startSec just before strong visual/audio peaks so each clip opens with energy.
-3. For each clip, write a punchy spoken hookLine (under 10 words) to open the clip, a blunt whyItWorks explanation, a ready-to-post caption, and a realistic viralScore (50-95).
-4. Never fabricate claims of watching hidden video pixels; base reasoning strictly on the supplied title, transcript, notes, and peak telemetry.
+2. If telemetryPeaks or timestamped transcript lines are provided, align clip startSec just before strong lines or visual/audio peaks.
+3. For each clip, write a punchy spoken hookLine (under 10 words), a blunt whyItWorks explanation, a ready-to-post caption, and a realistic viralScore (50-95).
 Reply strictly as JSON:
 {
   "videoTitle": string,
@@ -133,49 +215,25 @@ Reply strictly as JSON:
     url: trimmedUrl || null,
     title: resolvedTitle,
     author: oembed?.author || null,
-    durationSeconds: Number(durationSeconds) || null,
+    durationSeconds: extractedDur || null,
     niche: String(niche || "").trim() || null,
     telemetryPeaks: Array.isArray(telemetryPeaks) ? telemetryPeaks.slice(0, 12) : [],
     transcript: trimmedTranscript ? trimmedTranscript.slice(0, 9000) : null,
     notes: trimmedNotes ? trimmedNotes.slice(0, 2000) : null,
   };
 
-  if (!env.GROQ_API_KEY) {
-    return json({ error: "Server AI key not configured." }, 500);
-  }
-
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${env.GROQ_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: "openai/gpt-oss-120b",
-      temperature: 0.45,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: JSON.stringify(userPayload) },
-      ],
-    }),
-  });
-
-  if (!r.ok) {
-    return json({ error: "AI clip analysis failed" }, 502);
-  }
-
-  const data = await r.json();
   try {
-    const parsed = JSON.parse(data.choices[0].message.content);
-    return json({
+    const parsed = await callGroqJson(env, { system, user: userPayload, temperature: 0.45 });
+    return jsonResponse({
       videoTitle: parsed.videoTitle || resolvedTitle,
       author: oembed?.author || "",
       thumbnailUrl: oembed?.thumbnailUrl || "",
+      extractedDurationSeconds: extractedDur || 0,
+      hasAutoTranscript: Boolean(ytId && trimmedTranscript),
       summary: String(parsed.summary || ""),
-      clips: clampClips(parsed.clips, Number(durationSeconds)),
+      clips: clampClips(parsed.clips, extractedDur),
     });
-  } catch {
-    return json({ error: "Bad AI output" }, 500);
+  } catch (err) {
+    return jsonResponse({ error: err.message || "AI clip analysis failed" }, err.status || 502);
   }
 }

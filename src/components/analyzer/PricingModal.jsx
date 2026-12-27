@@ -6,30 +6,30 @@ const PLANS = [
   {
     id: "free",
     name: "Starter",
-    badge: "Current plan",
+    badge: "Included",
     monthlyPrice: 0,
     annualPrice: 0,
-    description: "Everything available in the local PostPilot studio right now.",
+    description: "Complete local creator studio included in PostPilot.",
     features: [
       "Pre-publish idea & blunt verdict engine",
       "Browser Clip Pulse Map & dead-air detector",
-      "9:16 Safe-Zone, Feed UI & 3:4 Grid Crop preview",
-      "1080×1920 Cover PNG export & Hook/Caption Lab",
+      "Multi-track Video Editor (MP4 / WebM / GIF, LUTs, Keyframes)",
+      "Cloudflare D1 workspace sync & calendar planner",
     ],
   },
   {
     id: "pro",
     name: "Creator Pro",
-    badge: "Most popular",
+    badge: "Recommended",
     highlighted: true,
     monthlyPrice: 12,
     annualPrice: 9,
     description: "Built for daily short-form creators scaling across Reels, Shorts & Facebook.",
     features: [
       "Everything in Starter, plus unlimited A/B runs",
-      "Server-side clip speech & frame vision (coming soon)",
-      "Live IG, YouTube & Facebook sync (coming soon)",
-      "Cloud-synced post history & saved briefs",
+      "Groq Whisper speech transcription & caption translation",
+      "YouTube, Instagram & Facebook account connections (D1 & OAuth)",
+      "AI Command Bar (Ctrl+K) & One-Tap Viral Short maker",
     ],
   },
   {
@@ -41,15 +41,15 @@ const PLANS = [
     description: "For agencies and multi-channel editing teams.",
     features: [
       "Everything in Creator Pro",
-      "Up to 10 linked creator profiles",
-      "Team review links & shared verdict presets",
-      "Priority model throughput",
+      "Multi-Export batch (16:9 + 9:16 + 4:5 at once)",
+      "Timeline Branches & version comparisons",
+      "Priority Groq AI throughput",
     ],
   },
 ];
 
 /**
- * Clean subscription & billing preview window (frontend-only until payment backend is wired).
+ * Subscription & plan management modal persisted in workspace settings / D1.
  */
 export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onClose }) {
   const [billing, setBilling] = useState("annual"); // 'monthly' | 'annual'
@@ -69,16 +69,13 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
   if (!isOpen) return null;
 
   function handleChoose(plan) {
+    onSelectPlan(plan.id);
     if (plan.id === "free") {
-      onSelectPlan("free");
-      setNotice("Starter (Free) is active.");
+      setNotice("Starter (Free) plan is active in your workspace.");
       return;
     }
-    onSelectPlan(plan.id);
     const rate = billing === "annual" ? `$${plan.annualPrice}/mo (billed yearly)` : `$${plan.monthlyPrice}/mo`;
-    setNotice(
-      `Frontend preview — live payment checkout isn't connected yet. Selected ${plan.name} at ${rate}.`
-    );
+    setNotice(`${plan.name} (${rate}) selected and saved to your workspace.`);
   }
 
   return (
@@ -102,7 +99,7 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
                 PostPilot Plans
               </h2>
               <span className="pp-stub-status">
-                Subscription UI preview · payment checkout connects later
+                All studio &amp; AI features unlocked locally · billing tier saved to workspace
               </span>
             </div>
           </div>
@@ -188,12 +185,10 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
                   onClick={() => handleChoose(plan)}
                 >
                   {isCurrent
-                    ? plan.id === "free"
-                      ? "Current Plan"
-                      : "Previewing Plan"
+                    ? "Current Plan"
                     : plan.id === "free"
                       ? "Switch to Free"
-                      : `Upgrade to ${plan.name}`}
+                      : `Activate ${plan.name}`}
                 </button>
               </section>
             );
@@ -205,6 +200,15 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
             {notice}
           </div>
         )}
+
+        <p className="pp-setting-sub" style={{ marginTop: 12, textAlign: "center" }}>
+          All prices shown in USD before checkout. Any applicable taxes (such as GST) are shown
+          clearly before payment — no hidden charges. Cancel anytime; see our{" "}
+          <a href="/refund-policy" target="_blank" rel="noopener noreferrer">
+            Refund &amp; Cancellation Policy
+          </a>
+          .
+        </p>
       </div>
     </div>
   );

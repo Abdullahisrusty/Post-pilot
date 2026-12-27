@@ -1,326 +1,472 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity,
   AlertCircle,
   BarChart3,
-  Check,
-  Copy,
+  ExternalLink,
+  Eye,
   Film,
-  Music,
-  Sliders,
+  Heart,
+  Link2,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
   Sparkles,
+  Users,
 } from "lucide-react";
-import { PROJECT_STATUSES, getChecklistProgress } from "./projectsStore.js";
-import { useLiquidGlass } from "./useLiquidGlass.js";
+
+const CHANNELS = [
+  { id: "youtube", label: "YouTube Channel", short: "YT", accent: "#ef4444" },
+  { id: "instagram", label: "Instagram Profile", short: "IG", accent: "#e1306c" },
+  { id: "facebook", label: "Facebook Page", short: "FB", accent: "#1877f2" },
+];
+
+function fmtNum(n) {
+  const v = Number(n) || 0;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return String(v);
+}
 
 /**
- * Creator Insights window: aggregates real local telemetry from Projects & Analysis History,
- * plus an interactive short-form Reach & Conversion Simulator.
+ * Your Channel & Profile Analytics:
+ * Live YouTube Channel, Instagram Profile, and Facebook Page stats via /api/channel-analytics,
+ * paired with your uploaded video review insights for each platform.
  */
 export default function InsightsView({
-  projects,
-  history,
-  connectedCount,
+  projects = [],
+  authUser = null,
+  platformConnections = [],
   onOpenAnalyzer,
   onOpenProjects,
+  onOpenAccounts,
+  onOpenAuth,
 }) {
-  const [simViews, setSimViews] = useState(10000);
-  const [simSaveRate, setSimSaveRate] = useState(4.2);
-  const [simShareRate, setSimShareRate] = useState(1.8);
-  const [copiedWord, setCopiedWord] = useState("");
+  const [activePlatform, setActivePlatform] = useState("youtube");
+  const [loading, setLoading] = useState(false);
+  const [analyticsData, setAnalyticsData] = useState(null);
+  const [fetchErr, setFetchErr] = useState("");
 
-  const { ref: simGlassRef, glassProps: simGlassProps } = useLiquidGlass(0.18);
-
-  const telemetry = useMemo(() => {
-    const stageCounts = {};
-    for (const st of PROJECT_STATUSES) stageCounts[st.id] = 0;
-    let checklistPctSum = 0;
-    const nicheCounts = {};
-    const audioTerms = new Set();
-    const recentGaps = [];
-
-    for (const p of projects) {
-      if (stageCounts[p.status] !== undefined) stageCounts[p.status] += 1;
-      checklistPctSum += getChecklistProgress(p).pct;
-      const n = (p.result?.niche || p.niche || "").trim();
-      if (n) nicheCounts[n] = (nicheCounts[n] || 0) + 1;
-
-      if (p.result) {
-        for (const w of p.result.music_search_words || []) audioTerms.add(w);
-        for (const m of p.result.missing || []) {
-          recentGaps.push({ text: m, source: p.title });
-        }
-      }
-    }
-
-    for (const h of history) {
-      const n = (h.result?.niche || h.niche || "").trim();
-      if (n) nicheCounts[n] = (nicheCounts[n] || 0) + 1;
-      for (const w of h.result?.music_search_words || []) audioTerms.add(w);
-      for (const m of h.result?.missing || []) {
-        if (!recentGaps.some((g) => g.text === m)) {
-          recentGaps.push({ text: m, source: h.ideaLabel });
-        }
-      }
-    }
-
-    const avgReadiness =
-      projects.length > 0 ? Math.round(checklistPctSum / projects.length) : 0;
-    const analyzedCount =
-      projects.filter((p) => Boolean(p.result)).length + history.length;
-
-    const topNiches = Object.entries(nicheCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5);
-
-    return {
-      stageCounts,
-      avgReadiness,
-      analyzedCount,
-      topNiches,
-      audioTerms: Array.from(audioTerms).slice(0, 12),
-      recentGaps: recentGaps.slice(0, 6),
-    };
-  }, [projects, history]);
-
-  const simNumbers = useMemo(() => {
-    const saves = Math.round((simViews * simSaveRate) / 100);
-    const shares = Math.round((simViews * simShareRate) / 100);
-    const follows = Math.round(simViews * 0.004 + saves * 0.08 + shares * 0.12);
-    return { saves, shares, follows };
-  }, [simViews, simSaveRate, simShareRate]);
-
-  async function handleCopyTerm(word) {
-    if (!navigator.clipboard?.writeText) return;
+  const loadAnalytics = useCallback(async () => {
+    setLoading(true);
+    setFetchErr("");
     try {
-      await navigator.clipboard.writeText(word);
-      setCopiedWord(word);
-      setTimeout(() => setCopiedWord(""), 1400);
-    } catch {
-      // Ignore clipboard failures.
+      const res = await fetch("/api/channel-analytics");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not load channel analytics.");
+      setAnalyticsData(data);
+    } catch (err) {
+      setFetchErr(err.message || "Could not load channel analytics.");
+    } finally {
+      setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics, authUser, platformConnections]);
+
+  const currentChannelMeta = CHANNELS.find((c) => c.id === activePlatform) || CHANNELS[0];
+  const livePlatform = analyticsData?.platforms?.[activePlatform] || {
+    connected: false,
+    live: false,
+    recentVideos: [],
+  };
+
+  // Match uploaded local videos saved under this platform
+  const platformUploads = useMemo(() => {
+    return projects.filter((p) => {
+      const plats = Array.isArray(p.platforms) ? p.platforms : [];
+      if (plats.length === 0) return activePlatform === "youtube";
+      return plats.includes(activePlatform);
+    });
+  }, [projects, activePlatform]);
+
+  const missingHighlights = useMemo(() => {
+    const out = [];
+    for (const p of platformUploads) {
+      for (const m of p.result?.missing || []) {
+        out.push({ text: m, video: p.title });
+      }
+    }
+    return out.slice(0, 6);
+  }, [platformUploads]);
+
+  const avgPerformanceScore = useMemo(() => {
+    const scored = platformUploads.filter((p) => p.result?.verdict);
+    if (scored.length === 0) return null;
+    const map = { High: 88, Medium: 64, Low: 38 };
+    const sum = scored.reduce((acc, p) => acc + (map[p.result.verdict] || 60), 0);
+    return Math.round(sum / scored.length);
+  }, [platformUploads]);
 
   return (
-    <section className="pp-window" aria-label="Creator Insights">
+    <section className="pp-window" aria-label="Channel and Profile Analytics">
       <div className="pp-window-header">
         <div>
-          <span className="pp-section-eyebrow">Studio Telemetry</span>
-          <h1 className="pp-window-title">Insights &amp; Readiness</h1>
+          <span className="pp-section-eyebrow">Connected Profiles</span>
+          <h1 className="pp-window-title">Channel &amp; Profile Analytics</h1>
           <p className="pp-window-subtitle">
-            Live local breakdown of your video pipeline, recurring Analyzer feedback, saved
-            audio directions, and reach benchmarks.
+            Track your YouTube Channel, Instagram Profile, and Facebook Page metrics alongside your
+            uploaded video reviews.
           </p>
         </div>
 
         <div className="pp-window-actions">
-          <button type="button" className="pp-btn-ghost" onClick={onOpenProjects}>
-            <Film size={14} aria-hidden="true" />
-            <span>Open Projects</span>
+          <button
+            type="button"
+            className="pp-btn-ghost"
+            onClick={loadAnalytics}
+            disabled={loading}
+          >
+            <RefreshCw size={13} className={loading ? "pp-spin" : ""} aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+          <button type="button" className="pp-btn-ghost" onClick={onOpenAccounts}>
+            <Link2 size={13} aria-hidden="true" />
+            <span>Manage Accounts</span>
           </button>
           <button type="button" className="pp-btn-primary" onClick={onOpenAnalyzer}>
-            <Sparkles size={14} aria-hidden="true" />
-            <span>Analyze Idea</span>
+            <Sparkles size={13} aria-hidden="true" />
+            <span>Analyze a Video</span>
           </button>
         </div>
       </div>
 
-      {/* Top KPI Cards */}
-      <div className="pp-kpi-grid">
-        <div className="pp-kpi-card pp-glass">
-          <span className="pp-kpi-label">Total Videos</span>
-          <strong className="pp-kpi-value">{projects.length}</strong>
-          <span className="pp-kpi-sub">
-            {telemetry.stageCounts.ready || 0} ready · {telemetry.stageCounts.published || 0}{" "}
-            published
-          </span>
+      {/* 3 Platform Switcher Tabs */}
+      <div className="pp-platform-tabs-bar" role="tablist" aria-label="Select profile analytics">
+        {CHANNELS.map((ch) => {
+          const plData = analyticsData?.platforms?.[ch.id];
+          const isActive = activePlatform === ch.id;
+          return (
+            <button
+              key={ch.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`pp-platform-tab-btn${isActive ? " is-active" : ""}`}
+              onClick={() => setActivePlatform(ch.id)}
+            >
+              <span
+                className="pp-channel-dot"
+                style={{ background: ch.accent }}
+                aria-hidden="true"
+              />
+              <span>{ch.label}</span>
+              <span className={`pp-channel-state-pill${plData?.live ? " is-live" : ""}`}>
+                {plData?.live ? "Live" : plData?.connected ? "Linked" : "Not connected"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {fetchErr && (
+        <div className="pp-error" role="alert">
+          <AlertCircle size={15} />
+          <span>{fetchErr}</span>
+        </div>
+      )}
+
+      {/* Profile Header Card */}
+      <div className="pp-card pp-glass pp-channel-hero-card">
+        <div className="pp-channel-hero-left">
+          {livePlatform.avatar ? (
+            <img
+              src={livePlatform.avatar}
+              alt={`${currentChannelMeta.label} avatar`}
+              className="pp-channel-avatar"
+            />
+          ) : (
+            <div
+              className="pp-channel-avatar-fallback"
+              style={{ background: currentChannelMeta.accent }}
+            >
+              {currentChannelMeta.short}
+            </div>
+          )}
+
+          <div>
+            <div className="pp-channel-name-row">
+              <h2>
+                {livePlatform.displayName ||
+                  livePlatform.handle ||
+                  `Your ${currentChannelMeta.label}`}
+              </h2>
+              {livePlatform.live && <span className="pp-live-badge">LIVE API</span>}
+            </div>
+            <p className="pp-setting-sub">
+              {livePlatform.live
+                ? `${livePlatform.handle} · Synced live via official platform API`
+                : livePlatform.note ||
+                  `Connect your ${currentChannelMeta.label} to view live followers, total views, and recent post stats.`}
+            </p>
+          </div>
         </div>
 
-        <div className="pp-kpi-card pp-glass">
-          <span className="pp-kpi-label">Pre-Flight Readiness</span>
-          <strong className="pp-kpi-value">{telemetry.avgReadiness}%</strong>
-          <span className="pp-kpi-sub">Avg. checklist completion across projects</span>
-        </div>
-
-        <div className="pp-kpi-card pp-glass">
-          <span className="pp-kpi-label">AI Audits Run</span>
-          <strong className="pp-kpi-value">{telemetry.analyzedCount}</strong>
-          <span className="pp-kpi-sub">Saved verdicts &amp; history runs</span>
-        </div>
-
-        <div className="pp-kpi-card pp-glass">
-          <span className="pp-kpi-label">Linked Channels</span>
-          <strong className="pp-kpi-value">{connectedCount}/3</strong>
-          <span className="pp-kpi-sub">IG Reels, YT Shorts &amp; Facebook</span>
+        <div className="pp-channel-hero-right">
+          {livePlatform.accountUrl && (
+            <a
+              href={livePlatform.accountUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pp-btn-ghost pp-btn-sm"
+            >
+              <span>Open Profile</span>
+              <ExternalLink size={12} />
+            </a>
+          )}
+          {!authUser ? (
+            <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onOpenAuth}>
+              <span>Sign In to Connect</span>
+            </button>
+          ) : !livePlatform.live ? (
+            <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onOpenAccounts}>
+              <Link2 size={13} />
+              <span>Connect {currentChannelMeta.label}</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
+      {/* Platform KPI Row */}
+      <div className="pp-kpi-grid">
+        {activePlatform === "youtube" ? (
+          <>
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Users size={12} /> Subscribers
+              </span>
+              <strong className="pp-kpi-value">
+                {loading ? (
+                  <Loader2 size={18} className="pp-spin" />
+                ) : livePlatform.metrics ? (
+                  fmtNum(livePlatform.metrics.subscribers)
+                ) : (
+                  "—"
+                )}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Live YouTube channel count" : "Connect YouTube to sync"}
+              </span>
+            </div>
+
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Eye size={12} /> Channel Total Views
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics ? fmtNum(livePlatform.metrics.totalViews) : "—"}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Lifetime channel views" : "Connect YouTube to sync"}
+              </span>
+            </div>
+
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Film size={12} /> Published Videos
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics
+                  ? fmtNum(livePlatform.metrics.videoCount)
+                  : platformUploads.length}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live
+                  ? `On YouTube · ${platformUploads.length} in Post Pilot`
+                  : "Saved in Your YouTube Videos"}
+              </span>
+            </div>
+          </>
+        ) : activePlatform === "instagram" ? (
+          <>
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Users size={12} /> Followers
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics ? fmtNum(livePlatform.metrics.followers) : "—"}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Live Instagram profile count" : "Connect Instagram to sync"}
+              </span>
+            </div>
+
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Film size={12} /> Total Posts &amp; Reels
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics
+                  ? fmtNum(livePlatform.metrics.posts)
+                  : platformUploads.length}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Published on Instagram" : "Saved in Your Instagram Videos"}
+              </span>
+            </div>
+
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Users size={12} /> Following
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics ? fmtNum(livePlatform.metrics.following) : "—"}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Accounts followed" : "Connect Instagram to sync"}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Users size={12} /> Page Followers
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics ? fmtNum(livePlatform.metrics.followers) : "—"}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Live Facebook Page followers" : "Connect Facebook to sync"}
+              </span>
+            </div>
+
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Heart size={12} /> Page Likes
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics ? fmtNum(livePlatform.metrics.likes) : "—"}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Total Page likes" : "Connect Facebook to sync"}
+              </span>
+            </div>
+
+            <div className="pp-kpi-card pp-glass">
+              <span className="pp-kpi-label">
+                <Film size={12} /> Facebook Videos
+              </span>
+              <strong className="pp-kpi-value">
+                {livePlatform.metrics
+                  ? fmtNum(livePlatform.metrics.videos)
+                  : platformUploads.length}
+              </strong>
+              <span className="pp-kpi-sub">
+                {livePlatform.live ? "Recent Page videos" : "Saved in Your Facebook Videos"}
+              </span>
+            </div>
+          </>
+        )}
+
+        <div className="pp-kpi-card pp-glass">
+          <span className="pp-kpi-label">
+            <BarChart3 size={12} /> Avg Video Score
+          </span>
+          <strong className="pp-kpi-value">
+            {avgPerformanceScore !== null ? `${avgPerformanceScore}/100` : "—"}
+          </strong>
+          <span className="pp-kpi-sub">
+            From your Post Pilot AI reviews ({platformUploads.length} videos)
+          </span>
+        </div>
+      </div>
+
+      {/* Two-Column Breakdown: Live Recent Videos + What's Missing across this platform */}
       <div className="pp-insights-grid">
-        {/* Pipeline Distribution */}
         <article className="pp-card pp-glass">
           <div className="pp-card-header">
-            <BarChart3 size={15} className="pp-card-icon" aria-hidden="true" />
-            <h2 className="pp-card-title">Pipeline Breakdown</h2>
+            <Film size={15} className="pp-card-icon" aria-hidden="true" />
+            <h2 className="pp-card-title">
+              Recent {currentChannelMeta.label} Videos
+            </h2>
           </div>
 
-          <div className="pp-stage-bars">
-            {PROJECT_STATUSES.map((st) => {
-              const count = telemetry.stageCounts[st.id] || 0;
-              const pct =
-                projects.length > 0 ? Math.round((count / projects.length) * 100) : 0;
-              return (
-                <div key={st.id} className="pp-stage-bar-row">
-                  <div className="pp-stage-bar-meta">
-                    <span>{st.label}</span>
-                    <span>{count}</span>
+          {livePlatform.recentVideos && livePlatform.recentVideos.length > 0 ? (
+            <div className="pp-channel-video-list">
+              {livePlatform.recentVideos.map((v) => (
+                <a
+                  key={v.id}
+                  href={v.url || "#"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pp-channel-video-row"
+                >
+                  {v.thumbnail && (
+                    <img src={v.thumbnail} alt={v.title} className="pp-channel-video-thumb" />
+                  )}
+                  <div className="pp-channel-video-info">
+                    <strong>{v.title}</strong>
+                    <div className="pp-channel-video-metrics">
+                      {v.views > 0 && (
+                        <span>
+                          <Eye size={11} /> {fmtNum(v.views)}
+                        </span>
+                      )}
+                      {v.likes > 0 && (
+                        <span>
+                          <Heart size={11} /> {fmtNum(v.likes)}
+                        </span>
+                      )}
+                      {v.comments > 0 && (
+                        <span>
+                          <MessageSquare size={11} /> {fmtNum(v.comments)}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="pp-stage-bar-track">
-                    <div
-                      className={`pp-stage-bar-fill is-tone-${st.tone}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {telemetry.topNiches.length > 0 && (
-            <div className="pp-insights-subblock">
-              <span className="pp-drawer-section-label">Active Niches</span>
-              <div className="pp-chip-wrap">
-                {telemetry.topNiches.map(([nicheName, count]) => (
-                  <span key={nicheName} className="pp-meta-pill">
-                    <span>{nicheName}</span>
-                    <span className="pp-meta-pill-key">×{count}</span>
-                  </span>
-                ))}
-              </div>
+                </a>
+              ))}
+            </div>
+          ) : (
+            <div className="pp-channel-empty">
+              <p className="pp-body-text">
+                {livePlatform.live
+                  ? `No public recent videos returned from ${currentChannelMeta.label} yet.`
+                  : `Link ${currentChannelMeta.label} in Accounts to pull your live uploads and view counts here.`}
+              </p>
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-sm"
+                onClick={livePlatform.live ? onOpenProjects : onOpenAccounts}
+              >
+                <span>{livePlatform.live ? "Open Your Videos" : `Connect ${currentChannelMeta.label}`}</span>
+              </button>
             </div>
           )}
         </article>
 
-        {/* Recurring Diagnosis & Audio Palette */}
         <article className="pp-card pp-glass">
           <div className="pp-card-header">
             <AlertCircle size={15} className="pp-card-icon" aria-hidden="true" />
-            <h2 className="pp-card-title">Recurring Gaps to Fix</h2>
+            <h2 className="pp-card-title">
+              What&apos;s Missing in Your {currentChannelMeta.label.split(" ")[0]} Drafts
+            </h2>
           </div>
 
-          {telemetry.recentGaps.length === 0 ? (
-            <p className="pp-body-text">
-              Run an idea through the Analyzer to track recurring gaps across your drafts.
-            </p>
+          {missingHighlights.length === 0 ? (
+            <div className="pp-channel-empty">
+              <p className="pp-body-text">
+                Upload a video under Your Videos or Check Idea to track recurring hook &amp;
+                retention fixes for {currentChannelMeta.label}.
+              </p>
+              <button type="button" className="pp-btn-ghost pp-btn-sm" onClick={onOpenProjects}>
+                <span>Go to Your Videos</span>
+              </button>
+            </div>
           ) : (
             <ul className="pp-gap-list">
-              {telemetry.recentGaps.map((g, idx) => (
+              {missingHighlights.map((item, idx) => (
                 <li key={idx}>
-                  <span className="pp-gap-text">{g.text}</span>
-                  <span className="pp-gap-src">{g.source}</span>
+                  <span className="pp-gap-text">{item.text}</span>
+                  <span className="pp-gap-src">{item.video}</span>
                 </li>
               ))}
             </ul>
           )}
-
-          {telemetry.audioTerms.length > 0 && (
-            <div className="pp-insights-subblock">
-              <span className="pp-drawer-section-label">
-                <Music size={11} aria-hidden="true" /> Saved Audio Search Terms
-              </span>
-              <div className="pp-chip-wrap">
-                {telemetry.audioTerms.map((term) => (
-                  <button
-                    key={term}
-                    type="button"
-                    className="pp-audio-chip"
-                    onClick={() => handleCopyTerm(term)}
-                    title="Copy search term"
-                  >
-                    {copiedWord === term ? <Check size={11} /> : <Copy size={11} />}
-                    <span>{term}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </article>
       </div>
-
-      {/* Reach & Engagement Simulator */}
-      <article ref={simGlassRef} {...simGlassProps} className="pp-card pp-glass pp-sim-card">
-        <div className="pp-card-header">
-          <Activity size={15} className="pp-card-icon" aria-hidden="true" />
-          <h2 className="pp-card-title">Short-Form Reach &amp; Conversion Benchmarks</h2>
-          <span className="pp-optional-badge">interactive estimator</span>
-        </div>
-
-        <div className="pp-sim-grid">
-          <div className="pp-sim-controls">
-            <div className="pp-field">
-              <span className="pp-label">Target views</span>
-              <div className="pp-pill-group">
-                {[1000, 5000, 10000, 50000, 100000].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    className={`pp-view-pill${simViews === v ? " is-active" : ""}`}
-                    onClick={() => setSimViews(v)}
-                  >
-                    {v >= 1000 ? `${v / 1000}k` : v}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <label className="pp-sim-slider">
-              <div className="pp-field-header">
-                <span className="pp-label">
-                  <Sliders size={11} aria-hidden="true" /> Save rate
-                </span>
-                <span className="pp-optional-badge">{simSaveRate.toFixed(1)}%</span>
-              </div>
-              <input
-                type="range"
-                min="0.5"
-                max="10"
-                step="0.5"
-                value={simSaveRate}
-                onChange={(e) => setSimSaveRate(Number(e.target.value))}
-              />
-            </label>
-
-            <label className="pp-sim-slider">
-              <div className="pp-field-header">
-                <span className="pp-label">Share / DM send rate</span>
-                <span className="pp-optional-badge">{simShareRate.toFixed(1)}%</span>
-              </div>
-              <input
-                type="range"
-                min="0.2"
-                max="6"
-                step="0.2"
-                value={simShareRate}
-                onChange={(e) => setSimShareRate(Number(e.target.value))}
-              />
-            </label>
-          </div>
-
-          <div className="pp-sim-outputs">
-            <div className="pp-sim-out-box">
-              <span>Projected Saves</span>
-              <strong>{simNumbers.saves.toLocaleString()}</strong>
-            </div>
-            <div className="pp-sim-out-box">
-              <span>Projected Shares</span>
-              <strong>{simNumbers.shares.toLocaleString()}</strong>
-            </div>
-            <div className="pp-sim-out-box">
-              <span>Est. New Followers</span>
-              <strong>~{simNumbers.follows.toLocaleString()}</strong>
-            </div>
-          </div>
-        </div>
-      </article>
     </section>
   );
 }

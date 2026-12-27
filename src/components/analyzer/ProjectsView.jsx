@@ -1,196 +1,190 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
-  Calendar,
+  AlertTriangle,
   CheckCircle2,
-  Clapperboard,
-  Copy,
-  Edit3,
-  Film,
-  FolderPlus,
   Plus,
   Search,
-  Sparkles,
+  SearchCheck,
+  Send,
+  SlidersHorizontal,
   Trash2,
-  Wand2,
+  Upload,
 } from "lucide-react";
-import {
-  PROJECT_STATUSES,
-  TARGET_PLATFORMS,
-  createProjectRecord,
-  formatShortDate,
-  getChecklistProgress,
-} from "./projectsStore.js";
-import { useLiquidGlass } from "./useLiquidGlass.js";
 import ProjectModal from "./ProjectModal.jsx";
+import { loadProjectVideo } from "./projectVideoStore.js";
 
-function ProjectCard({
+const PLATFORM_SECTIONS = [
+  { id: "youtube", label: "Your YouTube Videos", short: "YouTube" },
+  { id: "instagram", label: "Your Instagram Videos", short: "Instagram" },
+  { id: "facebook", label: "Your Facebook Videos", short: "Facebook" },
+];
+
+function VideoProjectCard({
   project,
-  isActiveInAnalyzer,
-  onEdit,
-  onStatusChange,
-  onOpenInAnalyzer,
-  onOpenInTeleprompter,
-  onDuplicate,
+  onOpenReview,
+  onOpenInEditor,
+  onPublish,
   onDelete,
 }) {
-  const { ref, glassProps } = useLiquidGlass(0.24);
-  const progress = getChecklistProgress(project);
-  const statusObj =
-    PROJECT_STATUSES.find((s) => s.id === project.status) || PROJECT_STATUSES[0];
+  const [busyAction, setBusyAction] = useState("");
+  const missingCount = Array.isArray(project.result?.missing)
+    ? project.result.missing.length
+    : 0;
+
+  async function handleAction(kind) {
+    setBusyAction(kind);
+    try {
+      const file = await loadProjectVideo(project.id);
+      if (kind === "editor") {
+        onOpenInEditor?.(project, file);
+      } else if (kind === "publish") {
+        onPublish?.(project, file);
+      }
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  const rawThumb = project.clipMeta?.thumbnailUrl || "";
+  const isLegacyLowResThumb =
+    rawThumb.startsWith("data:image") && rawThumb.length > 0 && rawThumb.length < 18000;
 
   return (
-    <article
-      ref={ref}
-      {...glassProps}
-      className={`pp-project-card pp-glass${isActiveInAnalyzer ? " is-editing" : ""}`}
-    >
-      <div className="pp-project-card-top">
-        {/* Video Thumbnail / Visual Preview Tile */}
-        <button
-          type="button"
-          className="pp-project-thumb"
-          onClick={() => onEdit(project)}
-          title="Open video project details"
-        >
-          {project.clipMeta?.thumbnailUrl ? (
-            <img src={project.clipMeta.thumbnailUrl} alt={project.title} />
-          ) : (
-            <div className="pp-project-thumb-placeholder">
-              <Film size={16} aria-hidden="true" />
-              <span>9:16</span>
-            </div>
-          )}
-          {project.clipMeta?.durationFormatted && (
-            <span className="pp-project-duration">{project.clipMeta.durationFormatted}</span>
-          )}
-        </button>
-
-        <div className="pp-project-card-head">
-          <div className="pp-project-badges-row">
-            <select
-              aria-label={`Change stage for ${project.title}`}
-              className={`pp-status-select is-tone-${statusObj.tone}`}
-              value={project.status}
-              onChange={(e) => onStatusChange(project.id, e.target.value)}
-            >
-              {PROJECT_STATUSES.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.label}
-                </option>
-              ))}
-            </select>
-
-            {project.niche && <span className="pp-project-niche">{project.niche}</span>}
-            {project.result && (
-              <span className="pp-project-analyzed-pill" title="Pre-flight verdict saved">
-                <Sparkles size={10} aria-hidden="true" />
-                <span>Analyzed</span>
-              </span>
-            )}
-          </div>
-
-          <h3 className="pp-project-title">
-            <button
-              type="button"
-              className="pp-project-title-btn"
-              onClick={() => onEdit(project)}
-            >
-              {project.title}
-            </button>
-          </h3>
-
-          <p className="pp-project-excerpt">
-            {project.ideaText || project.caption || "No hook or script drafted yet."}
-          </p>
-        </div>
-      </div>
-
-      {project.result?.verdict && (
-        <div className="pp-project-verdict-line">
-          <span className="pp-project-verdict-tag">Verdict</span>
-          <span className="pp-project-verdict-text">{project.result.verdict}</span>
-        </div>
-      )}
-
-      <div className="pp-project-meta-strip">
-        <div className="pp-project-platforms">
-          {(project.platforms || []).map((pid) => {
-            const pl = TARGET_PLATFORMS.find((p) => p.id === pid);
-            if (!pl) return null;
-            return (
-              <span key={pid} className={`pp-plat-chip is-${pid}`}>
-                {pl.shortLabel}
-              </span>
-            );
-          })}
-          {project.scheduledDate && (
-            <span className="pp-project-date-chip">
-              <Calendar size={11} aria-hidden="true" />
-              <span>
-                {formatShortDate(project.scheduledDate)}
-                {project.scheduledTime ? ` · ${project.scheduledTime}` : ""}
-              </span>
+    <article className="pp-project-card pp-glass pp-video-proj-card">
+      <button
+        type="button"
+        className="pp-video-proj-thumb"
+        onClick={() => onOpenReview(project, true)}
+        title="Click video to watch, analyze what's missing & see its review"
+      >
+        {rawThumb && !isLegacyLowResThumb ? (
+          <>
+            <img
+              src={rawThumb}
+              alt={project.title || "Uploaded video thumbnail"}
+              loading="lazy"
+            />
+            <span className="pp-silver-corner-mark" aria-hidden="true">
+              POST PILOT
             </span>
+          </>
+        ) : rawThumb && isLegacyLowResThumb ? (
+          <div className="pp-silver-cover-plate">
+            <img
+              src={rawThumb}
+              alt=""
+              aria-hidden="true"
+              className="pp-silver-cover-ambient"
+            />
+            <span className="pp-silver-cover-wordmark">POST PILOT</span>
+            <small className="pp-silver-cover-sub">STUDIO MASTER · TAP TO REVIEW</small>
+          </div>
+        ) : (
+          <div className="pp-silver-cover-plate">
+            <span className="pp-silver-cover-wordmark">POST PILOT</span>
+            <small className="pp-silver-cover-sub">TAP TO UPLOAD OR REVIEW</small>
+          </div>
+        )}
+        {project.clipMeta?.durationFormatted && (
+          <span className="pp-project-duration">{project.clipMeta.durationFormatted}</span>
+        )}
+        {project.clipMeta?.aspectLabel && (
+          <span className="pp-video-proj-aspect">{project.clipMeta.aspectLabel}</span>
+        )}
+      </button>
+
+      <div className="pp-video-proj-body">
+        <div className="pp-video-proj-platforms">
+          {(project.platforms || ["youtube"]).map((pid) => (
+            <span key={pid} className={`pp-plat-chip is-${pid}`}>
+              {pid === "youtube" ? "YouTube" : pid === "instagram" ? "Instagram" : "Facebook"}
+            </span>
+          ))}
+          {project.result ? (
+            <span className="pp-review-ready-chip">
+              <CheckCircle2 size={10} aria-hidden="true" />
+              <span>Reviewed</span>
+            </span>
+          ) : (
+            <span className="pp-review-pending-chip">Tap video to analyze</span>
           )}
         </div>
 
-        <div className="pp-project-progress" title={`${progress.done}/${progress.total} checks`}>
-          <CheckCircle2 size={11} aria-hidden="true" />
-          <span>
-            {progress.done}/{progress.total}
-          </span>
-          <span className="pp-progress-track" aria-hidden="true">
-            <span className="pp-progress-fill" style={{ width: `${progress.pct}%` }} />
-          </span>
-        </div>
+        <h3 className="pp-project-title">
+          <button
+            type="button"
+            className="pp-project-title-btn"
+            onClick={() => onOpenReview(project, false)}
+          >
+            {project.title || "Untitled Video"}
+          </button>
+        </h3>
+
+        {project.result?.verdict ? (
+          <p className="pp-project-excerpt">
+            <strong>Review:</strong> {project.result.verdict}
+          </p>
+        ) : project.caption ? (
+          <p className="pp-project-excerpt">{project.caption}</p>
+        ) : (
+          <p className="pp-project-excerpt" style={{ opacity: 0.7 }}>
+            Click the video to analyze what&apos;s missing &amp; generate AI titles.
+          </p>
+        )}
+
+        {missingCount > 0 && (
+          <button
+            type="button"
+            className="pp-card-missing-strip"
+            onClick={() => onOpenReview(project, false)}
+          >
+            <AlertTriangle size={12} aria-hidden="true" />
+            <span>
+              {missingCount} thing{missingCount === 1 ? "" : "s"} missing — view fixes
+            </span>
+          </button>
+        )}
       </div>
 
       <div className="pp-project-actions">
         <button
           type="button"
-          className="pp-btn-ghost pp-btn-sm"
-          onClick={() => onOpenInAnalyzer(project)}
+          className="pp-btn-primary pp-btn-sm"
+          onClick={() => onOpenReview(project, !project.result)}
+          title="Analyze what this video is missing and get an honest review"
         >
-          <Wand2 size={12} aria-hidden="true" />
-          <span>Analyze</span>
+          <SearchCheck size={12} aria-hidden="true" />
+          <span>{project.result ? "View Review" : "Analyze & Review"}</span>
         </button>
 
         <button
           type="button"
           className="pp-btn-ghost pp-btn-sm"
-          onClick={() => onEdit(project)}
+          disabled={Boolean(busyAction)}
+          onClick={() => handleAction("editor")}
+          title="Open in Edit Video"
         >
-          <Edit3 size={12} aria-hidden="true" />
-          <span>Edit</span>
+          <SlidersHorizontal size={12} aria-hidden="true" />
+          <span>{busyAction === "editor" ? "..." : "Edit"}</span>
         </button>
 
-        {project.scriptText?.trim() && (
-          <button
-            type="button"
-            className="pp-btn-ghost pp-btn-sm"
-            onClick={() => onOpenInTeleprompter(project)}
-            title="Open script in Teleprompter"
-          >
-            <Clapperboard size={12} aria-hidden="true" />
-            <span>Prompt</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="pp-btn-ghost pp-btn-sm"
+          disabled={Boolean(busyAction)}
+          onClick={() => handleAction("publish")}
+          title="Publish to YouTube, Instagram, or Facebook"
+        >
+          <Send size={12} aria-hidden="true" />
+          <span>{busyAction === "publish" ? "..." : "Publish"}</span>
+        </button>
 
         <div className="pp-project-actions-right">
           <button
             type="button"
-            className="pp-icon-btn"
-            onClick={() => onDuplicate(project)}
-            title="Duplicate video project"
-            aria-label={`Duplicate ${project.title}`}
-          >
-            <Copy size={13} />
-          </button>
-          <button
-            type="button"
             className="pp-icon-btn is-danger"
             onClick={() => onDelete(project.id)}
-            title="Delete project"
+            title="Delete video"
             aria-label={`Delete ${project.title}`}
           >
             <Trash2 size={13} />
@@ -202,247 +196,277 @@ function ProjectCard({
 }
 
 /**
- * "Your Videos" / Projects workspace window for organizing drafts, scripts,
- * checklists, clips, and saved PostPilot analyses across the production pipeline.
+ * Your Videos workspace with 3 dedicated platform sections:
+ * - Your YouTube Videos
+ * - Your Instagram Videos
+ * - Your Facebook Videos
+ * Plus a "+" Upload button in every section and click-to-analyze missing-parts review.
  */
 export default function ProjectsView({
   projects,
-  activeProjectId,
-  hasUnsavedComposerDraft,
-  onSaveCurrentDraft,
   onCreateProject,
   onUpdateProject,
-  onDuplicateProject,
   onDeleteProject,
-  onSeedSamples,
-  onOpenInAnalyzer,
-  onOpenInTeleprompter,
+  onOpenInEditor,
+  onPublishProject,
 }) {
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [platformFilter, setPlatformFilter] = useState("all");
+  const [activePlatform, setActivePlatform] = useState("youtube"); // 'youtube' | 'instagram' | 'facebook' | 'all'
   const [query, setQuery] = useState("");
-  const [modalState, setModalState] = useState({ open: false, project: null });
+  const [isDraggingPage, setIsDraggingPage] = useState(false);
+  const [modalState, setModalState] = useState({
+    open: false,
+    project: null,
+    initialFile: null,
+    autoRunReview: false,
+  });
 
-  const statusCounts = useMemo(() => {
-    const counts = { all: projects.length };
-    for (const st of PROJECT_STATUSES) counts[st.id] = 0;
+  const quickUploadRef = useRef(null);
+
+  const counts = useMemo(() => {
+    const c = { youtube: 0, instagram: 0, facebook: 0, all: projects.length };
     for (const p of projects) {
-      if (counts[p.status] !== undefined) counts[p.status] += 1;
+      const plats = Array.isArray(p.platforms) && p.platforms.length > 0 ? p.platforms : ["youtube"];
+      if (plats.includes("youtube")) c.youtube += 1;
+      if (plats.includes("instagram")) c.instagram += 1;
+      if (plats.includes("facebook")) c.facebook += 1;
     }
-    return counts;
+    return c;
   }, [projects]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return projects.filter((p) => {
-      if (statusFilter !== "all" && p.status !== statusFilter) return false;
-      if (platformFilter !== "all" && !(p.platforms || []).includes(platformFilter)) {
+      const plats = Array.isArray(p.platforms) && p.platforms.length > 0 ? p.platforms : ["youtube"];
+      if (activePlatform !== "all" && !plats.includes(activePlatform)) {
         return false;
       }
       if (!q) return true;
       return (
         (p.title || "").toLowerCase().includes(q) ||
-        (p.ideaText || "").toLowerCase().includes(q) ||
-        (p.niche || "").toLowerCase().includes(q) ||
-        (p.caption || "").toLowerCase().includes(q)
+        (p.caption || "").toLowerCase().includes(q) ||
+        (p.clipMeta?.name || "").toLowerCase().includes(q)
       );
     });
-  }, [projects, statusFilter, platformFilter, query]);
+  }, [projects, activePlatform, query]);
 
-  function handleSaveFromModal(savedProject) {
-    const exists = projects.some((p) => p.id === savedProject.id);
-    if (exists) {
-      onUpdateProject(savedProject);
+  const targetUploadPlatform = activePlatform === "all" ? "youtube" : activePlatform;
+  const activeSectionObj =
+    PLATFORM_SECTIONS.find((s) => s.id === activePlatform) || {
+      id: "all",
+      label: "All Your Videos",
+      short: "Platform",
+    };
+
+  function openNewWithFile(file = null) {
+    setModalState({
+      open: true,
+      project: null,
+      initialFile: file,
+      autoRunReview: false,
+    });
+  }
+
+  function openProjectModal(proj, autoRunReview = false) {
+    setModalState({
+      open: true,
+      project: proj,
+      initialFile: null,
+      autoRunReview,
+    });
+  }
+
+  function handleSaveModal(savedProject) {
+    if (modalState.project?.id) {
+      onUpdateProject(savedProject.id, savedProject);
     } else {
       onCreateProject(savedProject);
     }
   }
 
   return (
-    <section className="pp-window" aria-label="Your Videos and Projects">
-      <div className="pp-window-header">
+    <div
+      className="pp-projects-view"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDraggingPage(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDraggingPage(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingPage(false);
+        const f = e.dataTransfer?.files?.[0];
+        if (f) openNewWithFile(f);
+      }}
+    >
+      <input
+        ref={quickUploadRef}
+        type="file"
+        accept="video/*"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) openNewWithFile(f);
+          e.target.value = "";
+        }}
+      />
+
+      <div className="pp-projects-header">
         <div>
-          <span className="pp-section-eyebrow">Your Videos</span>
-          <h1 className="pp-window-title">Projects &amp; Video Pipeline</h1>
-          <p className="pp-window-subtitle">
-            Organize every short-form video from rough hook to ready-to-post, track your
-            pre-flight checklist, and jump back into the Analyzer anytime.
+          <h1 className="pp-title" style={{ marginBottom: 4 }}>
+            Your Videos
+          </h1>
+          <p className="pp-subtitle" style={{ margin: 0 }}>
+            Pick a platform below, tap <strong>+</strong> to upload a video, and click any video to
+            analyze what&apos;s missing &amp; get its review.
           </p>
         </div>
 
-        <div className="pp-window-actions">
-          {hasUnsavedComposerDraft && (
-            <button
-              type="button"
-              className="pp-btn-ghost"
-              onClick={onSaveCurrentDraft}
-            >
-              <FolderPlus size={14} aria-hidden="true" />
-              <span>Save Analyzer Draft</span>
-            </button>
-          )}
+        <div className="pp-projects-header-actions">
+          <div className="pp-search-box" style={{ minWidth: 180 }}>
+            <Search size={13} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Search videos..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search your videos"
+            />
+          </div>
+
           <button
             type="button"
-            className="pp-btn-primary"
-            onClick={() =>
-              setModalState({
-                open: true,
-                project: createProjectRecord({ title: "", status: "idea" }),
-              })
-            }
+            className="pp-plus-upload-btn"
+            onClick={() => quickUploadRef.current?.click()}
+            title={`Upload a new video to ${activeSectionObj.label}`}
+            aria-label={`Upload video to ${activeSectionObj.label}`}
           >
-            <Plus size={15} aria-hidden="true" />
-            <span>New Video Project</span>
+            <Plus size={16} aria-hidden="true" />
+            <span>Upload Video</span>
           </button>
         </div>
       </div>
 
-      {/* Stage Filter Strip */}
-      <div className="pp-pipeline-strip" role="tablist" aria-label="Filter projects by stage">
+      {/* THREE PLATFORM BUTTONS: Your YouTube Videos | Your Instagram Videos | Your Facebook Videos (+ All & + Upload) */}
+      <div className="pp-platform-tabs-bar" role="tablist" aria-label="Your videos by platform">
+        {PLATFORM_SECTIONS.map((sec) => {
+          const isActive = activePlatform === sec.id;
+          return (
+            <button
+              key={sec.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`pp-platform-tab-btn is-${sec.id}${isActive ? " is-active" : ""}`}
+              onClick={() => setActivePlatform(sec.id)}
+            >
+              <span>{sec.label}</span>
+              <span className="pp-nav-count">{counts[sec.id]}</span>
+            </button>
+          );
+        })}
+
         <button
           type="button"
           role="tab"
-          aria-selected={statusFilter === "all"}
-          className={`pp-stage-pill${statusFilter === "all" ? " is-active" : ""}`}
-          onClick={() => setStatusFilter("all")}
+          aria-selected={activePlatform === "all"}
+          className={`pp-platform-tab-btn${activePlatform === "all" ? " is-active" : ""}`}
+          onClick={() => setActivePlatform("all")}
         >
-          <span>All Videos</span>
-          <span className="pp-stage-count">{statusCounts.all}</span>
+          <span>All</span>
+          <span className="pp-nav-count">{counts.all}</span>
         </button>
 
-        {PROJECT_STATUSES.map((st) => (
-          <button
-            key={st.id}
-            type="button"
-            role="tab"
-            aria-selected={statusFilter === st.id}
-            className={`pp-stage-pill${statusFilter === st.id ? " is-active" : ""}`}
-            onClick={() => setStatusFilter(st.id)}
-          >
-            <span>{st.label}</span>
-            <span className="pp-stage-count">{statusCounts[st.id] || 0}</span>
-          </button>
-        ))}
+        <button
+          type="button"
+          className="pp-platform-plus-circle"
+          onClick={() => quickUploadRef.current?.click()}
+          title={`+ Upload video into ${activeSectionObj.label}`}
+          aria-label={`Upload video into ${activeSectionObj.label}`}
+        >
+          <Plus size={16} aria-hidden="true" />
+        </button>
       </div>
 
-      {/* Search & Platform Toolbar */}
-      <div className="pp-toolbar-row">
-        <div className="pp-search-box">
-          <Search size={14} className="pp-search-icon" aria-hidden="true" />
-          <input
-            type="search"
-            className="pp-search-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search projects by title, hook, niche, or caption..."
-            aria-label="Search video projects"
-          />
-        </div>
-
-        <div className="pp-pill-group" role="group" aria-label="Filter by platform">
-          <button
-            type="button"
-            className={`pp-view-pill${platformFilter === "all" ? " is-active" : ""}`}
-            onClick={() => setPlatformFilter("all")}
-          >
-            All apps
-          </button>
-          {TARGET_PLATFORMS.map((pl) => (
-            <button
-              key={pl.id}
-              type="button"
-              className={`pp-view-pill${platformFilter === pl.id ? " is-active" : ""}`}
-              onClick={() => setPlatformFilter(pl.id)}
-            >
-              {pl.shortLabel}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Grid or Empty State */}
-      {projects.length === 0 ? (
-        <div className="pp-empty-card pp-glass">
-          <Film size={24} className="pp-empty-icon" aria-hidden="true" />
-          <h2 className="pp-empty-title">Your video library is empty</h2>
-          <p className="pp-empty-copy">
-            Create a project from scratch, save an idea directly from the Analyzer, or load 3
-            realistic starter projects to explore the pipeline.
-          </p>
-          <div className="pp-empty-actions">
-            <button
-              type="button"
-              className="pp-btn-primary"
-              onClick={() =>
-                setModalState({
-                  open: true,
-                  project: createProjectRecord({ title: "", status: "idea" }),
-                })
-              }
-            >
-              <Plus size={14} aria-hidden="true" />
-              <span>Create First Video</span>
-            </button>
-            <button type="button" className="pp-btn-ghost" onClick={onSeedSamples}>
-              <Sparkles size={14} aria-hidden="true" />
-              <span>Load 3 Sample Videos</span>
-            </button>
+      {/* Empty state / Drag-Drop Upload Zone for the selected platform */}
+      {(filtered.length === 0 || isDraggingPage) && !query.trim() && (
+        <div
+          role="button"
+          tabIndex={0}
+          className={`pp-proj-dropzone pp-proj-dropzone-lg${isDraggingPage ? " is-dragging" : ""}`}
+          onClick={() => quickUploadRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              quickUploadRef.current?.click();
+            }
+          }}
+        >
+          <div className="pp-dropzone-plus-ring">
+            {isDraggingPage ? <Upload size={22} /> : <Plus size={24} />}
           </div>
+          <strong>
+            {isDraggingPage
+              ? `Drop video into ${activeSectionObj.label}`
+              : `+ Add a video to ${activeSectionObj.label}`}
+          </strong>
+          <span className="pp-setting-sub">
+            Upload an MP4, MOV, or WebM — click the video anytime to check what&apos;s missing &amp;
+            get an honest review.
+          </span>
         </div>
-      ) : filtered.length === 0 ? (
-        <div className="pp-empty-card pp-glass">
-          <Search size={20} className="pp-empty-icon" aria-hidden="true" />
-          <h2 className="pp-empty-title">No matching videos</h2>
-          <p className="pp-empty-copy">
-            Try clearing your search or switching back to All Videos.
-          </p>
-          <button
-            type="button"
-            className="pp-btn-ghost"
-            onClick={() => {
-              setStatusFilter("all");
-              setPlatformFilter("all");
-              setQuery("");
-            }}
-          >
-            Reset filters
-          </button>
-        </div>
-      ) : (
+      )}
+
+      {filtered.length > 0 && (
         <div className="pp-projects-grid">
           {filtered.map((project) => (
-            <ProjectCard
+            <VideoProjectCard
               key={project.id}
               project={project}
-              isActiveInAnalyzer={project.id === activeProjectId}
-              onEdit={(p) => setModalState({ open: true, project: p })}
-              onStatusChange={(id, nextStatus) => {
-                const target = projects.find((p) => p.id === id);
-                if (target) {
-                  onUpdateProject({
-                    ...target,
-                    status: nextStatus,
-                    updatedAt: new Date().toISOString(),
-                  });
-                }
-              }}
-              onOpenInAnalyzer={onOpenInAnalyzer}
-              onOpenInTeleprompter={onOpenInTeleprompter}
-              onDuplicate={onDuplicateProject}
+              onOpenReview={openProjectModal}
+              onOpenInEditor={onOpenInEditor}
+              onPublish={onPublishProject}
               onDelete={onDeleteProject}
             />
           ))}
+
+          {/* Inline "+" Add Video Tile right inside the grid */}
+          <button
+            type="button"
+            className="pp-add-video-tile"
+            onClick={() => quickUploadRef.current?.click()}
+          >
+            <span className="pp-dropzone-plus-ring">
+              <Plus size={20} aria-hidden="true" />
+            </span>
+            <strong>+ Upload to {activeSectionObj.short}</strong>
+            <span className="pp-setting-sub">Analyze what&apos;s missing &amp; review</span>
+          </button>
+        </div>
+      )}
+
+      {projects.length > 0 && filtered.length === 0 && query.trim() && (
+        <div className="pp-empty-state">
+          <p className="pp-body-text">No videos match &ldquo;{query}&rdquo;.</p>
+          <button type="button" className="pp-btn-ghost" onClick={() => setQuery("")}>
+            Clear search
+          </button>
         </div>
       )}
 
       <ProjectModal
         isOpen={modalState.open}
         project={modalState.project}
-        onSave={handleSaveFromModal}
-        onOpenInAnalyzer={onOpenInAnalyzer}
-        onOpenInTeleprompter={onOpenInTeleprompter}
-        onClose={() => setModalState({ open: false, project: null })}
+        initialFile={modalState.initialFile}
+        defaultPlatform={targetUploadPlatform}
+        autoRunReview={modalState.autoRunReview}
+        onSave={handleSaveModal}
+        onQuickPatchProject={(projId, patch) => onUpdateProject(projId, patch)}
+        onClose={() =>
+          setModalState({ open: false, project: null, initialFile: null, autoRunReview: false })
+        }
       />
-    </section>
+    </div>
   );
 }

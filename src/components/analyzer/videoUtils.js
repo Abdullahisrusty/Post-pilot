@@ -135,6 +135,18 @@ async function sampleVideoFrames(video, duration, width, height) {
   canvas.width = sampleW;
   canvas.height = sampleH;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+  // High-definition cover/thumbnail canvas so preview cards are razor-sharp (never blurry)
+  const hiW = Math.min(Math.max(width, 480), 720);
+  const hiH = Math.max(240, Math.round((height / width) * hiW));
+  const hiCanvas = document.createElement("canvas");
+  hiCanvas.width = hiW;
+  hiCanvas.height = hiH;
+  const hiCtx = hiCanvas.getContext("2d");
+  if (hiCtx) {
+    hiCtx.imageSmoothingEnabled = true;
+    hiCtx.imageSmoothingQuality = "high";
+  }
   if (!ctx) {
     return {
       thumbnails: [],
@@ -166,11 +178,20 @@ async function sampleVideoFrames(video, duration, width, height) {
 
     if (thumbIndices.has(i)) {
       try {
-        thumbnails.push({
-          t,
-          time: formatDuration(t),
-          url: canvas.toDataURL("image/jpeg", 0.66),
-        });
+        if (hiCtx) {
+          hiCtx.drawImage(video, 0, 0, hiW, hiH);
+          thumbnails.push({
+            t,
+            time: formatDuration(t),
+            url: hiCanvas.toDataURL("image/jpeg", 0.92),
+          });
+        } else {
+          thumbnails.push({
+            t,
+            time: formatDuration(t),
+            url: canvas.toDataURL("image/jpeg", 0.88),
+          });
+        }
       } catch {
         // Ignore tainted canvas export errors.
       }

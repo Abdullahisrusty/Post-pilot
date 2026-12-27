@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { normalizeInstagramHandle } from "./videoUtils.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
+import ConsentCheckbox from "../ConsentCheckbox.jsx";
 
 /**
  * Minimal iOS-26-glass modal to link the creator's Instagram handle and account type.
@@ -135,6 +136,10 @@ export default function InstagramConnectModal({
           </div>
 
           {formError && <p className="pp-modal-error">{formError}</p>}
+
+          <ConsentCheckbox id="pp-ig-link-consent">
+            I consent to saving my Instagram handle locally in this browser for tailored feedback.
+          </ConsentCheckbox>
 
           <div className="pp-modal-actions">
             {profile?.handle ? (

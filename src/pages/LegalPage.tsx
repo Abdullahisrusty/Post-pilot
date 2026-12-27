@@ -1,0 +1,357 @@
+import { useEffect } from "react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowLeft, FileText, RotateCcw, ShieldCheck, UserCheck } from "lucide-react";
+import { LEGAL, hasLegalPlaceholders } from "../config/legal";
+import { openCookieSettings } from "../lib/consent";
+import LegalFooter from "../components/LegalFooter";
+import "../landing.css";
+
+export type LegalPageKind = "privacy" | "terms" | "refund" | "grievance";
+
+interface LegalPageProps {
+  kind: LegalPageKind;
+}
+
+const META: Record<
+  LegalPageKind,
+  { title: string; subtitle: string; icon: typeof ShieldCheck }
+> = {
+  privacy: {
+    title: "Privacy Policy",
+    subtitle: "How we collect, process, store, and protect your data under Indian law (DPDP Act 2023 & IT Rules).",
+    icon: ShieldCheck,
+  },
+  terms: {
+    title: "Terms & Conditions",
+    subtitle: "Rules for using the studio, AI tools, and social platform integrations.",
+    icon: FileText,
+  },
+  refund: {
+    title: "Refund & Cancellation Policy",
+    subtitle: "Clear pricing, subscription cancellation, and refund terms with zero hidden charges.",
+    icon: RotateCcw,
+  },
+  grievance: {
+    title: "Grievance Redressal",
+    subtitle: "Contact details and resolution timeline under Rule 3(2) of the IT (Intermediary Guidelines) Rules, 2021.",
+    icon: UserCheck,
+  },
+};
+
+export default function LegalPage({ kind }: LegalPageProps) {
+  const info = META[kind];
+  const Icon = info.icon;
+  const g = LEGAL.grievanceOfficer;
+  const showPlaceholderWarning = hasLegalPlaceholders();
+
+  useEffect(() => {
+    document.title = `${info.title} — ${LEGAL.brandName}`;
+    window.scrollTo(0, 0);
+  }, [info.title, kind]);
+
+  return (
+    <div className="pp-landing-root pp-editorial-sans min-h-[100svh] bg-[#0B1118] text-[#E2E8F0]">
+      <header className="border-b border-white/10 bg-[#0E1620]/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[920px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] transition hover:bg-white/12"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Home</span>
+            </Link>
+            <Link
+              to="/studio"
+              className="rounded-full bg-[#F4F3EF] px-3.5 py-1.5 text-xs font-bold text-[#0B131A] transition hover:bg-white"
+            >
+              Open Studio
+            </Link>
+          </div>
+
+          <nav aria-label="Legal sections" className="flex flex-wrap gap-2 text-xs">
+            {(
+              [
+                { to: "/privacy", label: "Privacy", active: kind === "privacy" },
+                { to: "/terms", label: "Terms", active: kind === "terms" },
+                { to: "/refund-policy", label: "Refunds", active: kind === "refund" },
+                { to: "/grievance", label: "Grievance", active: kind === "grievance" },
+              ] as const
+            ).map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`rounded-full px-3 py-1 font-semibold transition ${
+                  item.active
+                    ? "bg-white/18 text-white"
+                    : "text-[#94A3B8] hover:bg-white/8 hover:text-white"
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[920px] px-4 py-8 sm:px-6 sm:py-10">
+        <div className="flex items-start gap-3">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[#F4F3EF]">
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="font-mono text-[11px] tracking-[0.16em] text-[#94A3B8] uppercase">
+              {LEGAL.brandName} · Updated {LEGAL.lastUpdated}
+            </p>
+            <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              {info.title}
+            </h1>
+            <p className="mt-1 text-sm text-[#94A3B8]">{info.subtitle}</p>
+          </div>
+        </div>
+
+        {showPlaceholderWarning && (
+          <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-amber-300/30 bg-amber-400/10 p-3.5 text-xs leading-relaxed text-amber-100">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+            <div>
+              <strong className="text-amber-200">Pre-Launch Notice:</strong> Business name,
+              registered address, and Grievance Officer fields in{" "}
+              <code className="rounded bg-black/30 px-1 py-0.5">src/config/legal.ts</code>{" "}
+              currently contain bracketed placeholders. Replace them with verified legal details
+              before opening to the public.
+            </div>
+          </div>
+        )}
+
+        <div className="mt-6 space-y-4">
+          {kind === "privacy" && (
+            <>
+              <Section title="1. Data Fiduciary & Scope">
+                This Privacy Policy explains how <strong>{LEGAL.businessName}</strong> (operating{" "}
+                <strong>{LEGAL.brandName}</strong>, located at {LEGAL.address}) handles personal
+                data when you use our web application, AI advisor, video editor, and social
+                publishing integrations, in accordance with India&apos;s Digital Personal Data
+                Protection Act, 2023 (DPDP Act) and the Information Technology (Reasonable Security
+                Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011.
+              </Section>
+
+              <Section title="2. What Data We Collect (Data Minimization)">
+                <ul className="list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>Account Data (only if you sign up):</strong> Name, email address, and a
+                    salted PBKDF2-SHA256 password hash. You can use local studio features without
+                    creating an account.
+                  </li>
+                  <li>
+                    <strong>Workspace &amp; Project Data:</strong> Video scripts, ideas, calendar
+                    dates, settings, and analysis history that you choose to save or sync.
+                  </li>
+                  <li>
+                    <strong>Connected Social Accounts (Optional):</strong> Only if you explicitly
+                    connect YouTube, Instagram, or Facebook via OAuth 2.0 or paste an API token, we
+                    store your handle, channel ID, and OAuth tokens to execute uploads you trigger.
+                  </li>
+                  <li>
+                    <strong>Local-First Video Processing:</strong> Video trimming, timeline edits,
+                    filters, and IndexedDB autosave drafts stay inside your browser unless you
+                    explicitly trigger cloud transcription or social publishing.
+                  </li>
+                </ul>
+              </Section>
+
+              <Section title="3. Third-Party AI & Embeds">
+                When you run AI Idea Check, Script Writer, or Whisper Auto-Captions, only the
+                relevant prompt text, clip metadata, or audio track is sent to our configured AI
+                inference provider (Groq) to return your result. Third-party YouTube video
+                previews in Clip Video are blocked by default until you opt in via{" "}
+                <button
+                  type="button"
+                  onClick={openCookieSettings}
+                  className="font-semibold text-white underline underline-offset-2"
+                >
+                  Cookie settings
+                </button>
+                . We do not use third-party ad trackers or analytics cookies.
+              </Section>
+
+              <Section id="cookies" title="4. Cookies & Local Storage">
+                <ul className="list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>Essential Cookie:</strong> An HTTP-only, SameSite=Lax session cookie
+                    used solely to keep you signed in.
+                  </li>
+                  <li>
+                    <strong>Essential Browser Storage:</strong> LocalStorage and IndexedDB for your
+                    theme, editor draft recovery, and cookie consent choice.
+                  </li>
+                  <li>
+                    <strong>Optional Embeds:</strong> YouTube embed cookies load only if you enable
+                    Embedded Content in Cookie Settings.
+                  </li>
+                </ul>
+              </Section>
+
+              <Section title="5. Your Rights Under the DPDP Act, 2023">
+                You have the right to access your personal data, request correction or erasure,
+                withdraw consent (including disconnecting OAuth accounts or clearing local history),
+                and nominate an individual to exercise your rights. Email{" "}
+                <a className="text-white underline" href={`mailto:${LEGAL.privacyEmail}`}>
+                  {LEGAL.privacyEmail}
+                </a>{" "}
+                or contact our Grievance Officer below.
+              </Section>
+
+              <Section title="6. Grievance Officer">
+                <strong>{g.name}</strong> ({g.designation}) · Email:{" "}
+                <a className="text-white underline" href={`mailto:${g.email}`}>
+                  {g.email}
+                </a>{" "}
+                · Phone: {g.phone} · Hours: {g.hours}.
+              </Section>
+            </>
+          )}
+
+          {kind === "terms" && (
+            <>
+              <Section title="1. Acceptance of Terms">
+                By accessing or using {LEGAL.brandName}, operated by{" "}
+                <strong>{LEGAL.businessName}</strong>, you agree to these Terms &amp; Conditions.
+                If you do not agree, please discontinue use of the service.
+              </Section>
+
+              <Section title="2. Creator Content Ownership">
+                You retain 100% ownership and copyright over all videos, scripts, audio, captions,
+                and assets you create or upload. {LEGAL.brandName} claims no ownership over your
+                content.
+              </Section>
+
+              <Section title="3. AI Estimates & Advisory Disclaimer">
+                Hook scores, viral moment suggestions, retention curves, and projected view bands
+                are automated estimates. They do not guarantee algorithmic reach, views, or revenue.
+              </Section>
+
+              <Section title="4. Connected Social Platforms & Compliance">
+                When publishing to YouTube, Instagram, or Facebook, you remain responsible for
+                complying with each platform&apos;s Terms of Service, copyright rules, and the
+                Information Technology (Intermediary Guidelines and Digital Media Ethics Code)
+                Rules, 2021.
+              </Section>
+
+              <Section title="5. Governing Law & Jurisdiction">
+                These Terms are governed by the laws of India. Disputes are subject to the
+                exclusive jurisdiction of the competent courts in {LEGAL.jurisdictionCity}, India.
+              </Section>
+            </>
+          )}
+
+          {kind === "refund" && (
+            <>
+              <Section title="1. Transparent Pricing & No Hidden Charges">
+                The local creator studio and pre-publish analyzer are available on the Starter
+                (Free) tier. Any paid plan pricing, billing interval (monthly or annual), and
+                applicable taxes (such as GST, if applicable) are displayed clearly before
+                checkout—there are zero hidden fees or surprise auto-add-ons.
+              </Section>
+
+              <Section title="2. Cancellation Policy">
+                You may cancel a recurring paid subscription at any time before your next billing
+                date from your workspace settings or by emailing{" "}
+                <a className="text-white underline" href={`mailto:${LEGAL.supportEmail}`}>
+                  {LEGAL.supportEmail}
+                </a>
+                . Cancellation stops future renewals while keeping access active through the end of
+                your current paid period.
+              </Section>
+
+              <Section title="3. Refund Window & Eligibility">
+                In line with the Consumer Protection Act, 2019 and Consumer Protection (E-Commerce)
+                Rules, 2020:
+                <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>7-Day Initial Refund Window:</strong> First-time paid plan purchases may
+                    be refunded in full within 7 calendar days of charge if the service did not
+                    function as described.
+                  </li>
+                  <li>
+                    <strong>Duplicate or Erroneous Charges:</strong> Confirmed duplicate charges or
+                    failed-provision charges are refunded 100% to the original payment method.
+                  </li>
+                  <li>
+                    <strong>Processing Time:</strong> Approved refunds are initiated within 5–7
+                    business days to your original payment method.
+                  </li>
+                </ul>
+              </Section>
+            </>
+          )}
+
+          {kind === "grievance" && (
+            <>
+              <Section title="1. Grievance Officer Details (IT Rules, 2021)">
+                <p>
+                  In accordance with Rule 3(2) of the Information Technology (Intermediary Guidelines
+                  and Digital Media Ethics Code) Rules, 2021 and the DPDP Act, 2023, you may submit
+                  complaints regarding content, privacy, billing, or account access to:
+                </p>
+                <div className="mt-3 rounded-xl border border-white/12 bg-black/25 p-3.5 text-xs leading-relaxed">
+                  <div>
+                    <strong>Name:</strong> {g.name}
+                  </div>
+                  <div>
+                    <strong>Designation:</strong> {g.designation}
+                  </div>
+                  <div>
+                    <strong>Entity:</strong> {LEGAL.businessName} ({LEGAL.brandName})
+                  </div>
+                  <div>
+                    <strong>Address:</strong> {LEGAL.address}
+                  </div>
+                  <div>
+                    <strong>Email:</strong>{" "}
+                    <a className="text-white underline" href={`mailto:${g.email}`}>
+                      {g.email}
+                    </a>
+                  </div>
+                  <div>
+                    <strong>Phone:</strong> {g.phone}
+                  </div>
+                  <div>
+                    <strong>Hours:</strong> {g.hours}
+                  </div>
+                </div>
+              </Section>
+
+              <Section title="2. Acknowledgment & Resolution Timeline">
+                Every grievance is acknowledged within <strong>24 hours</strong> of receipt and
+                resolved within <strong>15 days</strong> from the date of receipt (or 72 hours for
+                urgent takedown / impersonation matters where legally required).
+              </Section>
+            </>
+          )}
+        </div>
+
+        <LegalFooter variant="app" />
+      </main>
+    </div>
+  );
+}
+
+function Section({
+  id,
+  title,
+  children,
+}: {
+  id?: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="rounded-2xl border border-white/12 bg-white/[0.03] p-5 text-xs leading-relaxed text-[#CBD5E1] sm:text-[13px]"
+    >
+      <h2 className="text-sm font-bold text-white sm:text-base">{title}</h2>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}

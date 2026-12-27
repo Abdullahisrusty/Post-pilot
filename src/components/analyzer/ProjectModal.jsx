@@ -1,94 +1,322 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Calendar,
+  AlertTriangle,
   Check,
-  CheckSquare,
-  Clapperboard,
-  FileText,
+  CheckCircle2,
   Film,
+  Loader2,
+  Mic,
+  Music2,
+  SearchCheck,
   Sparkles,
-  Square,
-  Wand2,
+  Upload,
   X,
 } from "lucide-react";
-import {
-  DEFAULT_CHECKLIST,
-  PROJECT_STATUSES,
-  TARGET_PLATFORMS,
-  createProjectRecord,
-  getChecklistProgress,
-} from "./projectsStore.js";
-import { VIEW_BANDS } from "./constants.js";
-import { useLiquidGlass } from "./useLiquidGlass.js";
+import { TARGET_PLATFORMS, createProjectRecord, serializeClipForProject } from "./projectsStore.js";
+import { readVideoClipMetadata } from "./videoUtils.js";
+import { transcribeClipWithWhisper } from "./videoEditorEngine.js";
+import { loadProjectVideo, saveProjectVideo } from "./projectVideoStore.js";
+import PostPilotLogo from "./PostPilotLogo.jsx";
+
+function cleanFileTitle(filename) {
+  return String(filename || "")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 72);
+}
 
 /**
- * Full project editor modal for a video project: metadata, hook/caption/script,
- * production checklist, schedule slot, and saved PostPilot analysis snapshot.
+ * Video Project Player, AI Missing-Parts Reviewer & Title/Description Assistant.
  */
 export default function ProjectModal({
   isOpen,
   project,
+  initialFile = null,
+  defaultPlatform = "youtube",
+  autoRunReview = false,
   onSave,
-  onOpenInAnalyzer,
-  onOpenInTeleprompter,
+  onQuickPatchProject,
   onClose,
 }) {
-  const [draft, setDraft] = useState(() => createProjectRecord(project || {}));
-  const { ref: glassRef, glassProps } = useLiquidGlass(0.18);
+  const [draft, setDraft] = useState(() =>
+    createProjectRecord(project || { platforms: [defaultPlatform] })
+  );
+  const [videoFile, setVideoFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [readingVideo, setReadingVideo] = useState(false);
+  const [videoError, setVideoError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+
+  const [topicHint, setTopicHint] = useState("");
+  const [cachedTranscript, setCachedTranscript] = useState("");
+  const [aiStage, setAiStage] = useState(""); // '' | 'transcribing' | 'generating' | 'reviewing'
+  const [aiError, setAiError] = useState("");
+  const [aiSuggestions, setAiSuggestions] = useState(null);
+  const [reviewResult, setReviewResult] = useState(null);
+
+  const fileInputRef = useRef(null);
+  const previewUrlRef = useRef("");
+  const autoReviewTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = "";
+      }
+    };
+  }, []);
+
+  function setNextPreview(file) {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = "";
+    }
+    if (file) {
+      const nextUrl = URL.createObjectURL(file);
+      previewUrlRef.current = nextUrl;
+      setPreviewUrl(nextUrl);
+    } else {
+      setPreviewUrl("");
+    }
+  }
+
+  async function attachVideoFile(file) {
+    if (!file) return;
+    if (!file.type?.startsWith("video/") && !/\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name || "")) {
+      setVideoError("Please upload a video file (MP4, MOV, or WebM).");
+      return;
+    }
+    setVideoError("");
+    setReadingVideo(true);
+    setVideoFile(file);
+    setCachedTranscript("");
+    setAiSuggestions(null);
+    setReviewResult(null);
+    setNextPreview(file);
+    try {
+      const meta = await readVideoClipMetadata(file);
+      const serialized = serializeClipForProject(meta);
+      if (meta?.objectUrl) URL.revokeObjectURL(meta.objectUrl);
+      setDraft((prev) => ({
+        ...prev,
+        title: prev.title?.trim() ? prev.title : cleanFileTitle(file.name),
+        clipMeta: {
+          ...serialized,
+          hasStoredVideo: true,
+        },
+      }));
+    } catch {
+      setDraft((prev) => ({
+        ...prev,
+        title: prev.title?.trim() ? prev.title : cleanFileTitle(file.name),
+        clipMeta: {
+          ...(prev.clipMeta || {}),
+          name: file.name,
+          hasStoredVideo: true,
+        },
+      }));
+    } finally {
+      setReadingVideo(false);
+    }
+  }
+
+  async function ensureTranscript(fileOverride = null) {
+    if (cachedTranscript) return cachedTranscript;
+    const targetFile = fileOverride || videoFile;
+    if (!targetFile) return "";
+    setAiStage("transcribing");
+    try {
+      const whisperData = await transcribeClipWithWhisper({
+        file: targetFile,
+        name: targetFile.name || "video",
+        trimStart: 0,
+        trimEnd: Math.min(90, draft.clipMeta?.duration || 90),
+      });
+      if (whisperData?.text && whisperData.text.trim()) {
+        const clean = whisperData.text.trim();
+        setCachedTranscript(clean);
+        return clean;
+      }
+    } catch {
+      // Silent video or unsupported audio stream — proceed cleanly with visual telemetry.
+    }
+    return "";
+  }
+
+  async function handleRunVideoReview(loadedFileOverride = null) {
+    setAiError("");
+    const activeFile = loadedFileOverride || videoFile;
+    const transcriptText = await ensureTranscript(activeFile);
+
+    setAiStage("reviewing");
+    try {
+      const cm = draft.clipMeta || {};
+      const platNames = (draft.platforms || ["youtube"])
+        .map((pid) => TARGET_PLATFORMS.find((p) => p.id === pid)?.label || pid)
+        .join(", ");
+
+      const parts = [
+        `Review this uploaded video for ${platNames} and tell the creator honestly what works, what is missing, and exactly what to fix before publishing.`,
+      ];
+      if (draft.title?.trim()) parts.push(`Title: "${draft.title.trim()}"`);
+      if (draft.caption?.trim()) parts.push(`Description / Caption: "${draft.caption.trim()}"`);
+      if (topicHint.trim()) parts.push(`Creator context note: "${topicHint.trim()}"`);
+      if (transcriptText) parts.push(`Spoken audio transcript: "${transcriptText.slice(0, 1600)}"`);
+      if (cm.name || cm.durationFormatted) {
+        parts.push(
+          `Measured video telemetry — file: "${cm.name || "video"}", duration: ${cm.durationFormatted || "short"}, resolution: ${cm.width || 0}x${cm.height || 0} (${cm.aspectLabel || "video"}), opening hook motion: ${cm.hookMotion || "measured"}, visual pacing: ${cm.visualPacing || "measured"}, lighting: ${cm.lighting || "natural"}, opening audio: ${cm.openingAudio || "checked"}.`
+        );
+      }
+
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idea: parts.join("\n"),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not analyze video.");
+
+      setReviewResult(data);
+      setDraft((prev) => ({ ...prev, result: data, transcriptText: transcriptText || prev.transcriptText }));
+      if (project?.id && onQuickPatchProject) {
+        onQuickPatchProject(project.id, {
+          result: data,
+          transcriptText: transcriptText || project.transcriptText || "",
+        });
+      }
+    } catch (err) {
+      setAiError(err.message || "Could not complete video review.");
+    } finally {
+      setAiStage("");
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    setDraft(createProjectRecord(project || {}));
+    let cancelled = false;
+    autoReviewTriggeredRef.current = false;
+
+    const base = createProjectRecord(
+      project || {
+        platforms: [defaultPlatform || "youtube"],
+      }
+    );
+    setDraft(base);
+    setVideoFile(null);
+    setNextPreview(null);
+    setVideoError("");
+    setTopicHint("");
+    setCachedTranscript(project?.transcriptText || "");
+    setReviewResult(project?.result || null);
+    setAiError("");
+    setAiStage("");
+    setAiSuggestions(null);
+
+    if (initialFile) {
+      attachVideoFile(initialFile);
+    } else if (project?.id) {
+      loadProjectVideo(project.id).then((stored) => {
+        if (cancelled) return;
+        if (stored) {
+          setVideoFile(stored);
+          setNextPreview(stored);
+        }
+        if (autoRunReview && !autoReviewTriggeredRef.current) {
+          autoReviewTriggeredRef.current = true;
+          handleRunVideoReview(stored);
+        }
+      });
+    }
+
     const onKeyDown = (e) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, project, onClose]);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, project, initialFile, defaultPlatform, autoRunReview, onClose]);
 
   if (!isOpen) return null;
 
-  const progress = getChecklistProgress(draft);
-  const scriptWords = draft.scriptText.trim()
-    ? draft.scriptText.trim().split(/\s+/).filter(Boolean).length
-    : 0;
-  const estSeconds = Math.round(scriptWords / 2.5);
-
-  function togglePlatform(platformId) {
+  function togglePlatform(platId) {
     setDraft((prev) => {
-      const exists = prev.platforms.includes(platformId);
-      const next = exists
-        ? prev.platforms.filter((p) => p !== platformId)
-        : [...prev.platforms, platformId];
-      return { ...prev, platforms: next.length > 0 ? next : [platformId] };
+      const curr = Array.isArray(prev.platforms) ? prev.platforms : [];
+      const exists = curr.includes(platId);
+      const next = exists ? curr.filter((p) => p !== platId) : [...curr, platId];
+      return { ...prev, platforms: next.length > 0 ? next : [platId] };
     });
   }
 
-  function toggleChecklistItem(itemId) {
-    setDraft((prev) => ({
-      ...prev,
-      checklist: (prev.checklist || DEFAULT_CHECKLIST).map((item) =>
-        item.id === itemId ? { ...item, done: !item.done } : item
-      ),
-    }));
+  async function handleAiSuggest() {
+    setAiError("");
+    const transcriptText = await ensureTranscript();
+
+    setAiStage("generating");
+    try {
+      const res = await fetch("/api/video-metadata", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transcript: transcriptText,
+          userHint: topicHint.trim(),
+          fileName: videoFile?.name || draft.clipMeta?.name || "",
+          currentTitle: draft.title.trim(),
+          currentDescription: draft.caption.trim(),
+          durationFormatted: draft.clipMeta?.durationFormatted || "",
+          aspectLabel: draft.clipMeta?.aspectLabel || "",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Could not generate suggestions.");
+      }
+
+      const titles = Array.isArray(data.titles) ? data.titles.filter(Boolean) : [];
+      setAiSuggestions({
+        detectedTopic: data.detectedTopic || "",
+        usedTranscript: Boolean(data.usedTranscript),
+        titles,
+        description: data.description || "",
+      });
+    } catch (err) {
+      setAiError(err.message || "AI suggestion failed. Add a quick 2-word topic hint below and retry.");
+    } finally {
+      setAiStage("");
+    }
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    const trimmedTitle = draft.title.trim();
     const nextTitle =
-      trimmedTitle ||
-      (draft.ideaText.trim()
-        ? draft.ideaText.trim().split(/\r?\n/)[0].slice(0, 56)
-        : "Untitled Video Project");
+      draft.title.trim() ||
+      cleanFileTitle(videoFile?.name || draft.clipMeta?.name) ||
+      "Untitled Video";
 
-    onSave({
+    const nextRecord = {
       ...draft,
       title: nextTitle,
+      result: reviewResult || draft.result || null,
+      transcriptText: cachedTranscript || draft.transcriptText || "",
       updatedAt: new Date().toISOString(),
-    });
+    };
+
+    if (videoFile) {
+      await saveProjectVideo(nextRecord.id, videoFile);
+    }
+
+    onSave(nextRecord, videoFile);
     onClose();
   }
+
+  const aiBusy = Boolean(aiStage);
 
   return (
     <div
@@ -101,9 +329,8 @@ export default function ProjectModal({
       }}
     >
       <form
-        ref={glassRef}
-        {...glassProps}
         className="pp-project-modal pp-glass"
+        style={{ maxWidth: 600 }}
         onSubmit={handleSubmit}
       >
         <div className="pp-modal-header">
@@ -113,10 +340,10 @@ export default function ProjectModal({
             </span>
             <div>
               <h2 id="pp-project-modal-title" className="pp-modal-title">
-                {project?.id ? "Edit Video Project" : "New Video Project"}
+                {project?.id ? draft.title || "Video Review & Details" : "Upload Video"}
               </h2>
               <span className="pp-stub-status">
-                {progress.done}/{progress.total} pre-flight checks complete
+                Watch, analyze what&apos;s missing, or let AI write your title &amp; description
               </span>
             </div>
           </div>
@@ -125,16 +352,277 @@ export default function ProjectModal({
             type="button"
             className="pp-icon-btn"
             onClick={onClose}
-            aria-label="Close project editor"
+            aria-label="Close video project modal"
           >
             <X size={16} />
           </button>
         </div>
 
         <div className="pp-project-modal-body">
+          {/* Platform folder selector (YouTube / Instagram / Facebook) */}
+          <div className="pp-field">
+            <span className="pp-label">Save under platform section</span>
+            <div className="pp-pill-group">
+              {[
+                { id: "youtube", label: "YouTube" },
+                { id: "instagram", label: "Instagram" },
+                { id: "facebook", label: "Facebook" },
+              ].map((pl) => {
+                const active = (draft.platforms || []).includes(pl.id);
+                return (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    className={`pp-view-pill${active ? " is-active" : ""}`}
+                    onClick={() => togglePlatform(pl.id)}
+                  >
+                    {pl.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Video Upload / Player Area */}
+          <div className="pp-field">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) attachVideoFile(f);
+                e.target.value = "";
+              }}
+            />
+
+            {previewUrl ? (
+              <div className="pp-proj-video-preview">
+                <video src={previewUrl} controls playsInline className="pp-proj-video-player" />
+                <div className="pp-proj-video-meta">
+                  <span>
+                    {videoFile?.name || draft.clipMeta?.name || "Uploaded video"}
+                    {draft.clipMeta?.durationFormatted ? ` · ${draft.clipMeta.durationFormatted}` : ""}
+                    {draft.clipMeta?.aspectLabel ? ` · ${draft.clipMeta.aspectLabel}` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={12} aria-hidden="true" />
+                    <span>Replace</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                role="button"
+                tabIndex={0}
+                className={`pp-proj-dropzone${isDragging ? " is-dragging" : ""}`}
+                onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const f = e.dataTransfer?.files?.[0];
+                  if (f) attachVideoFile(f);
+                }}
+              >
+                {readingVideo ? (
+                  <>
+                    <Loader2 size={20} className="pp-spin" aria-hidden="true" />
+                    <span>Reading video...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload size={20} aria-hidden="true" />
+                    <strong>Tap or drop a video here</strong>
+                    <span className="pp-setting-sub">MP4, MOV, or WebM</span>
+                  </>
+                )}
+              </div>
+            )}
+            {videoError && <div className="pp-modal-error">{videoError}</div>}
+          </div>
+
+          {/* TWO PRIMARY AI BUTTONS: 1) Analyze What's Missing & Review  2) AI Suggest Title & Description */}
+          <div className="pp-ai-dual-bar">
+            <button
+              type="button"
+              className="pp-btn-primary pp-btn-sm"
+              onClick={() => handleRunVideoReview()}
+              disabled={aiBusy || readingVideo}
+            >
+              {aiStage === "reviewing" || aiStage === "transcribing" ? (
+                <Loader2 size={13} className="pp-spin" aria-hidden="true" />
+              ) : (
+                <SearchCheck size={14} aria-hidden="true" />
+              )}
+              <span>
+                {aiStage === "transcribing"
+                  ? "Listening to video..."
+                  : aiStage === "reviewing"
+                    ? "Analyzing what's missing..."
+                    : reviewResult
+                      ? "Re-Analyze Video Review"
+                      : "Analyze What's Missing & Review"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="pp-ai-suggest-pill"
+              onClick={handleAiSuggest}
+              disabled={aiBusy || readingVideo}
+            >
+              {aiStage === "generating" ? (
+                <Loader2 size={12} className="pp-spin" aria-hidden="true" />
+              ) : (
+                <PostPilotLogo size={13} />
+              )}
+              <span>
+                {aiStage === "generating" ? "Writing titles..." : "AI Suggest Title & Description"}
+              </span>
+            </button>
+          </div>
+
+          <input
+            type="text"
+            className="pp-input pp-input-xs"
+            value={topicHint}
+            onChange={(e) => setTopicHint(e.target.value)}
+            placeholder="Optional context note for silent videos (e.g. GTA 6 gameplay leak)..."
+            aria-label="Optional video context hint"
+          />
+
+          {aiError && <div className="pp-modal-error">{aiError}</div>}
+
+          {/* VIDEO REVIEW & WHAT'S MISSING CARD */}
+          {reviewResult && (
+            <div className="pp-video-review-card">
+              <div className="pp-video-review-head">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                <strong>AI Video Review</strong>
+                {reviewResult.niche && (
+                  <span className="pp-optional-badge">{reviewResult.niche}</span>
+                )}
+              </div>
+
+              {reviewResult.verdict && (
+                <p className="pp-video-review-verdict">{reviewResult.verdict}</p>
+              )}
+
+              {Array.isArray(reviewResult.missing) && reviewResult.missing.length > 0 && (
+                <div className="pp-video-missing-block">
+                  <span className="pp-video-missing-title">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>What&apos;s Missing / Fix Before Posting:</span>
+                  </span>
+                  <ul className="pp-video-missing-list">
+                    {reviewResult.missing.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {reviewResult.music_mood && (
+                <div className="pp-video-music-tip">
+                  <Music2 size={12} aria-hidden="true" />
+                  <span>
+                    <strong>Audio / Music:</strong> {reviewResult.music_mood}
+                    {Array.isArray(reviewResult.music_search_words) &&
+                    reviewResult.music_search_words.length > 0
+                      ? ` (Search: ${reviewResult.music_search_words.slice(0, 3).join(", ")})`
+                      : ""}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* AI TITLE & DESCRIPTION SUGGESTIONS */}
+          {aiSuggestions && (
+            <div className="pp-ai-suggest-box">
+              <div className="pp-ai-suggest-head">
+                <span className="pp-ai-suggest-head-left">
+                  <Sparkles size={12} aria-hidden="true" />
+                  <span>
+                    Detected: <strong>{aiSuggestions.detectedTopic}</strong>
+                  </span>
+                </span>
+                {aiSuggestions.usedTranscript && (
+                  <span className="pp-ai-transcript-badge">
+                    <Mic size={10} aria-hidden="true" />
+                    <span>Audio Transcribed</span>
+                  </span>
+                )}
+              </div>
+
+              <div className="pp-ai-suggest-list">
+                {aiSuggestions.titles.map((t, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`pp-ai-suggest-chip${draft.title === t ? " is-selected" : ""}`}
+                    onClick={() => setDraft((prev) => ({ ...prev, title: t }))}
+                  >
+                    <span>{t}</span>
+                    {draft.title === t && <Check size={12} aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+
+              {aiSuggestions.description && (
+                <div className="pp-ai-desc-preview">
+                  <p>{aiSuggestions.description}</p>
+                  <div className="pp-ai-desc-actions">
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-xs"
+                      onClick={() =>
+                        setDraft((prev) => ({ ...prev, caption: aiSuggestions.description }))
+                      }
+                    >
+                      Use Description
+                    </button>
+                    {aiSuggestions.titles[0] && (
+                      <button
+                        type="button"
+                        className="pp-btn-primary pp-btn-xs"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            title: aiSuggestions.titles[0],
+                            caption: aiSuggestions.description,
+                          }))
+                        }
+                      >
+                        Apply Top Title + Description
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Title */}
           <div className="pp-field">
             <label htmlFor="pp-proj-title" className="pp-label">
-              Video title
+              Title
             </label>
             <input
               id="pp-proj-title"
@@ -142,258 +630,36 @@ export default function ProjectModal({
               className="pp-input"
               value={draft.title}
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-              placeholder="e.g. Why FDs quietly lose to inflation after tax"
+              placeholder="Give your video a title..."
             />
           </div>
 
-          <div className="pp-project-row-2">
-            <div className="pp-field">
-              <span className="pp-label">Stage</span>
-              <div className="pp-pill-group">
-                {PROJECT_STATUSES.map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    className={`pp-view-pill${draft.status === st.id ? " is-active" : ""}`}
-                    onClick={() => setDraft({ ...draft, status: st.id })}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pp-field">
-              <span className="pp-label">Target platforms</span>
-              <div className="pp-pill-group">
-                {TARGET_PLATFORMS.map((pl) => {
-                  const active = draft.platforms.includes(pl.id);
-                  return (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      className={`pp-view-pill${active ? " is-active" : ""}`}
-                      onClick={() => togglePlatform(pl.id)}
-                    >
-                      {pl.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="pp-project-row-3">
-            <div className="pp-field">
-              <label htmlFor="pp-proj-niche" className="pp-label">
-                Niche
-              </label>
-              <input
-                id="pp-proj-niche"
-                type="text"
-                className="pp-input"
-                value={draft.niche}
-                onChange={(e) => setDraft({ ...draft, niche: e.target.value })}
-                placeholder="Finance, tech, fitness..."
-              />
-            </div>
-
-            <div className="pp-field">
-              <label htmlFor="pp-proj-date" className="pp-label">
-                <Calendar size={11} aria-hidden="true" /> Publish date
-              </label>
-              <input
-                id="pp-proj-date"
-                type="date"
-                className="pp-input"
-                value={draft.scheduledDate}
-                onChange={(e) => setDraft({ ...draft, scheduledDate: e.target.value })}
-              />
-            </div>
-
-            <div className="pp-field">
-              <label htmlFor="pp-proj-time" className="pp-label">
-                Post time
-              </label>
-              <input
-                id="pp-proj-time"
-                type="time"
-                className="pp-input"
-                value={draft.scheduledTime}
-                onChange={(e) => setDraft({ ...draft, scheduledTime: e.target.value })}
-              />
-            </div>
-          </div>
-
+          {/* Description / Caption */}
           <div className="pp-field">
-            <span className="pp-label">Usual views baseline</span>
-            <div className="pp-pill-group">
-              {VIEW_BANDS.map((b) => (
-                <button
-                  key={b.value}
-                  type="button"
-                  className={`pp-view-pill${draft.band === b.value ? " is-active" : ""}`}
-                  onClick={() =>
-                    setDraft({ ...draft, band: draft.band === b.value ? "" : b.value })
-                  }
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="pp-field">
-            <label htmlFor="pp-proj-idea" className="pp-label">
-              Video idea &amp; opening hook
+            <label htmlFor="pp-proj-desc" className="pp-label">
+              Description <span className="pp-optional-badge">optional</span>
             </label>
             <textarea
-              id="pp-proj-idea"
+              id="pp-proj-desc"
               className="pp-textarea pp-textarea-compact"
-              rows={3}
-              value={draft.ideaText}
-              onChange={(e) => setDraft({ ...draft, ideaText: e.target.value })}
-              placeholder="Describe the core angle, opening 3-second hook, and visual format..."
-            />
-          </div>
-
-          <div className="pp-field">
-            <div className="pp-field-header">
-              <label htmlFor="pp-proj-caption" className="pp-label">
-                Caption / Shorts title
-              </label>
-              <span className="pp-optional-badge">
-                {draft.caption.length}/125 IG fold
-              </span>
-            </div>
-            <input
-              id="pp-proj-caption"
-              type="text"
-              className="pp-input"
+              rows={2}
               value={draft.caption}
               onChange={(e) => setDraft({ ...draft, caption: e.target.value })}
-              placeholder="Draft caption or Shorts title..."
+              placeholder="Short description or hashtags..."
             />
           </div>
-
-          <div className="pp-field">
-            <div className="pp-field-header">
-              <label htmlFor="pp-proj-script" className="pp-label">
-                <FileText size={11} aria-hidden="true" /> Spoken script
-              </label>
-              <div className="pp-inline-meta">
-                {scriptWords > 0 && (
-                  <span className="pp-optional-badge">
-                    {scriptWords} words · ~{estSeconds}s
-                  </span>
-                )}
-                {draft.scriptText.trim() && onOpenInTeleprompter && (
-                  <button
-                    type="button"
-                    className="pp-mini-link-btn"
-                    onClick={() => {
-                      onSave({
-                        ...draft,
-                        title: draft.title.trim() || "Untitled Video Project",
-                        updatedAt: new Date().toISOString(),
-                      });
-                      onOpenInTeleprompter(draft);
-                      onClose();
-                    }}
-                  >
-                    <Clapperboard size={11} aria-hidden="true" />
-                    <span>Teleprompter</span>
-                  </button>
-                )}
-              </div>
-            </div>
-            <textarea
-              id="pp-proj-script"
-              className="pp-textarea pp-textarea-compact"
-              rows={4}
-              value={draft.scriptText}
-              onChange={(e) => setDraft({ ...draft, scriptText: e.target.value })}
-              placeholder="Write your word-for-word spoken script here (syncs directly with Teleprompter)..."
-            />
-          </div>
-
-          <div className="pp-project-row-2">
-            <div className="pp-field">
-              <span className="pp-label">Pre-flight checklist ({progress.pct}%)</span>
-              <div className="pp-checklist-box">
-                {(draft.checklist || DEFAULT_CHECKLIST).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`pp-checklist-item${item.done ? " is-done" : ""}`}
-                    onClick={() => toggleChecklistItem(item.id)}
-                  >
-                    {item.done ? (
-                      <CheckSquare size={14} aria-hidden="true" />
-                    ) : (
-                      <Square size={14} aria-hidden="true" />
-                    )}
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pp-field">
-              <label htmlFor="pp-proj-notes" className="pp-label">
-                Shot &amp; B-roll notes
-              </label>
-              <textarea
-                id="pp-proj-notes"
-                className="pp-textarea pp-textarea-compact"
-                rows={5}
-                value={draft.notes}
-                onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                placeholder="Camera framing, props, B-roll cutaways, or audio reminders..."
-              />
-            </div>
-          </div>
-
-          {draft.result && (
-            <div className="pp-project-verdict-box">
-              <div className="pp-project-verdict-head">
-                <Sparkles size={13} aria-hidden="true" />
-                <span>Saved PostPilot Verdict</span>
-                {draft.result.tone && (
-                  <span className="pp-optional-badge">{draft.result.tone}</span>
-                )}
-              </div>
-              <p className="pp-project-verdict-copy">{draft.result.verdict}</p>
-            </div>
-          )}
         </div>
 
         <div className="pp-modal-actions">
-          {project?.id && onOpenInAnalyzer && (
-            <button
-              type="button"
-              className="pp-btn-ghost"
-              onClick={() => {
-                onSave({
-                  ...draft,
-                  title: draft.title.trim() || "Untitled Video Project",
-                  updatedAt: new Date().toISOString(),
-                });
-                onOpenInAnalyzer(draft);
-                onClose();
-              }}
-            >
-              <Wand2 size={13} aria-hidden="true" />
-              <span>Open in Analyzer</span>
-            </button>
-          )}
+          <span className="pp-setting-sub">
+            {videoFile ? "Saved locally & ready to edit or publish" : "Add a video anytime"}
+          </span>
           <div className="pp-modal-actions-right">
             <button type="button" className="pp-btn-ghost" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="pp-btn-primary">
-              <Check size={14} aria-hidden="true" />
-              <span>Save Project</span>
+            <button type="submit" className="pp-btn-primary" disabled={readingVideo}>
+              <span>{project?.id ? "Save Changes" : "Save Video"}</span>
             </button>
           </div>
         </div>

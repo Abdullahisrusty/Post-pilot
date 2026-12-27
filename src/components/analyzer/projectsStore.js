@@ -9,9 +9,9 @@ export const PROJECT_STATUSES = [
 ];
 
 export const TARGET_PLATFORMS = [
-  { id: "instagram", label: "IG Reels", shortLabel: "IG" },
-  { id: "youtube", label: "YT Shorts", shortLabel: "YT" },
-  { id: "facebook", label: "FB Reels", shortLabel: "FB" },
+  { id: "instagram", label: "Instagram Reels", shortLabel: "Instagram" },
+  { id: "youtube", label: "YouTube Shorts", shortLabel: "YouTube" },
+  { id: "facebook", label: "Facebook Reels", shortLabel: "Facebook" },
 ];
 
 export const DEFAULT_CHECKLIST = [

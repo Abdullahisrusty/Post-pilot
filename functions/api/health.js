@@ -1,0 +1,41 @@
+import { ensureD1Schema } from "../lib/db.js";
+import { jsonResponse } from "../lib/http.js";
+
+export async function onRequestGet({ env }) {
+  let dbOk = false;
+  let dbError = "";
+  let d1LatencyMs = null;
+
+  if (env?.DB) {
+    const t0 = Date.now();
+    try {
+      await ensureD1Schema(env);
+      await env.DB.prepare("SELECT 1 AS ok").first();
+      dbOk = true;
+      d1LatencyMs = Date.now() - t0;
+    } catch (err) {
+      dbError = err?.message || "D1 query failed";
+    }
+  } else {
+    dbError = "D1 binding (DB) not attached";
+  }
+
+  return jsonResponse({
+    ok: dbOk && Boolean(env?.GROQ_API_KEY),
+    runtime: "cloudflare-pages-functions",
+    database: {
+      bound: Boolean(env?.DB),
+      ready: dbOk,
+      latencyMs: d1LatencyMs,
+      error: dbError || undefined,
+    },
+    capabilities: {
+      ai: Boolean(env?.GROQ_API_KEY),
+      whisperTranscription: Boolean(env?.GROQ_API_KEY),
+      googleOAuth: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),
+      metaOAuth: Boolean(env?.META_APP_ID && env?.META_APP_SECRET),
+      tokenEncryption: true,
+    },
+    timestamp: new Date().toISOString(),
+  });
+}

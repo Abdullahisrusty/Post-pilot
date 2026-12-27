@@ -159,11 +159,11 @@ export default function PlannerView({
     <section className="pp-window" aria-label="Content Planner">
       <div className="pp-window-header">
         <div>
-          <span className="pp-section-eyebrow">Content Planner</span>
-          <h1 className="pp-window-title">Schedule &amp; Posting Queue</h1>
+          <span className="pp-section-eyebrow">Posting Schedule</span>
+          <h1 className="pp-window-title">Content Calendar</h1>
           <p className="pp-window-subtitle">
-            Map out your weekly Reels and Shorts cadence, slot projects onto publish dates,
-            and track what is ready to ship.
+            Click any date on the calendar, then quick-add a video or assign one from your
+            unscheduled videos on the right.
           </p>
         </div>
 

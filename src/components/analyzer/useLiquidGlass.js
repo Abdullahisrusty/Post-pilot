@@ -1,49 +1,56 @@
 import { useCallback, useEffect, useRef } from "react";
 
 /**
- * Ultra-low-sensitivity iOS-26-inspired liquid glass specular sheen & micro-tilt.
- * Updates DOM style directly via rAF with zero React re-renders.
+ * Lightweight, CPU-friendly specular sheen & micro-tilt.
+ * Automatically disables continuous 3D tilt on mobile/touch screens, reduced-motion,
+ * and low-core CPUs (<= 4 logical cores), and caches bounding boxes on pointerenter
+ * to guarantee zero synchronous layout reflows during pointermove.
  */
-export function useLiquidGlass(maxTilt = 0.45) {
+export function useLiquidGlass(maxTilt = 0.35) {
   const ref = useRef(null);
   const rafRef = useRef(0);
-  const reducedMotionRef = useRef(false);
+  const rectRef = useRef(null);
+  const skipHeavyRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia) {
-      reducedMotionRef.current = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-      ).matches;
+    if (typeof window !== "undefined") {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
+      const cores = navigator?.hardwareConcurrency || 4;
+      skipHeavyRef.current = Boolean(reduced || coarse || cores <= 4 || window.innerWidth <= 920);
     }
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, []);
 
+  const handlePointerEnter = useCallback((e) => {
+    if (skipHeavyRef.current || e.pointerType === "touch") return;
+    if (document.documentElement.dataset.glassMotion === "off") return;
+    if (ref.current) {
+      rectRef.current = ref.current.getBoundingClientRect();
+    }
+  }, []);
+
   const handlePointerMove = useCallback(
     (e) => {
-      if (reducedMotionRef.current || e.pointerType === "touch") return;
+      if (skipHeavyRef.current || e.pointerType === "touch") return;
       if (document.documentElement.dataset.glassMotion === "off") return;
       const el = ref.current;
-      if (!el) return;
-
-      const rect = el.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
+      const rect = rectRef.current;
+      if (!el || !rect || !rect.width || !rect.height) return;
 
       const nx = (e.clientX - rect.left) / rect.width;
       const ny = (e.clientY - rect.top) / rect.height;
-
       const rx = (0.5 - ny) * maxTilt * 2;
       const ry = (nx - 0.5) * maxTilt * 2;
 
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (rafRef.current) return;
       rafRef.current = requestAnimationFrame(() => {
-        el.style.setProperty("--gx", `${(nx * 100).toFixed(1)}%`);
-        el.style.setProperty("--gy", `${(ny * 100).toFixed(1)}%`);
-        el.style.setProperty("--glass-active", "1");
-        el.style.transform = `perspective(960px) rotateX(${rx.toFixed(
-          2
-        )}deg) rotateY(${ry.toFixed(2)}deg) scale3d(1.0015, 1.0015, 1)`;
+        rafRef.current = 0;
+        el.style.setProperty("--gx", `${(nx * 100).toFixed(0)}%`);
+        el.style.setProperty("--gy", `${(ny * 100).toFixed(0)}%`);
+        el.style.transform = `translate3d(0, 0, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
       });
     },
     [maxTilt]
@@ -51,15 +58,19 @@ export function useLiquidGlass(maxTilt = 0.45) {
 
   const handlePointerLeave = useCallback(() => {
     const el = ref.current;
+    rectRef.current = null;
     if (!el) return;
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    el.style.setProperty("--glass-active", "0");
-    el.style.transform = "perspective(960px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)";
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    el.style.transform = "";
   }, []);
 
   return {
     ref,
     glassProps: {
+      onPointerEnter: handlePointerEnter,
       onPointerMove: handlePointerMove,
       onPointerLeave: handlePointerLeave,
     },

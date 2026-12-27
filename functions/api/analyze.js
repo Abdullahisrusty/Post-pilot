@@ -1,13 +1,16 @@
-const json = (obj, status = 200) =>
-  new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
+import { callGroqJson } from "../lib/groq.js";
+import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody } from "../lib/http.js";
 
 export async function onRequestPost({ request, env }) {
-  let body;
-  try { body = await request.json(); } catch { return json({ error: "Bad JSON" }, 400); }
+  const rl = await checkRateLimit(env, `analyze:${getClientIp(request)}`, 45, 60);
+  if (!rl.allowed) return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429);
+
+  const body = await parseJsonBody(request);
+  if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
 
   const { idea, usual_views, niche } = body;
   if (!idea || !String(idea).trim()) {
-    return json({ error: "Describe your post idea" }, 400);
+    return jsonResponse({ error: "Describe your post idea" }, 400);
   }
 
   const system = `You are a blunt, honest content strategist for Indian short-video creators.
@@ -20,24 +23,12 @@ export async function onRequestPost({ request, env }) {
 7. Say what is missing from the idea: hook, format, length, caption. Be direct, not flattering.
 Reply as JSON: {"niche","tone","music_mood","music_search_words":[],"filter_or_effects","missing":[],"views_range":{"low","high","confidence","reason"} or null,"verdict"}`;
 
-  const user = JSON.stringify({ idea, usual_views: usual_views || null, niche: niche || null });
+  const user = { idea: String(idea).slice(0, 2400), usual_views: usual_views || null, niche: niche || null };
 
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
-    body: JSON.stringify({
-      model: "openai/gpt-oss-120b",
-      temperature: 0.5,
-      response_format: { type: "json_object" },
-      messages: [{ role: "system", content: system }, { role: "user", content: user }],
-    }),
-  });
-
-  if (!r.ok) return json({ error: "AI request failed" }, 502);
-  const data = await r.json();
   try {
-    return json(JSON.parse(data.choices[0].message.content));
-  } catch {
-    return json({ error: "Bad AI output" }, 500);
+    const parsed = await callGroqJson(env, { system, user, temperature: 0.5 });
+    return jsonResponse(parsed);
+  } catch (err) {
+    return jsonResponse({ error: err.message || "AI request failed" }, err.status || 502);
   }
 }
