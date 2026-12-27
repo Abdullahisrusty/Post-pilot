@@ -19,11 +19,24 @@ function fromBase64(b64) {
 }
 
 async function getAesKey(env) {
-  const rawSecret =
-    String(env?.TOKEN_ENCRYPTION_KEY || "").trim() ||
-    String(env?.GOOGLE_CLIENT_SECRET || "").trim() ||
-    String(env?.GROQ_API_KEY || "").trim() ||
-    "postpilot-local-dev-fallback-key";
+  const dedicatedKey = String(env?.TOKEN_ENCRYPTION_KEY || "").trim();
+
+  if (!dedicatedKey) {
+    const isProductionPages =
+      env?.CF_PAGES === "1" &&
+      !String(env?.CF_PAGES_URL || "").includes("localhost") &&
+      !String(env?.CF_PAGES_URL || "").includes("127.0.0.1");
+
+    if (isProductionPages) {
+      const err = new Error(
+        "Server configuration error: TOKEN_ENCRYPTION_KEY secret is required in Cloudflare Pages."
+      );
+      err.status = 500;
+      throw err;
+    }
+  }
+
+  const rawSecret = dedicatedKey || "postpilot-local-dev-fallback-key";
 
   if (keyCache.has(rawSecret)) {
     return keyCache.get(rawSecret);
@@ -45,8 +58,8 @@ async function getAesKey(env) {
 }
 
 /**
- * Encrypts sensitive tokens at rest using AES-256-GCM.
- * Empty values are returned as "".
+ * Encrypts sensitive OAuth tokens at rest using AES-256-GCM with a dedicated TOKEN_ENCRYPTION_KEY.
+ * Never falls back to GROQ_API_KEY or GOOGLE_CLIENT_SECRET.
  */
 export async function encryptSecret(env, plaintext) {
   const text = String(plaintext || "");
@@ -66,8 +79,7 @@ export async function encryptSecret(env, plaintext) {
 }
 
 /**
- * Decrypts AES-256-GCM secrets. Gracefully returns legacy plaintext values
- * so existing D1 rows continue working without manual migration.
+ * Decrypts AES-256-GCM secrets. Gracefully returns legacy plaintext values.
  */
 export async function decryptSecret(env, storedValue) {
   const val = String(storedValue || "");

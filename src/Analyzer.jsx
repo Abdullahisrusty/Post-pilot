@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BRAND_NAME } from "./config/brand";
 import {
@@ -30,18 +30,11 @@ import RecentHistoryBar from "./components/analyzer/RecentHistoryBar.jsx";
 import ConnectAccountsView from "./components/analyzer/ConnectAccountsView.jsx";
 import ABComparisonResults from "./components/analyzer/ABComparisonResults.jsx";
 import AppMenuDrawer from "./components/analyzer/AppMenuDrawer.jsx";
-import PricingModal from "./components/analyzer/PricingModal.jsx";
 import AuthModal from "./components/analyzer/AuthModal.jsx";
-import PublishModal from "./components/analyzer/PublishModal.jsx";
-import WorkMiniGamesModal from "./components/analyzer/WorkMiniGamesModal.jsx";
 import LegalFooter from "./components/LegalFooter";
 import ProjectsView from "./components/analyzer/ProjectsView.jsx";
-import PlannerView from "./components/analyzer/PlannerView.jsx";
-import StudioView from "./components/analyzer/StudioView.jsx";
-import InsightsView from "./components/analyzer/InsightsView.jsx";
-import ClipperView from "./components/analyzer/ClipperView.jsx";
-import VideoEditorView from "./components/analyzer/VideoEditorView.jsx";
 import BackgroundWatermark from "./components/analyzer/BackgroundWatermark.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { readVideoClipMetadata } from "./components/analyzer/videoUtils.js";
 import { deleteProjectVideo } from "./components/analyzer/projectVideoStore.js";
 import {
@@ -50,6 +43,24 @@ import {
   deriveProjectTitle,
   serializeClipForProject,
 } from "./components/analyzer/projectsStore.js";
+
+const PricingModal = lazy(() => import("./components/analyzer/PricingModal.jsx"));
+const PublishModal = lazy(() => import("./components/analyzer/PublishModal.jsx"));
+const WorkMiniGamesModal = lazy(() => import("./components/analyzer/WorkMiniGamesModal.jsx"));
+const PlannerView = lazy(() => import("./components/analyzer/PlannerView.jsx"));
+const StudioView = lazy(() => import("./components/analyzer/StudioView.jsx"));
+const InsightsView = lazy(() => import("./components/analyzer/InsightsView.jsx"));
+const ClipperView = lazy(() => import("./components/analyzer/ClipperView.jsx"));
+const VideoEditorView = lazy(() => import("./components/analyzer/VideoEditorView.jsx"));
+
+function ViewLoadingFallback() {
+  return (
+    <div className="pp-skeleton-wrap" aria-label="Loading view">
+      <div className="pp-skeleton-card is-tall" />
+      <div className="pp-skeleton-card" />
+    </div>
+  );
+}
 
 const IG_STORAGE_KEY = "postpilot_ig_profile_v1";
 const HISTORY_STORAGE_KEY = "postpilot_history_v1";
@@ -175,10 +186,17 @@ export default function Analyzer() {
   const [miniGamesState, setMiniGamesState] = useState({ open: false, game: "bubbles" });
   const [platformConnections, setPlatformConnections] = useState([]);
   const [cloudReady, setCloudReady] = useState(false);
+  const [editorMounted, setEditorMounted] = useState(false);
 
   const textareaRef = useRef(null);
   const clipUrlRef = useRef(null);
   const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (activeView === "editor") {
+      setEditorMounted(true);
+    }
+  }, [activeView]);
 
   useEffect(() => {
     try {
@@ -189,7 +207,22 @@ export default function Analyzer() {
   }, [projects]);
 
   useEffect(() => {
+    const onNeedAuth = (e) => {
+      const reason = e?.detail?.reason || "Sign in free to continue.";
+      setAuthReason(reason);
+      setAuthOpen(true);
+      showToast(reason);
+    };
+    const onNeedUpgrade = (e) => {
+      const reason = e?.detail?.reason || "Daily free limit reached — view plans.";
+      setPricingOpen(true);
+      showToast(reason);
+    };
+    window.addEventListener("pp:open-auth", onNeedAuth);
+    window.addEventListener("pp:open-pricing", onNeedUpgrade);
     return () => {
+      window.removeEventListener("pp:open-auth", onNeedAuth);
+      window.removeEventListener("pp:open-pricing", onNeedUpgrade);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
@@ -217,13 +250,20 @@ export default function Analyzer() {
     let cancelled = false;
     (async () => {
       const params = new URLSearchParams(window.location.search);
-      const oauthOk = params.get("oauth_connected");
-      const oauthErr = params.get("oauth_error");
-      if (oauthOk || oauthErr) {
+      const oauthOk = params.get("oauth_connected") || params.get("connected");
+      const oauthSuccess = params.get("oauth_success");
+      const oauthErr = params.get("oauth_error") || params.get("auth_error");
+      if (oauthOk || oauthSuccess || oauthErr) {
         window.history.replaceState({}, "", window.location.pathname);
-        setActiveView("connect");
-        if (oauthOk) showToast(`Connected ${oauthOk} via OAuth`);
-        else showToast(`OAuth error: ${oauthErr}`);
+        if (oauthOk) {
+          setActiveView("connect");
+          showToast(`Connected ${oauthOk} via OAuth`);
+        } else if (oauthSuccess) {
+          showToast("Signed in with Google");
+        } else if (oauthErr) {
+          if (params.get("oauth_error")) setActiveView("connect");
+          showToast(oauthErr);
+        }
       }
 
       try {
@@ -391,6 +431,16 @@ export default function Analyzer() {
       }),
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || data.code === "auth_required") {
+      setAuthReason(data.error || "Sign in free to keep analyzing ideas.");
+      setAuthOpen(true);
+      throw new Error(data.error || "Sign in free to keep analyzing ideas.");
+    }
+    if (res.status === 402 || data.code === "upgrade_required") {
+      setPricingOpen(true);
+      showToast(data.error || "Daily free limit reached.");
+      throw new Error(data.error || "Daily free limit reached.");
+    }
     if (!res.ok) {
       throw new Error(data.error || "Unable to analyze this idea right now.");
     }
@@ -399,6 +449,7 @@ export default function Analyzer() {
 
   async function submit(e) {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setResult(null);
     setAbComparison(null);
@@ -811,16 +862,20 @@ export default function Analyzer() {
               onBackToAnalyzer={() => setActiveView("analyzer")}
             />
           ) : activeView === "clipper" ? (
-            <ClipperView
-              defaultNiche={niche || settings.defaultNiche || ""}
-              onSendClipToAnalyzer={handleSendClipToAnalyzer}
-              onSendClipToEditor={(file) => {
-                setEditorFile(file);
-                setActiveView("editor");
-              }}
-              onPublishVideo={(payload) => setPublishTarget(payload)}
-              onSaveProject={handleCreateProject}
-            />
+            <ErrorBoundary label="Clip Videos">
+              <Suspense fallback={<ViewLoadingFallback />}>
+                <ClipperView
+                  defaultNiche={niche || settings.defaultNiche || ""}
+                  onSendClipToAnalyzer={handleSendClipToAnalyzer}
+                  onSendClipToEditor={(file) => {
+                    setEditorFile(file);
+                    setActiveView("editor");
+                  }}
+                  onPublishVideo={(payload) => setPublishTarget(payload)}
+                  onSaveProject={handleCreateProject}
+                />
+              </Suspense>
+            </ErrorBoundary>
           ) : activeView === "editor" ? null : activeView === "projects" ? (
             <ProjectsView
               projects={projects}
@@ -831,38 +886,44 @@ export default function Analyzer() {
               onPublishProject={handlePublishProject}
             />
           ) : activeView === "planner" ? (
-            <PlannerView
-              projects={projects}
-              onUpdateProject={handleUpdateProject}
-              onCreateProject={handleCreateProject}
-              onOpenInAnalyzer={handleOpenProjectInAnalyzer}
-              onOpenProjects={() => setActiveView("projects")}
-            />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <PlannerView
+                projects={projects}
+                onUpdateProject={handleUpdateProject}
+                onCreateProject={handleCreateProject}
+                onOpenInAnalyzer={handleOpenProjectInAnalyzer}
+                onOpenProjects={() => setActiveView("projects")}
+              />
+            </Suspense>
           ) : activeView === "studio" ? (
-            <StudioView
-              projects={projects}
-              defaultNiche={niche || settings.defaultNiche || ""}
-              initialScriptProject={teleprompterProject}
-              onUseTemplateInAnalyzer={handleUseTemplateInAnalyzer}
-              onCreateProject={handleCreateProject}
-              onUpdateProject={handleUpdateProject}
-            />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <StudioView
+                projects={projects}
+                defaultNiche={niche || settings.defaultNiche || ""}
+                initialScriptProject={teleprompterProject}
+                onUseTemplateInAnalyzer={handleUseTemplateInAnalyzer}
+                onCreateProject={handleCreateProject}
+                onUpdateProject={handleUpdateProject}
+              />
+            </Suspense>
           ) : activeView === "insights" ? (
-            <InsightsView
-              projects={projects}
-              authUser={authUser}
-              platformConnections={platformConnections}
-              onOpenAnalyzer={() => setActiveView("analyzer")}
-              onOpenProjects={() => setActiveView("projects")}
-              onOpenAccounts={() => navigateView("connect")}
-              onOpenAuth={() => setAuthOpen(true)}
-            />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <InsightsView
+                projects={projects}
+                authUser={authUser}
+                platformConnections={platformConnections}
+                onOpenAnalyzer={() => setActiveView("analyzer")}
+                onOpenProjects={() => setActiveView("projects")}
+                onOpenAccounts={() => navigateView("connect")}
+                onOpenAuth={() => setAuthOpen(true)}
+              />
+            </Suspense>
           ) : (
             <>
               <section className="pp-hero pp-hero-grid">
                 <div className="pp-hero-copy">
                   <div className="pp-hero-kicker-row">
-                    <span className="pp-section-eyebrow">Free Idea Checker</span>
+                    <span className="pp-section-eyebrow">Check Idea → Cut &amp; Caption → Flip-Publish</span>
                   </div>
                   <h1 className="pp-title">Know before you post.</h1>
                   <p className="pp-subtitle">
@@ -982,17 +1043,23 @@ export default function Analyzer() {
 
             </div>
 
-            {/* Keep VideoEditorView mounted across tab switches so edits, clips, and audio survive */}
-            <div style={{ display: activeView === "editor" ? undefined : "none" }}>
-              <VideoEditorView
-                isVisible={activeView === "editor"}
-                initialFile={editorFile}
-                onClearInitialFile={() => setEditorFile(null)}
-                onSendToAnalyzer={handleSendClipToAnalyzer}
-                onPublishVideo={(payload) => setPublishTarget(payload)}
-                onSaveProject={handleCreateProject}
-              />
-            </div>
+            {/* Lazy-mount VideoEditorView on first visit, then keep mounted across tab switches */}
+            {editorMounted && (
+              <div style={{ display: activeView === "editor" ? undefined : "none" }}>
+                <ErrorBoundary label="Video Editor">
+                  <Suspense fallback={<ViewLoadingFallback />}>
+                    <VideoEditorView
+                      isVisible={activeView === "editor"}
+                      initialFile={editorFile}
+                      onClearInitialFile={() => setEditorFile(null)}
+                      onSendToAnalyzer={handleSendClipToAnalyzer}
+                      onPublishVideo={(payload) => setPublishTarget(payload)}
+                      onSaveProject={handleCreateProject}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
+            )}
           </main>
         </div>
         {activeView !== "editor" && <LegalFooter variant="app" />}
@@ -1066,37 +1133,49 @@ export default function Analyzer() {
         }}
       />
 
-      <PricingModal
-        isOpen={pricingOpen}
-        selectedPlanId={settings.selectedPlanId || "free"}
-        onSelectPlan={(planId) => updateSettings({ selectedPlanId: planId })}
-        onClose={() => setPricingOpen(false)}
-      />
+      {pricingOpen && (
+        <Suspense fallback={null}>
+          <PricingModal
+            isOpen={pricingOpen}
+            selectedPlanId={settings.selectedPlanId || "free"}
+            onSelectPlan={(planId) => updateSettings({ selectedPlanId: planId })}
+            onClose={() => setPricingOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <PublishModal
-        isOpen={Boolean(publishTarget)}
-        file={publishTarget?.file || null}
-        defaultTitle={publishTarget?.title || ""}
-        defaultCaption={publishTarget?.caption || ""}
-        authUser={authUser}
-        platformConnections={platformConnections}
-        onOpenAuth={() => setAuthOpen(true)}
-        onGoToAccounts={() => setActiveView("connect")}
-        onClose={() => setPublishTarget(null)}
-      />
+      {Boolean(publishTarget) && (
+        <Suspense fallback={null}>
+          <PublishModal
+            isOpen={Boolean(publishTarget)}
+            file={publishTarget?.file || null}
+            defaultTitle={publishTarget?.title || ""}
+            defaultCaption={publishTarget?.caption || ""}
+            authUser={authUser}
+            platformConnections={platformConnections}
+            onOpenAuth={() => setAuthOpen(true)}
+            onGoToAccounts={() => setActiveView("connect")}
+            onClose={() => setPublishTarget(null)}
+          />
+        </Suspense>
+      )}
 
-      <WorkMiniGamesModal
-        isOpen={miniGamesState.open}
-        initialGame={miniGamesState.game}
-        ideaText={idea}
-        onApplyCleanedIdea={(cleaned) => {
-          setIdea(cleaned);
-          setActiveView("analyzer");
-          showToast("Applied fluff-free hook!");
-        }}
-        onOpenEditor={() => navigateView("editor")}
-        onClose={() => setMiniGamesState((prev) => ({ ...prev, open: false }))}
-      />
+      {miniGamesState.open && (
+        <Suspense fallback={null}>
+          <WorkMiniGamesModal
+            isOpen={miniGamesState.open}
+            initialGame={miniGamesState.game}
+            ideaText={idea}
+            onApplyCleanedIdea={(cleaned) => {
+              setIdea(cleaned);
+              setActiveView("analyzer");
+              showToast("Applied fluff-free hook!");
+            }}
+            onOpenEditor={() => navigateView("editor")}
+            onClose={() => setMiniGamesState((prev) => ({ ...prev, open: false }))}
+          />
+        </Suspense>
+      )}
 
       {toastMsg && (
         <div className="pp-toast pp-glass" role="status" aria-live="polite">

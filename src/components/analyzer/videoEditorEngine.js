@@ -1957,15 +1957,27 @@ async function exportAsWebCodecsMp4({
   }
 
   const { width: outW, height: outH } = resolveExportDimensions(aspectId, resolution);
-  const videoConfig = {
-    codec: "avc1.42001f",
-    width: outW,
-    height: outH,
-    bitrate: outW >= 2500 ? 16_000_000 : outW >= 1280 ? 6_500_000 : 3_200_000,
-    framerate: fps,
-  };
-  const vSupport = await VideoEncoder.isConfigSupported(videoConfig);
-  if (!vSupport.supported) {
+  const candidateCodecs =
+    outW >= 2500
+      ? ["avc1.640033", "avc1.64002a", "avc1.4d0032", "avc1.42001f"]
+      : ["avc1.640028", "avc1.4d0028", "avc1.42001f"];
+
+  let videoConfig = null;
+  for (const codec of candidateCodecs) {
+    const cfg = {
+      codec,
+      width: outW,
+      height: outH,
+      bitrate: outW >= 2500 ? 16_000_000 : outW >= 1280 ? 6_500_000 : 3_200_000,
+      framerate: fps,
+    };
+    const sup = await VideoEncoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
+    if (sup?.supported) {
+      videoConfig = cfg;
+      break;
+    }
+  }
+  if (!videoConfig) {
     throw new Error("H.264 VideoEncoder unsupported in this browser");
   }
 
@@ -2220,6 +2232,7 @@ export async function exportEditedProject({
     } catch (err) {
       if (err.message === "Export cancelled.") throw err;
       // Fall back cleanly to MediaRecorder if WebCodecs H.264 is unsupported
+      onProgress?.(4, "Browser H.264 encoder unavailable — falling back to MediaRecorder...");
     }
   }
 

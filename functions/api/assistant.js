@@ -1,4 +1,5 @@
 import { callGroqJson } from "../lib/groq.js";
+import { checkAiEntitlement } from "../lib/entitlements.js";
 import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
 
 const SYSTEM_PROMPT = `You are the Post Pilot Creator Assistant — a concise, practical AI guide built directly inside the Post Pilot web app.
@@ -31,6 +32,9 @@ export async function onRequestPost({ request, env }) {
       rateLimitHeaders(rl)
     );
   }
+
+  const ent = await checkAiEntitlement(request, env, { feature: "assistant", requireAuth: false });
+  if (!ent.ok) return ent.response;
 
   const body = await parseJsonBody(request, 128 * 1024);
   if (!body) return jsonResponse({ error: "Invalid JSON payload." }, 400);

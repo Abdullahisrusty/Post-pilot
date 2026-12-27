@@ -1,9 +1,34 @@
 import { ensureD1Schema } from "../../lib/db.js";
+import { createUserSession } from "../../lib/auth.js";
 import { encryptSecret } from "../../lib/crypto.js";
+import { cleanupExpiredRows } from "../../lib/http.js";
+import { translatePlatformError } from "../../lib/oauthTokens.js";
 
-function redirectHome(origin, paramsObj) {
+function redirectTo(origin, path, paramsObj, extraHeaders = {}) {
   const sp = new URLSearchParams(paramsObj);
-  return Response.redirect(`${origin}/?${sp.toString()}`, 302);
+  const location = sp.toString() ? `${origin}${path}?${sp.toString()}` : `${origin}${path}`;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: location,
+      ...extraHeaders,
+    },
+  });
+}
+
+function redirectHome(origin, paramsObj, extraHeaders = {}) {
+  return redirectTo(origin, "/", paramsObj, extraHeaders);
+}
+
+function redirectStudio(origin, paramsObj, extraHeaders = {}) {
+  return redirectTo(origin, "/studio", paramsObj, extraHeaders);
+}
+
+function randomNonReusableOAuthHash() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `oauth_google_only$${hex}`;
 }
 
 export async function onRequestGet({ request, env }) {
@@ -19,6 +44,7 @@ export async function onRequestGet({ request, env }) {
     return redirectHome(origin, { oauth_error: errParam || "database_unbound" });
   }
   await ensureD1Schema(env);
+  await cleanupExpiredRows(env);
 
   let stateRow = null;
   if (state) {
@@ -31,21 +57,118 @@ export async function onRequestGet({ request, env }) {
   }
 
   const targetOrigin = stateRow?.redirect_origin || origin;
+  const isGoogleSignIn = stateRow?.platform === "google_auth";
 
   if (errParam) {
+    if (isGoogleSignIn) {
+      const reason =
+        errParam === "access_denied"
+          ? "Google sign-in was cancelled."
+          : "Google sign-in could not be completed.";
+      return redirectHome(targetOrigin, { auth_error: reason });
+    }
     return redirectHome(targetOrigin, { oauth_error: errParam });
   }
+
   if (!code || !state) {
-    return redirectHome(targetOrigin, { oauth_error: "missing_code_or_state" });
+    return redirectHome(
+      targetOrigin,
+      isGoogleSignIn
+        ? { auth_error: "Missing Google authorization code." }
+        : { oauth_error: "missing_code_or_state" }
+    );
   }
+
   if (!stateRow || stateRow.expires_at < Math.floor(Date.now() / 1000)) {
-    return redirectHome(targetOrigin, { oauth_error: "expired_oauth_state" });
+    return redirectHome(
+      targetOrigin,
+      isGoogleSignIn
+        ? { auth_error: "Sign-in session expired. Please try again." }
+        : { oauth_error: "expired_oauth_state" }
+    );
   }
 
   const platform = stateRow.platform;
-  const userId = stateRow.user_id;
   const callbackUri = `${stateRow.redirect_origin || origin}/api/oauth/callback`;
   const now = new Date().toISOString();
+
+  // --- REAL "CONTINUE WITH GOOGLE" SIGN-IN FLOW ---
+  if (platform === "google_auth") {
+    try {
+      const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code,
+          client_id: String(env.GOOGLE_CLIENT_ID || "").trim(),
+          client_secret: String(env.GOOGLE_CLIENT_SECRET || "").trim(),
+          redirect_uri: callbackUri,
+          grant_type: "authorization_code",
+        }),
+      });
+      if (!tokenRes.ok) {
+        return redirectHome(targetOrigin, {
+          auth_error: "Google token exchange failed. Please try again.",
+        });
+      }
+      const td = await tokenRes.json().catch(() => ({}));
+      if (!td?.access_token) {
+        return redirectHome(targetOrigin, {
+          auth_error: "Google did not return an access token.",
+        });
+      }
+
+      const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+        headers: { Authorization: `Bearer ${td.access_token}` },
+      });
+      if (!infoRes.ok) {
+        return redirectHome(targetOrigin, {
+          auth_error: "Could not read your Google profile.",
+        });
+      }
+      const profile = await infoRes.json().catch(() => ({}));
+      const email = String(profile?.email || "").trim().toLowerCase();
+      const verified = profile?.email_verified === true || profile?.email_verified === "true";
+
+      if (!email || !verified) {
+        return redirectHome(targetOrigin, {
+          auth_error: "A verified Google email address is required to sign in.",
+        });
+      }
+
+      let userRow = await env.DB.prepare("SELECT id, email, name FROM users WHERE email = ?")
+        .bind(email)
+        .first();
+
+      let userId = userRow?.id;
+      if (!userId) {
+        userId = `usr_${crypto.randomUUID()}`;
+        const displayName = String(profile?.name || email.split("@")[0] || "Creator")
+          .trim()
+          .slice(0, 60);
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)"
+          ).bind(userId, email, displayName, randomNonReusableOAuthHash(), now),
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO workspace_state
+             (user_id, settings_json, ig_profile_json, connected_platforms_json, updated_at)
+             VALUES (?, '{}', NULL, '[]', ?)`
+          ).bind(userId, now),
+        ]);
+      }
+
+      const cookie = await createUserSession(env, userId, request);
+      return redirectStudio(targetOrigin, { oauth_success: "google" }, { "Set-Cookie": cookie });
+    } catch {
+      return redirectHome(targetOrigin, {
+        auth_error: "Google sign-in failed. Please try again.",
+      });
+    }
+  }
+
+  // --- EXISTING SOCIAL PLATFORM CONNECTION FLOWS (YouTube, Instagram, Facebook) ---
+  const userId = stateRow.user_id;
 
   try {
     let accessToken = "";
@@ -70,7 +193,11 @@ export async function onRequestGet({ request, env }) {
           grant_type: "authorization_code",
         }),
       });
-      if (!tokenRes.ok) throw new Error("Google token exchange failed");
+      if (!tokenRes.ok) {
+        const errPayload = await tokenRes.json().catch(() => ({}));
+        const translated = translatePlatformError("youtube", tokenRes.status, errPayload);
+        return redirectHome(targetOrigin, { oauth_error: translated.message });
+      }
       const td = await tokenRes.json();
       accessToken = td.access_token || "";
       refreshToken = td.refresh_token || "";
@@ -98,12 +225,16 @@ export async function onRequestGet({ request, env }) {
       tokenUrl.searchParams.set("code", code);
 
       const tokenRes = await fetch(tokenUrl.toString());
-      if (!tokenRes.ok) throw new Error("Meta token exchange failed");
+      if (!tokenRes.ok) {
+        const errPayload = await tokenRes.json().catch(() => ({}));
+        const translated = translatePlatformError(platform, tokenRes.status, errPayload);
+        return redirectHome(targetOrigin, { oauth_error: translated.message });
+      }
       const td = await tokenRes.json();
       accessToken = td.access_token || "";
       expiresIn = Number(td.expires_in) || 3600;
 
-      // Upgrade short-lived user token to 60-day long-lived token
+      // Upgrade short-lived user token to 60-day long-lived token before fetching Page tokens
       const llUrl = new URL("https://graph.facebook.com/v21.0/oauth/access_token");
       llUrl.searchParams.set("grant_type", "fb_exchange_token");
       llUrl.searchParams.set("client_id", String(env.META_APP_ID || "").trim());
@@ -128,7 +259,7 @@ export async function onRequestGet({ request, env }) {
       if (platform === "instagram") {
         const igPage = pages.find((p) => p.instagram_business_account?.id);
         if (!igPage) {
-          return redirectHome(stateRow.redirect_origin || origin, {
+          return redirectHome(targetOrigin, {
             oauth_error:
               "No Instagram Business or Creator account linked to a Facebook Page was found.",
           });
@@ -143,7 +274,7 @@ export async function onRequestGet({ request, env }) {
       } else {
         const fbPage = pages[0];
         if (!fbPage) {
-          return redirectHome(stateRow.redirect_origin || origin, {
+          return redirectHome(targetOrigin, {
             oauth_error:
               "No Facebook Page found. Meta requires a Facebook Page to upload Reels/videos.",
           });
@@ -206,10 +337,10 @@ export async function onRequestGet({ request, env }) {
         .run();
     }
 
-    return redirectHome(stateRow.redirect_origin || origin, { oauth_connected: platform });
-  } catch (err) {
-    return redirectHome(stateRow.redirect_origin || origin, {
-      oauth_error: err?.message || "oauth_exchange_failed",
+    return redirectStudio(targetOrigin, { oauth_connected: platform });
+  } catch {
+    return redirectStudio(targetOrigin, {
+      oauth_error: "Could not complete account authorization. Please try again.",
     });
   }
 }

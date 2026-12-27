@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { MotionConfig, motion } from "motion/react";
-import { ArrowRight, LogIn, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowRight, LogIn, ShieldCheck, UserPlus, X } from "lucide-react";
 import { BRAND_NAME } from "../config/brand";
 import AuthModal, { type AuthMode } from "../components/AuthModal";
 import TermsModal, { type LegalTab } from "../components/TermsModal";
@@ -16,12 +16,23 @@ export default function GetStarted() {
   const [authMode, setAuthMode] = useState<AuthMode>("signup");
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab>("terms");
+  const [authNotice, setAuthNotice] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("oauth_connected") || params.has("oauth_error")) {
+    if (
+      params.has("oauth_connected") ||
+      params.has("oauth_error") ||
+      params.has("oauth_success") ||
+      params.has("connected")
+    ) {
       navigate(`/studio${window.location.search}`, { replace: true });
       return;
+    }
+    const authErr = params.get("auth_error");
+    if (authErr) {
+      setAuthNotice(authErr);
+      window.history.replaceState({}, "", window.location.pathname);
     }
     document.title = `${BRAND_NAME} — Plan, clip, film & grow`;
   }, [navigate]);
@@ -162,6 +173,23 @@ export default function GetStarted() {
         </section>
 
         <LegalFooter variant="landing" />
+
+        {authNotice && (
+          <div
+            role="alert"
+            className="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/30 bg-[#181A1F]/70 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xl"
+          >
+            <span>{authNotice}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setAuthNotice("")}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
 
         <AuthModal
           isOpen={authModalOpen}

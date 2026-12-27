@@ -1,60 +1,23 @@
 import { ensureD1Schema } from "../lib/db.js";
 import { getSessionUser } from "../lib/auth.js";
-import { decryptSecret, encryptSecret } from "../lib/crypto.js";
 import { jsonResponse } from "../lib/http.js";
-
-async function refreshYouTubeAccessToken(env, row, accessToken, refreshToken) {
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (row.oauth_expires_at && row.oauth_expires_at - 60 > nowSec && accessToken) {
-    return accessToken;
-  }
-  if (!refreshToken || !env?.GOOGLE_CLIENT_ID || !env?.GOOGLE_CLIENT_SECRET) {
-    return accessToken;
-  }
-  try {
-    const res = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: String(env.GOOGLE_CLIENT_ID || "").trim(),
-        client_secret: String(env.GOOGLE_CLIENT_SECRET || "").trim(),
-        refresh_token: refreshToken,
-        grant_type: "refresh_token",
-      }),
-    });
-    if (!res.ok) return accessToken;
-    const data = await res.json();
-    if (!data?.access_token) return accessToken;
-
-    const newExp = nowSec + (Number(data.expires_in) || 3600);
-    const enc = await encryptSecret(env, data.access_token);
-    await env.DB.prepare(
-      "UPDATE platform_connections SET oauth_access_token = ?, oauth_expires_at = ?, updated_at = ? WHERE id = ?"
-    )
-      .bind(enc, newExp, new Date().toISOString(), row.id)
-      .run();
-    return data.access_token;
-  } catch {
-    return accessToken;
-  }
-}
+import { getValidAccessToken, translatePlatformError } from "../lib/oauthTokens.js";
 
 async function fetchYouTubeStats(env, row) {
-  const access = await decryptSecret(env, row.oauth_access_token);
-  const refresh = await decryptSecret(env, row.oauth_refresh_token);
-  const token = await refreshYouTubeAccessToken(env, row, access, refresh);
-
-  if (!token) {
+  const tokenRes = await getValidAccessToken(env, row);
+  if (!tokenRes.ok) {
     return {
       connected: true,
       live: false,
+      reconnectRequired: tokenRes.code === "reconnect_required",
       handle: row.handle || row.display_name || "YouTube Channel",
       accountUrl: row.account_url || "",
-      note: "Channel handle saved. Connect YouTube OAuth in Accounts to pull live subscribers & video views.",
+      note: tokenRes.error,
       metrics: null,
       recentVideos: [],
     };
   }
+  const token = tokenRes.token;
 
   try {
     const chRes = await fetch(
@@ -62,12 +25,15 @@ async function fetchYouTubeStats(env, row) {
       { headers: { Authorization: `Bearer ${token}` } }
     );
     if (!chRes.ok) {
+      const errData = await chRes.json().catch(() => ({}));
+      const translated = translatePlatformError("youtube", chRes.status, errData);
       return {
         connected: true,
         live: false,
+        reconnectRequired: translated.code === "reconnect_required",
         handle: row.handle || row.display_name || "YouTube Channel",
         accountUrl: row.account_url || "",
-        note: "YouTube token needs refresh. Reconnect YouTube in Accounts to load live channel stats.",
+        note: translated.message,
         metrics: null,
         recentVideos: [],
       };
@@ -151,34 +117,39 @@ async function fetchYouTubeStats(env, row) {
 }
 
 async function fetchInstagramStats(env, row) {
-  const token =
-    (await decryptSecret(env, row.page_access_token)) ||
-    (await decryptSecret(env, row.oauth_access_token));
+  const tokenRes = await getValidAccessToken(env, row);
   const igUserId = String(row.ig_user_id || "").trim();
 
-  if (!token || !igUserId) {
+  if (!tokenRes.ok || !igUserId) {
     return {
       connected: true,
       live: false,
+      reconnectRequired: tokenRes.code === "reconnect_required",
       handle: row.handle || row.display_name || "Instagram Profile",
       accountUrl: row.account_url || "",
-      note: "Profile handle saved. Connect Instagram Business/Creator OAuth in Accounts to pull live followers & Reels insights.",
+      note: !tokenRes.ok
+        ? tokenRes.error
+        : "Instagram Business or Creator account must be linked to a Facebook Page in Accounts.",
       metrics: null,
       recentVideos: [],
     };
   }
+  const token = tokenRes.token;
 
   try {
     const profRes = await fetch(
       `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}?fields=username,name,followers_count,follows_count,media_count,profile_picture_url&access_token=${encodeURIComponent(token)}`
     );
     if (!profRes.ok) {
+      const errData = await profRes.json().catch(() => ({}));
+      const translated = translatePlatformError("instagram", profRes.status, errData);
       return {
         connected: true,
         live: false,
+        reconnectRequired: translated.code === "reconnect_required",
         handle: row.handle || "Instagram",
         accountUrl: row.account_url || "",
-        note: "Instagram token expired or missing permissions. Reconnect Instagram in Accounts.",
+        note: translated.message,
         metrics: null,
         recentVideos: [],
       };
@@ -235,34 +206,39 @@ async function fetchInstagramStats(env, row) {
 }
 
 async function fetchFacebookStats(env, row) {
-  const token =
-    (await decryptSecret(env, row.page_access_token)) ||
-    (await decryptSecret(env, row.oauth_access_token));
+  const tokenRes = await getValidAccessToken(env, row);
   const pageId = String(row.page_id || "").trim();
 
-  if (!token || !pageId) {
+  if (!tokenRes.ok || !pageId) {
     return {
       connected: true,
       live: false,
+      reconnectRequired: tokenRes.code === "reconnect_required",
       handle: row.handle || row.display_name || "Facebook Page",
       accountUrl: row.account_url || "",
-      note: "Facebook Page saved. Connect Facebook OAuth in Accounts to pull live Page followers & video views.",
+      note: !tokenRes.ok
+        ? tokenRes.error
+        : "Connect a Facebook Page via OAuth in Accounts to pull live Page followers & video views.",
       metrics: null,
       recentVideos: [],
     };
   }
+  const token = tokenRes.token;
 
   try {
     const pageRes = await fetch(
       `https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}?fields=name,followers_count,fan_count,picture{url},link&access_token=${encodeURIComponent(token)}`
     );
     if (!pageRes.ok) {
+      const errData = await pageRes.json().catch(() => ({}));
+      const translated = translatePlatformError("facebook", pageRes.status, errData);
       return {
         connected: true,
         live: false,
+        reconnectRequired: translated.code === "reconnect_required",
         handle: row.handle || "Facebook Page",
         accountUrl: row.account_url || "",
-        note: "Facebook Page token expired. Reconnect Facebook in Accounts.",
+        note: translated.message,
         metrics: null,
         recentVideos: [],
       };

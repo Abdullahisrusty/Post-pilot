@@ -45,9 +45,6 @@ export default function EditorLeftPanel({
   onOpenMusicWindow,
   onLoadMusicFile,
   onRequestUploadMusic,
-  onStampSfxAtPlayhead,
-  onJogStepFrames,
-  onRollVibeRoulette,
   externalTab = "",
 }) {
   const [leftTab, setLeftTab] = useState("media"); // 'media' | 'ai' | 'vibes' | 'deck'
@@ -410,11 +407,6 @@ export default function EditorLeftPanel({
               onOpenMusicWindow={onOpenMusicWindow}
               onLoadMusicFile={onLoadMusicFile}
               onRequestUploadMusic={onRequestUploadMusic}
-              onStampSfxAtPlayhead={onStampSfxAtPlayhead}
-              onSlapClapperClean={onRemoveSilences}
-              onJogStepFrames={onJogStepFrames}
-              onRollVibeRoulette={onRollVibeRoulette}
-              onOpenMiniGames={onOpenMiniGames}
             />
           </div>
         )}

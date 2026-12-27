@@ -1,9 +1,11 @@
 import { ensureD1Schema } from "../lib/db.js";
 import {
+  SESSION_COOKIE_NAME,
   createUserSession,
   destroyUserSession,
   getSessionUser,
   hashPassword,
+  isSecureRequest,
   verifyPassword,
 } from "../lib/auth.js";
 import {
@@ -15,7 +17,6 @@ import {
   parseJsonBody,
   rateLimitHeaders,
 } from "../lib/http.js";
-import { SESSION_COOKIE_NAME } from "../lib/auth.js";
 
 function normalizeEmail(raw) {
   return String(raw || "").trim().toLowerCase();
@@ -69,10 +70,9 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ error: "Sign in required." }, 401);
     }
     await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(sessionUser.id).run();
-    const url = new URL(request.url);
     const expiredCookie = formatSessionCookie(SESSION_COOKIE_NAME, "", {
       maxAge: 0,
-      secure: url.protocol === "https:",
+      secure: isSecureRequest(request),
     });
     return jsonResponse(
       { authenticated: false, user: null, revokedAll: true },
@@ -95,10 +95,9 @@ export async function onRequestPost({ request, env }) {
       env.DB.prepare("DELETE FROM publish_logs WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(sessionUser.id),
     ]);
-    const url = new URL(request.url);
     const expiredCookie = formatSessionCookie(SESSION_COOKIE_NAME, "", {
       maxAge: 0,
-      secure: url.protocol === "https:",
+      secure: isSecureRequest(request),
     });
     return jsonResponse(
       { authenticated: false, user: null, deleted: true },

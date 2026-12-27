@@ -3,6 +3,16 @@ import { formatSessionCookie, parseCookies } from "./http.js";
 export const SESSION_COOKIE_NAME = "pp_session";
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
 
+export function isSecureRequest(request) {
+  const url = new URL(request.url);
+  if (url.protocol === "https:") return true;
+  const fwdProto = String(request.headers.get("X-Forwarded-Proto") || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return fwdProto === "https";
+}
+
 function toHex(buf) {
   const bytes = new Uint8Array(buf);
   let out = "";
@@ -100,11 +110,9 @@ export async function createUserSession(env, userId, request) {
     .bind(tokenHash, userId, expiresAt, now.toISOString())
     .run();
 
-  const url = new URL(request.url);
-  const isHttps = url.protocol === "https:";
   return formatSessionCookie(SESSION_COOKIE_NAME, rawToken, {
     maxAge: SESSION_TTL_SEC,
-    secure: isHttps,
+    secure: isSecureRequest(request),
   });
 }
 
@@ -118,7 +126,7 @@ export async function getSessionUser(request, env) {
     const tokenHash = await sha256Hex(rawToken);
     const nowSec = Math.floor(Date.now() / 1000);
     const row = await env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.created_at, s.expires_at
+      `SELECT u.id, u.email, u.name, u.plan, u.plan_status, u.created_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -136,6 +144,8 @@ export async function getSessionUser(request, env) {
       id: row.id,
       email: row.email,
       name: row.name,
+      plan: row.plan || "free",
+      planStatus: row.plan_status || "active",
       createdAt: row.created_at,
     };
   } catch {
@@ -155,9 +165,8 @@ export async function destroyUserSession(request, env) {
       // Ignore cleanup error.
     }
   }
-  const url = new URL(request.url);
   return formatSessionCookie(SESSION_COOKIE_NAME, "", {
     maxAge: 0,
-    secure: url.protocol === "https:",
+    secure: isSecureRequest(request),
   });
 }

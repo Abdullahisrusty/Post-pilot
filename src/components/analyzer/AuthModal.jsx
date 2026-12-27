@@ -17,6 +17,7 @@ export default function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
   const [error, setError] = useState("");
   const [providerNotice, setProviderNotice] = useState("");
   const emailInputRef = useRef(null);
@@ -26,6 +27,7 @@ export default function AuthModal({
     setStep("providers");
     setError("");
     setProviderNotice("");
+    setGoogleRedirecting(false);
     setConsentAccepted(false);
     const onKeyDown = (e) => {
       if (e.key === "Escape") onClose();
@@ -42,13 +44,21 @@ export default function AuthModal({
 
   if (!isOpen) return null;
 
+  function handleGoogleSignIn() {
+    if (googleRedirecting) return;
+    setGoogleRedirecting(true);
+    setError("");
+    setProviderNotice("");
+    window.location.assign("/api/oauth/connect?platform=google_auth");
+  }
+
   function handleProviderClick(provider) {
     setError("");
     if (provider === "YouTube") {
-      setProviderNotice("Sign in with Gmail first, then link YouTube in Accounts.");
+      setProviderNotice("Sign in with Google or Gmail first, then link YouTube in Accounts.");
       return;
     }
-    setProviderNotice(`${provider} sign-in requires Gmail first. Use Gmail below.`);
+    setProviderNotice("GitHub sign-in is not configured yet. Continue with Google or Gmail below.");
   }
 
   async function handleSubmit(e) {
@@ -163,8 +173,12 @@ export default function AuthModal({
             <button
               type="button"
               className="pp-cyl-provider-btn"
-              onClick={() => handleProviderClick("Google")}
+              disabled={googleRedirecting}
+              onClick={handleGoogleSignIn}
             >
+              {googleRedirecting ? (
+                <Loader2 size={16} className="pp-spin" aria-hidden="true" />
+              ) : (
               <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   fill="#EA4335"
@@ -183,7 +197,8 @@ export default function AuthModal({
                   d="M12 6.07c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.07 2.99 14.76 2 12 2A10 10 0 0 0 2.89 7.59l3.43 2.66c.8-2.4 3.04-4.18 5.68-4.18z"
                 />
               </svg>
-              <span>Continue with Google</span>
+              )}
+              <span>{googleRedirecting ? "Redirecting to Google..." : "Continue with Google"}</span>
             </button>
 
             <button

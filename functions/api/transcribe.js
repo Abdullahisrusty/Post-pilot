@@ -1,4 +1,5 @@
-import { checkRateLimit, getClientIp, jsonResponse } from "../lib/http.js";
+import { checkAiEntitlement } from "../lib/entitlements.js";
+import { checkRateLimit, getClientIp, jsonResponse, rateLimitHeaders } from "../lib/http.js";
 
 /**
  * Transcribes uploaded audio/WAV via Groq Whisper (`whisper-large-v3-turbo`), returning
@@ -11,8 +12,15 @@ export async function onRequestPost({ request, env }) {
 
   const rl = await checkRateLimit(env, `transcribe:${getClientIp(request)}`, 20, 60);
   if (!rl.allowed) {
-    return jsonResponse({ error: "Transcription rate limit reached. Try again shortly." }, 429);
+    return jsonResponse(
+      { error: "Transcription rate limit reached. Try again shortly." },
+      429,
+      rateLimitHeaders(rl)
+    );
   }
+
+  const ent = await checkAiEntitlement(request, env, { feature: "transcribe", requireAuth: true });
+  if (!ent.ok) return ent.response;
 
   let formData;
   try {

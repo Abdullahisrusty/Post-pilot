@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
@@ -45,24 +45,36 @@ export default function InsightsView({
   const [loading, setLoading] = useState(false);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [fetchErr, setFetchErr] = useState("");
+  const abortRef = useRef(null);
 
   const loadAnalytics = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setFetchErr("");
     try {
-      const res = await fetch("/api/channel-analytics");
+      const res = await fetch("/api/channel-analytics", { signal: controller.signal });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        onOpenAuth?.();
+        return;
+      }
       if (!res.ok) throw new Error(data.error || "Could not load channel analytics.");
       setAnalyticsData(data);
     } catch (err) {
+      if (err?.name === "AbortError") return;
       setFetchErr(err.message || "Could not load channel analytics.");
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [onOpenAuth]);
 
   useEffect(() => {
     loadAnalytics();
+    return () => abortRef.current?.abort();
   }, [loadAnalytics, authUser, platformConnections]);
 
   const currentChannelMeta = CHANNELS.find((c) => c.id === activePlatform) || CHANNELS[0];
@@ -222,7 +234,11 @@ export default function InsightsView({
           ) : !livePlatform.live ? (
             <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onOpenAccounts}>
               <Link2 size={13} />
-              <span>Connect {currentChannelMeta.label}</span>
+              <span>
+                {livePlatform.reconnectRequired
+                  ? `Reconnect ${currentChannelMeta.label.split(" ")[0]}`
+                  : `Connect ${currentChannelMeta.label}`}
+              </span>
             </button>
           ) : null}
         </div>

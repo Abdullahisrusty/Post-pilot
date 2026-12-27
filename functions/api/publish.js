@@ -1,56 +1,22 @@
 import { ensureD1Schema } from "../lib/db.js";
 import { getSessionUser } from "../lib/auth.js";
-import { decryptSecret, encryptSecret } from "../lib/crypto.js";
-import { checkRateLimit, jsonResponse } from "../lib/http.js";
+import { checkRateLimit, jsonResponse, rateLimitHeaders } from "../lib/http.js";
+import { getValidAccessToken, translatePlatformError } from "../lib/oauthTokens.js";
 
 const VALID_PRIVACY = new Set(["public", "unlisted", "private"]);
 
-async function refreshYouTubeTokenIfNeeded(env, conn) {
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (
-    conn.oauth_expires_at &&
-    conn.oauth_expires_at - 60 > nowSec &&
-    conn.oauth_access_token
-  ) {
-    return conn.oauth_access_token;
-  }
-  if (!conn.oauth_refresh_token || !env?.GOOGLE_CLIENT_ID || !env?.GOOGLE_CLIENT_SECRET) {
-    return conn.oauth_access_token || "";
-  }
-
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: String(env.GOOGLE_CLIENT_ID || "").trim(),
-      client_secret: String(env.GOOGLE_CLIENT_SECRET || "").trim(),
-      refresh_token: conn.oauth_refresh_token,
-      grant_type: "refresh_token",
-    }),
-  });
-  if (!res.ok) return conn.oauth_access_token || "";
-  const data = await res.json();
-  if (!data.access_token) return conn.oauth_access_token || "";
-
-  const newExp = nowSec + (Number(data.expires_in) || 3600);
-  const encToken = await encryptSecret(env, data.access_token);
-  await env.DB.prepare(
-    "UPDATE platform_connections SET oauth_access_token = ?, oauth_expires_at = ?, updated_at = ? WHERE id = ?"
-  )
-    .bind(encToken, newExp, new Date().toISOString(), conn.id)
-    .run();
-  return data.access_token;
-}
-
-async function publishToYouTube(env, conn, { file, bytes, title, caption, privacy }) {
-  const token = await refreshYouTubeTokenIfNeeded(env, conn);
-  if (!token) {
+async function publishToYouTube(env, conn, { file, bytes, title, caption, privacy, ytThumbFile }) {
+  const tokenRes = await getValidAccessToken(env, conn);
+  if (!tokenRes.ok) {
     return {
       ok: false,
+      status: tokenRes.status || 401,
+      code: tokenRes.code || "reconnect_required",
       needsOAuth: true,
-      error: "Connect YouTube OAuth (or paste a YouTube API token) in Accounts first.",
+      error: tokenRes.error,
     };
   }
+  const token = tokenRes.token;
 
   const mimeType = file.type || "video/mp4";
   const initRes = await fetch(
@@ -78,10 +44,14 @@ async function publishToYouTube(env, conn, { file, bytes, title, caption, privac
   );
 
   if (!initRes.ok) {
-    const msg = await initRes.text().catch(() => "");
+    const rawErr = await initRes.json().catch(async () => await initRes.text().catch(() => ""));
+    const translated = translatePlatformError("youtube", initRes.status, rawErr);
     return {
       ok: false,
-      error: `YouTube upload init failed (${initRes.status}): ${msg.slice(0, 140)}`,
+      status: translated.status,
+      code: translated.code,
+      needsOAuth: translated.code === "reconnect_required" || translated.code === "missing_scope",
+      error: translated.message,
     };
   }
 
@@ -100,32 +70,69 @@ async function publishToYouTube(env, conn, { file, bytes, title, caption, privac
   });
 
   if (!putRes.ok) {
-    const msg = await putRes.text().catch(() => "");
+    const rawErr = await putRes.json().catch(async () => await putRes.text().catch(() => ""));
+    const translated = translatePlatformError("youtube", putRes.status, rawErr);
     return {
       ok: false,
-      error: `YouTube video transfer failed (${putRes.status}): ${msg.slice(0, 140)}`,
+      status: translated.status,
+      code: translated.code,
+      error: translated.message,
     };
   }
 
   const data = await putRes.json().catch(() => ({}));
+  let thumbNote = "";
+  if (ytThumbFile && typeof ytThumbFile !== "string" && data.id) {
+    try {
+      const thumbBytes = await ytThumbFile.arrayBuffer();
+      if (thumbBytes.byteLength > 0 && thumbBytes.byteLength <= 2 * 1024 * 1024) {
+        const thumbRes = await fetch(
+          `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(data.id)}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": ytThumbFile.type || "image/jpeg",
+            },
+            body: thumbBytes,
+          }
+        );
+        if (thumbRes.status === 403) {
+          thumbNote = " (Custom thumbnail skipped — verify your YouTube channel to enable custom thumbnails.)";
+        } else if (!thumbRes.ok) {
+          thumbNote = " (Video uploaded, but custom thumbnail could not be applied.)";
+        } else {
+          thumbNote = " Custom thumbnail applied.";
+        }
+      }
+    } catch {
+      thumbNote = " (Video uploaded, but custom thumbnail could not be applied.)";
+    }
+  }
+
   return {
     ok: true,
     id: data.id || "",
     url: data.id ? `https://youtube.com/shorts/${data.id}` : "https://studio.youtube.com",
-    message: "Uploaded to YouTube!",
+    message: `Uploaded to YouTube!${thumbNote}`,
   };
 }
 
-async function publishToFacebook(conn, { file, title, caption }) {
-  const token = conn?.page_access_token || conn?.oauth_access_token;
+async function publishToFacebook(env, conn, { file, title, caption }) {
+  const tokenRes = await getValidAccessToken(env, conn);
   const pageId = conn?.page_id;
-  if (!token || !pageId) {
+  if (!tokenRes.ok || !pageId) {
     return {
       ok: false,
+      status: 401,
+      code: "reconnect_required",
       needsOAuth: true,
-      error: "Connect a Facebook Page via OAuth (or enter Page ID + Token) in Accounts first.",
+      error: !tokenRes.ok
+        ? tokenRes.error
+        : "Connect a Facebook Page via OAuth (or enter Page ID + Token) in Accounts first.",
     };
   }
+  const token = tokenRes.token;
 
   const fd = new FormData();
   fd.append("access_token", token);
@@ -140,9 +147,13 @@ async function publishToFacebook(conn, { file, title, caption }) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
+    const translated = translatePlatformError("facebook", res.status, data);
     return {
       ok: false,
-      error: data.error?.message || `Facebook upload failed (${res.status}).`,
+      status: translated.status,
+      code: translated.code,
+      needsOAuth: translated.code === "reconnect_required" || translated.code === "missing_scope",
+      error: translated.message,
     };
   }
 
@@ -154,17 +165,21 @@ async function publishToFacebook(conn, { file, title, caption }) {
   };
 }
 
-async function publishToInstagram(conn, { file, bytes, caption }) {
-  const token = conn?.page_access_token || conn?.oauth_access_token;
+async function publishToInstagram(env, conn, { file, bytes, caption, shareToFeed = true }) {
+  const tokenRes = await getValidAccessToken(env, conn);
   const igUserId = conn?.ig_user_id;
-  if (!token || !igUserId) {
+  if (!tokenRes.ok || !igUserId) {
     return {
       ok: false,
+      status: 401,
+      code: "reconnect_required",
       needsOAuth: true,
-      error:
-        "Connect an Instagram Business/Creator account via OAuth (or enter IG User ID + Token) in Accounts first.",
+      error: !tokenRes.ok
+        ? tokenRes.error
+        : "Connect an Instagram Business/Creator account linked to a Facebook Page in Accounts first.",
     };
   }
+  const token = tokenRes.token;
 
   const isMp4OrMov =
     (file.type && (file.type.includes("mp4") || file.type.includes("quicktime"))) ||
@@ -186,16 +201,20 @@ async function publishToInstagram(conn, { file, bytes, caption }) {
         media_type: "REELS",
         upload_type: "resumable",
         caption: caption.slice(0, 2200),
-        share_to_feed: true,
+        share_to_feed: Boolean(shareToFeed),
         access_token: token,
       }),
     }
   );
   const initData = await initRes.json().catch(() => ({}));
   if (!initRes.ok || initData.error || !initData.id) {
+    const translated = translatePlatformError("instagram", initRes.status, initData);
     return {
       ok: false,
-      error: initData.error?.message || `Instagram container init failed (${initRes.status}).`,
+      status: translated.status,
+      code: translated.code,
+      needsOAuth: translated.code === "reconnect_required" || translated.code === "missing_scope",
+      error: translated.message,
     };
   }
 
@@ -222,17 +241,30 @@ async function publishToInstagram(conn, { file, bytes, caption }) {
     };
   }
 
-  // Step 3: Poll container readiness briefly, then publish
-  for (let i = 0; i < 8; i++) {
+  // Step 3: Short initial poll (~6 seconds). If still processing, return pending: true for client polling.
+  let containerReady = false;
+  for (let i = 0; i < 4; i++) {
     await new Promise((r) => setTimeout(r, 1500));
     const stRes = await fetch(
       `https://graph.facebook.com/v21.0/${encodeURIComponent(containerId)}?fields=status_code&access_token=${encodeURIComponent(token)}`
     );
     const st = await stRes.json().catch(() => ({}));
-    if (st.status_code === "FINISHED") break;
-    if (st.status_code === "ERROR") {
-      return { ok: false, error: "Instagram rejected video encoding format." };
+    if (st.status_code === "FINISHED") {
+      containerReady = true;
+      break;
     }
+    if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
+      return { ok: false, error: "Instagram rejected video encoding format. Export as H.264 MP4 and retry." };
+    }
+  }
+
+  if (!containerReady) {
+    return {
+      ok: false,
+      pending: true,
+      containerId,
+      message: "Uploaded to Instagram — finishing processing...",
+    };
   }
 
   const pubRes = await fetch(
@@ -245,11 +277,13 @@ async function publishToInstagram(conn, { file, bytes, caption }) {
   );
   const pubData = await pubRes.json().catch(() => ({}));
   if (!pubRes.ok || pubData.error || !pubData.id) {
+    const translated = translatePlatformError("instagram", pubRes.status, pubData);
     return {
       ok: false,
-      error:
-        pubData.error?.message ||
-        "Instagram media uploaded and is still processing; check your Reels drafts shortly.",
+      status: translated.status,
+      code: translated.code,
+      needsOAuth: translated.code === "reconnect_required" || translated.code === "missing_scope",
+      error: translated.message,
     };
   }
 
@@ -274,6 +308,115 @@ export async function onRequestGet({ request, env }) {
   if (!env?.DB) return jsonResponse({ logs: [] });
   await ensureD1Schema(env);
   const user = await getSessionUser(request, env);
+  const url = new URL(request.url);
+
+  // Two-step Instagram async container status check & auto-publish
+  if (url.searchParams.get("action") === "ig_status") {
+    if (!user) {
+      return jsonResponse({ ok: false, error: "Sign in required.", code: "auth_required" }, 401);
+    }
+    const containerId = String(url.searchParams.get("containerId") || "").trim();
+    if (!containerId || !/^[a-zA-Z0-9_-]{4,80}$/.test(containerId)) {
+      return jsonResponse({ ok: false, error: "Invalid containerId." }, 400);
+    }
+
+    const conn = await env.DB.prepare(
+      `SELECT id, platform, account_url, page_access_token, ig_user_id, oauth_access_token, oauth_expires_at
+       FROM platform_connections WHERE user_id = ? AND platform = 'instagram'`
+    )
+      .bind(user.id)
+      .first();
+
+    const tokenRes = await getValidAccessToken(env, conn);
+    if (!tokenRes.ok || !conn?.ig_user_id) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: "reconnect_required",
+          needsOAuth: true,
+          error: !tokenRes.ok ? tokenRes.error : "Reconnect Instagram in Accounts.",
+        },
+        401
+      );
+    }
+
+    const token = tokenRes.token;
+    const stRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(containerId)}?fields=status_code&access_token=${encodeURIComponent(token)}`
+    );
+    const st = await stRes.json().catch(() => ({}));
+    if (!stRes.ok || st.error) {
+      const translated = translatePlatformError("instagram", stRes.status, st);
+      return jsonResponse(
+        {
+          ok: false,
+          code: translated.code,
+          needsOAuth: translated.code === "reconnect_required",
+          error: translated.message,
+        },
+        translated.status
+      );
+    }
+
+    if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
+      return jsonResponse({
+        ok: false,
+        status: st.status_code,
+        error: "Instagram rejected or expired the Reel during processing. Export as H.264 MP4 and retry.",
+      });
+    }
+
+    if (st.status_code !== "FINISHED") {
+      return jsonResponse({
+        ok: false,
+        pending: true,
+        status: st.status_code || "IN_PROGRESS",
+        containerId,
+        message: "Uploaded to Instagram — finishing processing...",
+      });
+    }
+
+    // Container is ready — publish immediately
+    const pubRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(conn.ig_user_id)}/media_publish`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ creation_id: containerId, access_token: token }),
+      }
+    );
+    const pubData = await pubRes.json().catch(() => ({}));
+    if (!pubRes.ok || pubData.error || !pubData.id) {
+      const translated = translatePlatformError("instagram", pubRes.status, pubData);
+      return jsonResponse(
+        {
+          ok: false,
+          code: translated.code,
+          needsOAuth: translated.code === "reconnect_required",
+          error: translated.message,
+        },
+        translated.status
+      );
+    }
+
+    let permalink = conn.account_url || "https://instagram.com";
+    const permRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(pubData.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`
+    );
+    if (permRes.ok) {
+      const pData = await permRes.json().catch(() => ({}));
+      if (pData.permalink) permalink = pData.permalink;
+    }
+
+    return jsonResponse({
+      ok: true,
+      status: "FINISHED",
+      id: pubData.id,
+      url: permalink,
+      message: "Published Reel to Instagram!",
+    });
+  }
+
   if (!user) return jsonResponse({ logs: [], authenticated: false });
 
   const rows = await env.DB.prepare(
@@ -317,7 +460,11 @@ export async function onRequestPost({ request, env }) {
 
   const rl = await checkRateLimit(env, `publish:${user.id}`, 15, 3600);
   if (!rl.allowed) {
-    return jsonResponse({ error: "Hourly publish limit reached." }, 429);
+    return jsonResponse(
+      { error: "Hourly publish limit reached. Try again later." },
+      429,
+      rateLimitHeaders(rl)
+    );
   }
 
   let formData;
@@ -349,6 +496,8 @@ export async function onRequestPost({ request, env }) {
   const title = String(formData.get("title") || "New Short").trim() || "New Short";
   const caption = String(formData.get("caption") || "").trim();
   const privacy = String(formData.get("privacy") || "private").toLowerCase();
+  const shareToFeed = String(formData.get("shareToFeed") ?? "true") !== "false";
+  const ytThumbFile = formData.get("ytThumbFile");
 
   const rows = await env.DB.prepare(
     `SELECT id, platform, handle, account_url, mode, page_id, page_access_token, ig_user_id, oauth_access_token, oauth_refresh_token, oauth_expires_at
@@ -357,15 +506,7 @@ export async function onRequestPost({ request, env }) {
     .bind(user.id)
     .all();
 
-  const decryptedRows = await Promise.all(
-    (rows?.results || []).map(async (r) => ({
-      ...r,
-      page_access_token: await decryptSecret(env, r.page_access_token),
-      oauth_access_token: await decryptSecret(env, r.oauth_access_token),
-      oauth_refresh_token: await decryptSecret(env, r.oauth_refresh_token),
-    }))
-  );
-  const connMap = new Map(decryptedRows.map((r) => [r.platform, r]));
+  const connMap = new Map((rows?.results || []).map((r) => [r.platform, r]));
   const bytes = await file.arrayBuffer();
 
   const settled = await Promise.allSettled(
@@ -375,9 +516,18 @@ export async function onRequestPost({ request, env }) {
         return [
           plat,
           conn
-            ? await publishToYouTube(env, conn, { file, bytes, title, caption, privacy })
+            ? await publishToYouTube(env, conn, {
+                file,
+                bytes,
+                title,
+                caption,
+                privacy,
+                ytThumbFile,
+              })
             : {
                 ok: false,
+                status: 401,
+                code: "reconnect_required",
                 needsOAuth: true,
                 error: "YouTube account is not connected yet.",
               },
@@ -387,9 +537,11 @@ export async function onRequestPost({ request, env }) {
         return [
           plat,
           conn
-            ? await publishToFacebook(conn, { file, title, caption })
+            ? await publishToFacebook(env, conn, { file, title, caption })
             : {
                 ok: false,
+                status: 401,
+                code: "reconnect_required",
                 needsOAuth: true,
                 error: "Facebook Page is not connected yet.",
               },
@@ -398,9 +550,16 @@ export async function onRequestPost({ request, env }) {
       return [
         plat,
         conn
-          ? await publishToInstagram(conn, { file, bytes, caption: caption || title })
+          ? await publishToInstagram(env, conn, {
+              file,
+              bytes,
+              caption: caption || title,
+              shareToFeed,
+            })
           : {
               ok: false,
+              status: 401,
+              code: "reconnect_required",
               needsOAuth: true,
               error: "Instagram account is not connected yet.",
             },
@@ -410,13 +569,20 @@ export async function onRequestPost({ request, env }) {
 
   const results = {};
   let anySuccess = false;
+  let allReconnectRequired = platforms.length > 0;
   for (const item of settled) {
     if (item.status === "fulfilled") {
       const [plat, outcome] = item.value;
       results[plat] = outcome;
-      if (outcome.ok) anySuccess = true;
+      if (outcome.ok) {
+        anySuccess = true;
+        allReconnectRequired = false;
+      } else if (outcome.code !== "reconnect_required") {
+        allReconnectRequired = false;
+      }
     } else {
       anySuccess = false;
+      allReconnectRequired = false;
     }
   }
 
@@ -428,9 +594,13 @@ export async function onRequestPost({ request, env }) {
     .bind(logId, user.id, title, caption, JSON.stringify(results), now)
     .run();
 
-  return jsonResponse({
-    ok: anySuccess,
-    logId,
-    results,
-  });
+  return jsonResponse(
+    {
+      ok: anySuccess,
+      code: allReconnectRequired ? "reconnect_required" : undefined,
+      logId,
+      results,
+    },
+    allReconnectRequired ? 401 : 200
+  );
 }

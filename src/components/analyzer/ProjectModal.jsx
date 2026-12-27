@@ -179,6 +179,19 @@ export default function ProjectModal({
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || data.code === "auth_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-auth", {
+            detail: { reason: data.error || "Sign in free to keep analyzing videos." },
+          })
+        );
+      } else if (res.status === 402 || data.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: { reason: data.error || "Daily free limit reached." },
+          })
+        );
+      }
       if (!res.ok) throw new Error(data.error || "Could not analyze video.");
 
       setReviewResult(data);
@@ -275,6 +288,19 @@ export default function ProjectModal({
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || data.code === "auth_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-auth", {
+            detail: { reason: data.error || "Sign in free to use AI title suggestions." },
+          })
+        );
+      } else if (res.status === 402 || data.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: { reason: data.error || "Daily free limit reached." },
+          })
+        );
+      }
       if (!res.ok) {
         throw new Error(data.error || "Could not generate suggestions.");
       }

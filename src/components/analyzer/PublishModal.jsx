@@ -44,10 +44,10 @@ export default function PublishModal({
   const [ytDesc, setYtDesc] = useState("");
   const [ytPrivacy, setYtPrivacy] = useState("public");
   const [ytThumbUrl, setYtThumbUrl] = useState("");
+  const [ytThumbFile, setYtThumbFile] = useState(null);
 
   const [igCaption, setIgCaption] = useState("");
   const [igShareFeed, setIgShareFeed] = useState(true);
-  const [igCoverUrl, setIgCoverUrl] = useState("");
 
   const [fbTitle, setFbTitle] = useState("");
   const [fbDesc, setFbDesc] = useState("");
@@ -60,7 +60,7 @@ export default function PublishModal({
 
   const dragStartXRef = useRef(null);
   const ytThumbInputRef = useRef(null);
-  const igCoverInputRef = useRef(null);
+  const igPollTimerRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -89,18 +89,23 @@ export default function PublishModal({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       if (url) URL.revokeObjectURL(url);
+      if (igPollTimerRef.current) {
+        clearTimeout(igPollTimerRef.current);
+        igPollTimerRef.current = null;
+      }
     };
   }, [isOpen, file, defaultTitle, defaultCaption, onClose]);
 
   useEffect(() => {
     return () => {
       if (ytThumbUrl) URL.revokeObjectURL(ytThumbUrl);
-      if (igCoverUrl) URL.revokeObjectURL(igCoverUrl);
     };
-  }, [ytThumbUrl, igCoverUrl]);
+  }, [ytThumbUrl]);
 
   if (!isOpen) return null;
 
+  const MAX_WORKER_BYTES = 95 * 1024 * 1024;
+  const isTooLarge = Boolean(file && file.size > MAX_WORKER_BYTES);
   const currentPage = PAGES[pageIndex];
   const isGif = Boolean(file?.type?.includes("gif") || /\.gif$/i.test(file?.name || ""));
   const isWebm = Boolean(file?.type?.includes("webm") || /\.webm$/i.test(file?.name || ""));
@@ -139,7 +144,52 @@ export default function PublishModal({
     else if (dx > 55) flipPrev();
   }
 
+  function startInstagramStatusPoll(containerId, attempt = 1) {
+    const MAX_ATTEMPTS = 30; // 30 × 3s = 90 seconds
+    if (igPollTimerRef.current) clearTimeout(igPollTimerRef.current);
+    igPollTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/publish?action=ig_status&containerId=${encodeURIComponent(containerId)}`
+        );
+        const data = await res.json().catch(() => ({}));
+        if (data.ok) {
+          setResults((prev) => ({ ...prev, instagram: data }));
+          return;
+        }
+        if (data.pending && attempt < MAX_ATTEMPTS) {
+          setResults((prev) => ({
+            ...prev,
+            instagram: {
+              ok: false,
+              pending: true,
+              message: `Uploaded to Instagram — finishing processing (${attempt * 3}s)...`,
+            },
+          }));
+          startInstagramStatusPoll(containerId, attempt + 1);
+          return;
+        }
+        setResults((prev) => ({
+          ...prev,
+          instagram: {
+            ok: false,
+            code: data.code,
+            needsOAuth: data.needsOAuth,
+            error:
+              data.error ||
+              "Instagram is still processing your Reel in the background. Check your Instagram Reels shortly.",
+          },
+        }));
+      } catch {
+        if (attempt < MAX_ATTEMPTS) {
+          startInstagramStatusPoll(containerId, attempt + 1);
+        }
+      }
+    }, 3000);
+  }
+
   async function publishPlatforms(targetIds) {
+    if (publishing) return;
     setError("");
     if (!authUser) {
       onClose();
@@ -148,6 +198,12 @@ export default function PublishModal({
     }
     if (!file) {
       setError("Attach or export a video first before publishing.");
+      return;
+    }
+    if (isTooLarge) {
+      setError(
+        `This video is ${(file.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 95 MB upload limit. Export at 720p or 1080p MP4 and retry.`
+      );
       return;
     }
     if (isGif) {
@@ -168,9 +224,13 @@ export default function PublishModal({
           fd.append("title", ytTitle.trim() || "New Video");
           fd.append("caption", ytDesc.trim());
           fd.append("privacy", ytPrivacy);
+          if (ytThumbFile) {
+            fd.append("ytThumbFile", ytThumbFile, ytThumbFile.name || "thumbnail.jpg");
+          }
         } else if (pid === "instagram") {
           fd.append("title", ytTitle.trim() || "New Reel");
           fd.append("caption", igCaption.trim());
+          fd.append("shareToFeed", String(igShareFeed));
           fd.append("privacy", "public");
         } else {
           fd.append("title", fbTitle.trim() || ytTitle.trim() || "New Reel");
@@ -180,10 +240,24 @@ export default function PublishModal({
 
         const res = await fetch("/api/publish", { method: "POST", body: fd });
         const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && data.code !== "reconnect_required") {
+          onClose();
+          onOpenAuth?.();
+          return;
+        }
         if (!res.ok) {
-          nextResults[pid] = { ok: false, error: data.error || `Failed to publish to ${pid}.` };
+          nextResults[pid] = data.results?.[pid] || {
+            ok: false,
+            code: data.code,
+            needsOAuth: data.code === "reconnect_required",
+            error: data.error || `Failed to publish to ${pid}.`,
+          };
         } else {
-          nextResults[pid] = data.results?.[pid] || { ok: true };
+          const outcome = data.results?.[pid] || { ok: true };
+          nextResults[pid] = outcome;
+          if (pid === "instagram" && outcome.pending && outcome.containerId) {
+            startInstagramStatusPoll(outcome.containerId, 1);
+          }
         }
       }
       setResults(nextResults);
@@ -308,6 +382,16 @@ export default function PublishModal({
             )}
           </div>
 
+          {isTooLarge && (
+            <div className="pp-flipbook-warn">
+              <AlertTriangle size={13} />
+              <span>
+                Video is {(file.size / (1024 * 1024)).toFixed(1)} MB (max 95 MB for direct upload).
+                Re-export at 720p/1080p MP4 before publishing.
+              </span>
+            </div>
+          )}
+
           {isWebm && currentPage.id === "instagram" && (
             <div className="pp-flipbook-warn">
               <AlertTriangle size={13} />
@@ -356,6 +440,7 @@ export default function PublishModal({
                         if (f) {
                           if (ytThumbUrl) URL.revokeObjectURL(ytThumbUrl);
                           setYtThumbUrl(URL.createObjectURL(f));
+                          setYtThumbFile(f);
                         }
                         e.target.value = "";
                       }}
@@ -412,36 +497,15 @@ export default function PublishModal({
             <div className="pp-flipbook-grid is-reel">
               <div className="pp-flipbook-preview-col">
                 <div className="pp-flipbook-video-box is-vertical">
-                  {igCoverUrl ? (
-                    <img src={igCoverUrl} alt="Instagram Reel cover" className="pp-flipbook-cover-img" />
-                  ) : videoUrl ? (
+                  {videoUrl ? (
                     <video src={videoUrl} controls playsInline muted />
                   ) : (
                     <div className="pp-flipbook-empty-vid">Reel preview</div>
                   )}
                 </div>
-                <input
-                  ref={igCoverInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: "none" }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      if (igCoverUrl) URL.revokeObjectURL(igCoverUrl);
-                      setIgCoverUrl(URL.createObjectURL(f));
-                    }
-                    e.target.value = "";
-                  }}
-                />
-                <button
-                  type="button"
-                  className="pp-flipbook-link-btn"
-                  onClick={() => igCoverInputRef.current?.click()}
-                >
-                  <ImageIcon size={12} />
-                  <span>{igCoverUrl ? "Change Cover" : "Select Cover Frame"}</span>
-                </button>
+                <span className="pp-flipbook-file-meta">
+                  Instagram auto-selects the Reel cover frame (custom cover image files require public media hosting).
+                </span>
               </div>
 
               <div className="pp-flipbook-fields">
@@ -527,12 +591,33 @@ export default function PublishModal({
           {error && <div className="pp-cyl-error">{error}</div>}
           {currentResult && (
             <div className={`pp-flipbook-res${currentResult.ok ? " is-ok" : " is-fail"}`}>
-              {currentResult.ok ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+              {currentResult.ok ? (
+                <CheckCircle2 size={14} />
+              ) : currentResult.pending ? (
+                <Loader2 size={14} className="pp-spin" />
+              ) : (
+                <AlertTriangle size={14} />
+              )}
               <span>
                 {currentResult.ok
-                  ? `Published to ${currentPage.name}!`
-                  : currentResult.error || `Could not publish to ${currentPage.name}.`}
+                  ? currentResult.message || `Published to ${currentPage.name}!`
+                  : currentResult.pending
+                    ? currentResult.message
+                    : currentResult.error || `Could not publish to ${currentPage.name}.`}
               </span>
+              {(currentResult.code === "reconnect_required" || currentResult.needsOAuth) && (
+                <button
+                  type="button"
+                  className="pp-flipbook-link-btn"
+                  onClick={() => {
+                    onClose();
+                    onGoToAccounts?.();
+                  }}
+                >
+                  <Link2 size={11} />
+                  <span>Reconnect {currentPage.name}</span>
+                </button>
+              )}
               {currentResult.url && (
                 <a href={currentResult.url} target="_blank" rel="noopener noreferrer">
                   View <ExternalLink size={11} />

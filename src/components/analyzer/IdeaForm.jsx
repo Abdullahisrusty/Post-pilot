@@ -225,6 +225,19 @@ export default function IdeaForm({
         body: JSON.stringify({ messages: nextHistory }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || data.code === "auth_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-auth", {
+            detail: { reason: data.error || "Sign in free to keep chatting with the Assistant." },
+          })
+        );
+      } else if (res.status === 402 || data.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: { reason: data.error || "Daily free limit reached." },
+          })
+        );
+      }
       const reply = res.ok && data?.reply
         ? data.reply
         : data?.error || "Could not reach the assistant right now. Try again in a second.";

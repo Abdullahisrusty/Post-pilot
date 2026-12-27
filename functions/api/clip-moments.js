@@ -1,5 +1,6 @@
 import { callGroqJson } from "../lib/groq.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody } from "../lib/http.js";
+import { checkAiEntitlement } from "../lib/entitlements.js";
+import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
 
 function extractYouTubeVideoId(rawUrl) {
   try {
@@ -141,7 +142,12 @@ function clampClips(clips, durationSeconds) {
 
 export async function onRequestPost({ request, env }) {
   const rl = await checkRateLimit(env, `clip:${getClientIp(request)}`, 40, 60);
-  if (!rl.allowed) return jsonResponse({ error: "Rate limit exceeded." }, 429);
+  if (!rl.allowed) {
+    return jsonResponse({ error: "Rate limit exceeded." }, 429, rateLimitHeaders(rl));
+  }
+
+  const ent = await checkAiEntitlement(request, env, { feature: "clip_moments", requireAuth: true });
+  if (!ent.ok) return ent.response;
 
   const body = await parseJsonBody(request);
   if (!body) return jsonResponse({ error: "Bad JSON" }, 400);

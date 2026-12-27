@@ -50,6 +50,7 @@ export default function AuthModal({
   const [submitError, setSubmitError] = useState("");
   const [providerNotice, setProviderNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
 
   const titleId = useId();
   const emailInputRef = useRef<HTMLInputElement>(null);
@@ -61,6 +62,7 @@ export default function AuthModal({
       setConsentAccepted(false);
       setSubmitError("");
       setProviderNotice("");
+      setGoogleRedirecting(false);
       setTouched({});
     }
   }, [isOpen, initialMode]);
@@ -108,16 +110,24 @@ export default function AuthModal({
       ? "Please accept the Terms & Privacy Policy."
       : "";
 
-  const handleProviderClick = (provider: "Google" | "YouTube" | "GitHub") => {
+  const handleGoogleSignIn = () => {
+    if (googleRedirecting) return;
+    setGoogleRedirecting(true);
+    setSubmitError("");
+    setProviderNotice("");
+    window.location.assign("/api/oauth/connect?platform=google_auth");
+  };
+
+  const handleProviderClick = (provider: "YouTube" | "GitHub") => {
     setSubmitError("");
     if (provider === "YouTube") {
       setProviderNotice(
-        "Sign in with Gmail first, then link your YouTube channel in 1 click under Accounts."
+        "Sign in with Google or Gmail first, then link your YouTube channel in 1 click under Accounts."
       );
       return;
     }
     setProviderNotice(
-      `${provider} sign-in requires a ${BRAND_NAME} session first. Continue with Gmail below.`
+      `GitHub sign-in is not configured yet. Continue with Google or Gmail below.`
     );
   };
 
@@ -243,9 +253,13 @@ export default function AuthModal({
               <div className="mt-5 space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => handleProviderClick("Google")}
-                  className="flex w-full items-center justify-center gap-2.5 rounded-2xl border border-white/25 bg-white/12 px-4 py-2.5 text-xs font-semibold text-white transition hover:border-white/40 hover:bg-white/20 active:scale-[0.99]"
+                  disabled={googleRedirecting}
+                  onClick={handleGoogleSignIn}
+                  className="flex w-full items-center justify-center gap-2.5 rounded-2xl border border-white/25 bg-white/12 px-4 py-2.5 text-xs font-semibold text-white transition hover:border-white/40 hover:bg-white/20 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65"
                 >
+                  {googleRedirecting ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                  ) : (
                   <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
                       fill="#EA4335"
@@ -264,7 +278,8 @@ export default function AuthModal({
                       d="M12 6.07c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.07 2.99 14.76 2 12 2A10 10 0 0 0 2.89 7.59l3.43 2.66c.8-2.4 3.04-4.18 5.68-4.18z"
                     />
                   </svg>
-                  <span>Continue with Google</span>
+                  )}
+                  <span>{googleRedirecting ? "Redirecting to Google..." : "Continue with Google"}</span>
                 </button>
 
                 <button

@@ -1,9 +1,15 @@
 import { callGroqJson } from "../lib/groq.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody } from "../lib/http.js";
+import { checkAiEntitlement } from "../lib/entitlements.js";
+import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
 
 export async function onRequestPost({ request, env }) {
   const rl = await checkRateLimit(env, `analyze:${getClientIp(request)}`, 45, 60);
-  if (!rl.allowed) return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429);
+  if (!rl.allowed) {
+    return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429, rateLimitHeaders(rl));
+  }
+
+  const ent = await checkAiEntitlement(request, env, { feature: "analyze", requireAuth: false });
+  if (!ent.ok) return ent.response;
 
   const body = await parseJsonBody(request);
   if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
