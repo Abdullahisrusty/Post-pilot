@@ -1,3 +1,5 @@
+import { buildCaptionChunks, getCaptionPreset } from "./captionPresets.js";
+import { renderCaptionFrame } from "./captionRenderer.js";
 import { describeAspectRatio, formatDuration, formatFileSize } from "./videoUtils.js";
 
 /**
@@ -161,6 +163,7 @@ export function scanLongVideoFile(file, onProgress) {
 
         cleanup();
         resolve({
+          file,
           name: file.name,
           sizeFormatted: formatFileSize(file.size),
           duration,
@@ -204,6 +207,7 @@ export function exportTrimmedVideo({
   startSec,
   endSec,
   aspectMode = "9:16-crop", // '9:16-crop' | '9:16-blur' | 'original'
+  captionConfig = null,
   onProgress,
   abortSignal,
 }) {
@@ -291,6 +295,19 @@ export function exportTrimmedVideo({
 
         await seekVideoTo(video, startSec);
 
+        if (captionConfig?.enabled && typeof document !== "undefined" && document.fonts?.ready) {
+          await document.fonts.ready.catch(() => {});
+        }
+        const presetMeta = captionConfig?.enabled ? getCaptionPreset(captionConfig.styleId) : null;
+        const capWordsCap = captionConfig?.wordsPerLine || presetMeta?.defaultWordsPerLine || 3;
+        const captionChunks =
+          captionConfig?.enabled && Array.isArray(captionConfig.words) && captionConfig.words.length > 0
+            ? buildCaptionChunks(captionConfig.words, {
+                maxWordsPerLine: capWordsCap,
+                maxCharsPerLine: capWordsCap <= 2 ? 14 : 24,
+              })
+            : [];
+
         canvasStream = canvas.captureStream(30);
         // Attach audio tracks from video element if available
         try {
@@ -333,6 +350,7 @@ export function exportTrimmedVideo({
             url,
             file,
             filename,
+            captionsBurned: captionChunks.length > 0,
             sizeFormatted: formatFileSize(blob.size),
             durationFormatted: formatDuration(clipDuration),
           });
@@ -364,6 +382,16 @@ export function exportTrimmedVideo({
           }
 
           const elapsed = Math.max(0, (video.currentTime || startSec) - startSec);
+          if (captionChunks.length > 0) {
+            renderCaptionFrame(ctx, {
+              width: outW,
+              height: outH,
+              currentTime: elapsed,
+              chunks: captionChunks,
+              styleId: captionConfig?.styleId || "shorts-pop",
+              options: captionConfig || {},
+            });
+          }
           const pct = Math.min(99, Math.round((elapsed / clipDuration) * 100));
           onProgress?.(pct);
 

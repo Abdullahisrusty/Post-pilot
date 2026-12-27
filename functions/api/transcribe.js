@@ -1,9 +1,111 @@
 import { checkAiEntitlement } from "../lib/entitlements.js";
 import { checkRateLimit, getClientIp, jsonResponse, rateLimitHeaders } from "../lib/http.js";
 
+function roundTime(value) {
+  return Number(Math.max(0, Number(value) || 0).toFixed(2));
+}
+
+function interpolateSegmentWords(text, segStart, segEnd, startIndex = 0) {
+  const tokens = String(text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const safeStart = roundTime(segStart);
+  const minSpan = Math.max(0.25 * tokens.length, (Number(segEnd) || safeStart) - safeStart);
+  const safeEnd = roundTime(Math.max(safeStart + 0.2, Number(segEnd) > safeStart ? Number(segEnd) : safeStart + minSpan));
+  const step = (safeEnd - safeStart) / tokens.length;
+
+  return tokens.map((token, idx) => {
+    const start = roundTime(safeStart + idx * step);
+    const end = roundTime(Math.max(start + 0.08, safeStart + (idx + 1) * step));
+    return {
+      id: `w-fb-${startIndex + idx}-${Math.round(start * 100)}`,
+      word: token,
+      start,
+      end,
+      startSec: start,
+      endSec: end,
+      deleted: false,
+    };
+  });
+}
+
+function normalizeWordsAndSegments(data) {
+  const fullText = String(data?.text || "").trim();
+  const duration = Number(data?.duration || 0);
+
+  const rawSegments = Array.isArray(data?.segments)
+    ? data.segments
+        .map((s) => {
+          const start = roundTime(s?.start ?? 0);
+          const end = roundTime(Math.max(start + 0.2, s?.end ?? start + 1.5));
+          return {
+            start,
+            end,
+            startSec: start,
+            endSec: end,
+            text: String(s?.text || "").trim(),
+          };
+        })
+        .filter((s) => s.text)
+    : [];
+
+  let words = Array.isArray(data?.words)
+    ? data.words
+        .map((w, idx) => {
+          const text = String(w?.word || "").trim();
+          if (!text) return null;
+          const start = roundTime(w?.start ?? 0);
+          const end = roundTime(Math.max(start + 0.08, w?.end ?? start + 0.25));
+          return {
+            id: `w-${idx}-${Math.round(start * 100)}`,
+            word: text,
+            start,
+            end,
+            startSec: start,
+            endSec: end,
+            deleted: false,
+          };
+        })
+        .filter(Boolean)
+    : [];
+
+  // Deterministic fallback: fill missing word-level timestamps for any segment lacking words
+  if (rawSegments.length > 0) {
+    const missingSegmentWords = [];
+    for (const seg of rawSegments) {
+      const hasWordInSeg = words.some((w) => {
+        const mid = (w.start + w.end) / 2;
+        return mid >= seg.start - 0.15 && mid <= seg.end + 0.15;
+      });
+      if (!hasWordInSeg) {
+        missingSegmentWords.push(
+          ...interpolateSegmentWords(seg.text, seg.start, seg.end, words.length + missingSegmentWords.length)
+        );
+      }
+    }
+    if (missingSegmentWords.length > 0) {
+      words = [...words, ...missingSegmentWords].sort((a, b) => a.start - b.start);
+    }
+  } else if (words.length === 0 && fullText) {
+    const fallbackEnd = duration > 0 ? duration : Math.max(2, fullText.split(/\s+/).length * 0.4);
+    words = interpolateSegmentWords(fullText, 0, fallbackEnd, 0);
+  }
+
+  return {
+    text: fullText,
+    language: data?.language || "en",
+    duration: roundTime(duration || words[words.length - 1]?.end || 0),
+    segments: rawSegments,
+    words,
+  };
+}
+
 /**
  * Transcribes uploaded audio/WAV via Groq Whisper (`whisper-large-v3-turbo`), returning
- * word-level and phrase-level timestamps for Auto Captions & Edit by Text.
+ * word-level and segment-level timestamps for Auto Captions & Edit by Text.
  */
 export async function onRequestPost({ request, env }) {
   if (!env?.GROQ_API_KEY) {
@@ -51,7 +153,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 32000);
 
   try {
     const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
@@ -63,6 +165,13 @@ export async function onRequestPost({ request, env }) {
       signal: controller.signal,
     });
 
+    if (res.status === 429) {
+      return jsonResponse(
+        { error: "Whisper transcription rate limit reached. Wait a moment and retry." },
+        429
+      );
+    }
+
     if (!res.ok) {
       const msg = await res.text().catch(() => "");
       return jsonResponse(
@@ -72,31 +181,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     const data = await res.json();
-    const words = Array.isArray(data.words)
-      ? data.words.map((w, idx) => ({
-          id: `w-${idx}-${Math.round((w.start || 0) * 100)}`,
-          word: String(w.word || "").trim(),
-          startSec: Number((w.start ?? 0).toFixed(2)),
-          endSec: Number((w.end ?? (w.start ?? 0) + 0.25).toFixed(2)),
-          deleted: false,
-        })).filter((w) => w.word)
-      : [];
-
-    const segments = Array.isArray(data.segments)
-      ? data.segments.map((s) => ({
-          startSec: Number((s.start ?? 0).toFixed(2)),
-          endSec: Number((s.end ?? (s.start ?? 0) + 1.5).toFixed(2)),
-          text: String(s.text || "").trim(),
-        })).filter((s) => s.text)
-      : [];
-
-    return jsonResponse({
-      text: String(data.text || "").trim(),
-      language: data.language || "en",
-      duration: Number(data.duration || 0),
-      words,
-      segments,
-    });
+    return jsonResponse(normalizeWordsAndSegments(data));
   } catch (err) {
     if (err.name === "AbortError") {
       return jsonResponse({ error: "Transcription timed out." }, 504);

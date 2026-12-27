@@ -2,15 +2,19 @@ import { useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Captions,
   ChevronDown,
   ChevronRight,
   Copy,
   Crosshair,
   Diamond,
   Eraser,
+  Eye,
+  EyeOff,
   FlipHorizontal,
   FlipVertical,
   Languages,
+  Loader2,
   Mic,
   Music,
   Pipette,
@@ -26,8 +30,15 @@ import {
   Type,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from "lucide-react";
+import {
+  CAPTION_ACCENT_COLORS,
+  CAPTION_POSITIONS,
+  CAPTION_PRESETS,
+  getCaptionPreset,
+} from "./captionPresets.js";
 import {
   BLEND_MODES,
   EFFECT_TYPES,
@@ -188,6 +199,13 @@ export default function EditorInspector({
   onUpdateOverlay,
   onDeleteOverlay,
   onTranslateCaptions,
+  autoCaptions,
+  captionChunks = [],
+  transcriptWords = [],
+  transcribingCaptions = false,
+  onGenerateAutoCaptions,
+  onUpdateAutoCaptions,
+  onUpdateTranscriptWord,
   onAddSticker,
   onSelectSticker,
   onUpdateSticker,
@@ -201,6 +219,8 @@ export default function EditorInspector({
   onSeekTo,
 }) {
   const [translateLang, setTranslateLang] = useState("Spanish");
+  const [editingWordId, setEditingWordId] = useState(null);
+  const [wordDraft, setWordDraft] = useState("");
 
   const tabs = proMode
     ? [
@@ -1082,6 +1102,258 @@ export default function EditorInspector({
         {/* TEXT & CAPTIONS TAB */}
         {inspectorTab === "text" && (
           <div className="pp-inspector-body">
+            <CollapsibleSection
+              title="Auto Captions (Word Sync)"
+              badge={
+                transcriptWords.length > 0
+                  ? autoCaptions?.enabled
+                    ? "On"
+                    : "Paused"
+                  : "1-Click"
+              }
+              defaultOpen
+            >
+              <div className="pp-autocap-actions">
+                <button
+                  type="button"
+                  className="pp-btn-primary pp-btn-sm pp-btn-full"
+                  onClick={onGenerateAutoCaptions}
+                  disabled={transcribingCaptions}
+                >
+                  {transcribingCaptions ? (
+                    <Loader2 size={13} className="pp-spin" />
+                  ) : (
+                    <Wand2 size={13} />
+                  )}
+                  <span>
+                    {transcribingCaptions
+                      ? "Transcribing Speech..."
+                      : transcriptWords.length > 0
+                        ? "Regenerate Captions"
+                        : "Generate Auto Captions"}
+                  </span>
+                </button>
+
+                {transcriptWords.length > 0 && (
+                  <button
+                    type="button"
+                    className={`pp-btn-ghost pp-btn-sm${autoCaptions?.enabled ? " is-active" : ""}`}
+                    onClick={() =>
+                      onUpdateAutoCaptions?.({ enabled: !autoCaptions?.enabled }, false)
+                    }
+                    title={autoCaptions?.enabled ? "Hide animated captions" : "Show animated captions"}
+                  >
+                    {autoCaptions?.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
+                    <span>{autoCaptions?.enabled ? "Shown" : "Hidden"}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="pp-field">
+                <span className="pp-label">Shorts / Reels Caption Presets</span>
+                <div className="pp-cap-preset-grid">
+                  {CAPTION_PRESETS.map((cp) => {
+                    const isActive = (autoCaptions?.styleId || "shorts-pop") === cp.id;
+                    return (
+                      <button
+                        key={cp.id}
+                        type="button"
+                        className={`pp-cap-preset-card${isActive ? " is-active" : ""}`}
+                        onClick={() =>
+                          onUpdateAutoCaptions?.(
+                            {
+                              styleId: cp.id,
+                              highlightColor: cp.defaultHighlightColor,
+                              wordsPerLine: cp.defaultWordsPerLine,
+                              uppercase: cp.defaultUppercase,
+                              enabled: transcriptWords.length > 0 ? true : Boolean(autoCaptions?.enabled),
+                            },
+                            false
+                          )
+                        }
+                      >
+                        <div
+                          className="pp-cap-preset-swatch"
+                          style={{ background: cp.previewBg }}
+                          aria-hidden="true"
+                        >
+                          <span style={{ color: cp.previewText }}>WORD </span>
+                          <span
+                            style={{
+                              color: cp.id === "shorts-pill" ? "#09090B" : cp.previewAccent,
+                              background: cp.id === "shorts-pill" ? cp.previewAccent : "transparent",
+                              padding: cp.id === "shorts-pill" ? "0 4px" : 0,
+                              borderRadius: 3,
+                            }}
+                          >
+                            POP
+                          </span>
+                        </div>
+                        <div className="pp-cap-preset-meta">
+                          <strong>{cp.label}</strong>
+                          <span>{cp.desc}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pp-field">
+                <span className="pp-label">Safe Position</span>
+                <div className="pp-pill-group">
+                  {CAPTION_POSITIONS.map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      className={`pp-view-pill${
+                        (autoCaptions?.position || "shorts-safe") === pos.id ? " is-active" : ""
+                      }`}
+                      onClick={() => onUpdateAutoCaptions?.({ position: pos.id }, false)}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pp-field">
+                <span className="pp-label">Accent Color</span>
+                <div className="pp-cap-color-row">
+                  {CAPTION_ACCENT_COLORS.map((c) => {
+                    const active =
+                      (autoCaptions?.highlightColor || getCaptionPreset(autoCaptions?.styleId).defaultHighlightColor) ===
+                      c.hex;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`pp-cap-color-dot${active ? " is-active" : ""}`}
+                        style={{ backgroundColor: c.hex }}
+                        title={c.label}
+                        aria-label={c.label}
+                        onClick={() => onUpdateAutoCaptions?.({ highlightColor: c.hex }, false)}
+                      />
+                    );
+                  })}
+                  <label className="pp-clipper-loop-check" style={{ marginLeft: "auto" }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(autoCaptions?.uppercase)}
+                      onChange={(e) =>
+                        onUpdateAutoCaptions?.({ uppercase: e.target.checked }, false)
+                      }
+                    />
+                    <span>ALL CAPS</span>
+                  </label>
+                </div>
+              </div>
+
+              <NumericSlider
+                label="Caption Size"
+                value={Math.round((autoCaptions?.fontSizeScale ?? 1) * 100)}
+                defaultValue={100}
+                min={70}
+                max={145}
+                unit="%"
+                onBeginTransaction={onBeginTransaction}
+                onEndTransaction={onEndTransaction}
+                onChange={(val, cont) =>
+                  onUpdateAutoCaptions?.({ fontSizeScale: Number((val / 100).toFixed(2)) }, cont)
+                }
+              />
+
+              <NumericSlider
+                label="Words Per Line"
+                value={autoCaptions?.wordsPerLine ?? 3}
+                defaultValue={3}
+                min={1}
+                max={5}
+                step={1}
+                onBeginTransaction={onBeginTransaction}
+                onEndTransaction={onEndTransaction}
+                onChange={(val, cont) =>
+                  onUpdateAutoCaptions?.({ wordsPerLine: Math.round(val) }, cont)
+                }
+              />
+
+              {captionChunks.length > 0 && (
+                <div className="pp-field">
+                  <div className="pp-field-header">
+                    <span className="pp-label">
+                      <Captions size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+                      Quick Word Fixer
+                    </span>
+                    <span className="pp-optional-badge">Click any word</span>
+                  </div>
+                  <div className="pp-word-fixer-list">
+                    {captionChunks.map((chunk) => (
+                      <div key={chunk.id} className="pp-word-fixer-chunk">
+                        <button
+                          type="button"
+                          className="pp-word-fixer-time"
+                          onClick={() => onSeekTo?.(chunk.start)}
+                          title="Jump playhead to caption"
+                        >
+                          {formatDuration(chunk.start)}
+                        </button>
+                        <div className="pp-word-fixer-words">
+                          {chunk.words.map((w) =>
+                            editingWordId === w.id ? (
+                              <input
+                                key={w.id}
+                                type="text"
+                                className="pp-word-inline-input"
+                                autoFocus
+                                value={wordDraft}
+                                onChange={(e) => setWordDraft(e.target.value)}
+                                onBlur={() => {
+                                  if (wordDraft.trim() && wordDraft.trim() !== w.word) {
+                                    onUpdateTranscriptWord?.(w.id, wordDraft.trim());
+                                  }
+                                  setEditingWordId(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    if (wordDraft.trim() && wordDraft.trim() !== w.word) {
+                                      onUpdateTranscriptWord?.(w.id, wordDraft.trim());
+                                    }
+                                    setEditingWordId(null);
+                                  }
+                                  if (e.key === "Escape") {
+                                    setEditingWordId(null);
+                                  }
+                                }}
+                              />
+                            ) : (
+                              <button
+                                key={w.id}
+                                type="button"
+                                className="pp-word-chip-btn"
+                                onClick={() => {
+                                  setEditingWordId(w.id);
+                                  setWordDraft(w.word);
+                                  onSeekTo?.(w.start);
+                                }}
+                                title="Click to fix typo"
+                              >
+                                {w.word}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </CollapsibleSection>
+
+            <CollapsibleSection
+              title="Custom Text Overlays"
+              badge={overlays.length > 0 ? `${overlays.length}` : ""}
+              defaultOpen={transcriptWords.length === 0}
+            >
             <button
               type="button"
               className="pp-btn-primary pp-btn-sm pp-btn-full"
@@ -1342,6 +1614,7 @@ export default function EditorInspector({
                 />
               </div>
             )}
+            </CollapsibleSection>
           </div>
         )}
 

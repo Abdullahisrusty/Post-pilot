@@ -1,174 +1,75 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MotionConfig, motion } from "motion/react";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clapperboard,
   Copy,
-  Flame,
   FlipHorizontal2,
   FolderPlus,
   Loader2,
   Pause,
   Play,
+  Plus,
+  RefreshCw,
   RotateCcw,
-  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
-  TrendingUp,
+  Trash2,
   Wand2,
   X,
 } from "lucide-react";
+import ScriptDirectorDeck from "./ScriptDirectorDeck.jsx";
 import { createProjectRecord } from "./projectsStore.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 
-const VIRAL_FORMAT_TEMPLATES = [
-  {
-    id: "contrarian",
-    category: "Gets Lots of Comments",
-    formatStyle: "Contrarian Myth Bust",
-    driver: "Sparks debate in comments",
-    runtime: "20–32s",
-    title: "Stop Doing [Common Habit]",
-    formula:
-      "Stop [doing common thing] if you want [specific outcome]. Here is what actually works:",
-    why: "Challenges popular advice in under 3 seconds. People comment to agree or argue, which pushes the video to more feeds.",
-    example:
-      "Stop calling a 7% FD safe if you're in the 30% tax bracket. Here's the real math:",
-  },
-  {
-    id: "cost-reveal",
-    category: "Gets Saved & Shared",
-    formatStyle: "Hidden Math Breakdown",
-    driver: "People save & send to friends",
-    runtime: "20–35s",
-    title: "The Hidden Math Behind [Topic]",
-    formula:
-      "I broke down the real numbers behind [topic], and [surprising metric] makes no sense.",
-    why: "Showing real money or time numbers in the first frame makes viewers bookmark it and send it to friends.",
-    example:
-      "I broke down the real cost of owning a ₹15L car for 5 years, and fuel isn't the worst part.",
-  },
-  {
-    id: "mistake",
-    category: "Gets Saved & Shared",
-    formatStyle: "3-Mistake Fix",
-    driver: "Viewers watch till the end",
-    runtime: "25–40s",
-    title: "3 Mistakes Ruining [Result]",
-    formula:
-      "Your [tool/effort] isn't the problem—these 3 [mistakes] are quietly ruining your [result].",
-    why: "People stay till mistake #3 to make sure they aren't making the same mistake.",
-    example:
-      "Your phone camera isn't bad—these 3 ceiling light mistakes are ruining your video.",
-  },
-  {
-    id: "before-after",
-    category: "Instant Visual Hook",
-    formatStyle: "Before & After Reveal",
-    driver: "Stops scrolling right away",
-    runtime: "15–25s",
-    title: "1-Change Visual Transformation",
-    formula:
-      "Watch what happens to [subject] when we change just one thing in [timeframe].",
-    why: "A clear before-and-after change grabs attention in the first second, even when someone watches on mute.",
-    example:
-      "Watch what happens to this muddy desk shot when we turn off one overhead light.",
-  },
-  {
-    id: "sprint-log",
-    category: "Story & Challenge",
-    formatStyle: "Timed Challenge / Story",
-    driver: "Keeps people watching to the end",
-    runtime: "35–55s",
-    title: "Timed Challenge / Build Log",
-    formula:
-      "I gave myself [short deadline] to [ambitious goal], and at [timestamp] everything broke.",
-    why: "A tight deadline plus an early problem makes viewers wait to see if you actually pull it off.",
-    example:
-      "I gave myself 48 hours to build an AI tool from scratch, and my login broke at hour 30.",
-  },
-  {
-    id: "quiet-truth",
-    category: "Relatable Shares",
-    formatStyle: "Unpopular Truth / POV",
-    driver: "People send this in DMs",
-    runtime: "18–30s",
-    title: "The Quiet Truth Nobody Tells You",
-    formula:
-      "Nobody talks about this part of [relatable situation], until it hits you at [moment].",
-    why: "Very relatable moments get sent directly to friends ('this is literally us'), which strongly boosts Reels reach.",
-    example:
-      "Nobody tells you that building consistency feels boring for 90 days before one video pops.",
-  },
-];
-
-const WRITER_FORMAT_STYLES = [
-  "Contrarian Myth Bust",
-  "Hidden Math Breakdown",
-  "3-Mistake Fix",
-  "Before & After Reveal",
-  "Timed Challenge / Story",
-  "Unpopular Truth / POV",
-];
+const SCRIPT_DIRECTOR_STORAGE_KEY = "postpilot_script_director_v1";
 
 const TREND_STARTERS = [
   {
     label: "AI workflow shortcut",
     topic: "How one simple AI workflow saves 5 hours a week without sounding robotic",
-    style: "Before & After Reveal",
   },
   {
     label: "Money trap myth",
-    topic: "Why buying things on no-cost EMI quietly drains monthly savings",
-    style: "Hidden Math Breakdown",
+    topic: "Why buying gadgets on no-cost EMI quietly drains your monthly savings",
   },
   {
-    label: "3-second filming fix",
-    topic: "3 quick phone camera settings that immediately make indoor videos look sharp",
-    style: "3-Mistake Fix",
+    label: "Camera lighting fix",
+    topic: "3 phone camera lighting fixes that make indoor desk videos look sharp immediately",
   },
   {
-    label: "7-day habit test",
-    topic: "I tried waking up at 5:30 AM for 7 days to see if productivity actually doubles",
-    style: "Timed Challenge / Story",
+    label: "7-day build sprint",
+    topic: "I tried building and launching a micro-tool in 48 hours and everything broke at hour 30",
   },
 ];
 
-const PLATFORM_SPECS = [
-  {
-    platform: "Instagram Reels",
-    ratio: "9:16 (1080×1920)",
-    sweetSpot: "18–42s",
-    fold: "125 chars before ...more",
-    notes:
-      "Keep text out of bottom 26% & right 14%; business accounts need commercial-cleared audio.",
-  },
-  {
-    platform: "YouTube Shorts",
-    ratio: "9:16 (1080×1920)",
-    sweetSpot: "25–55s",
-    fold: "55 chars mobile title",
-    notes:
-      "Loop end sentence back into line 1; strong title keyword matters more than hashtags.",
-  },
-  {
-    platform: "Facebook Reels",
-    ratio: "9:16 (1080×1920)",
-    sweetSpot: "20–45s",
-    fold: "110 chars above fold",
-    notes:
-      "80%+ watch muted initially—burn bold captions in the center safe zone.",
-  },
-];
+function loadSavedDirectorState() {
+  try {
+    const raw = localStorage.getItem(SCRIPT_DIRECTOR_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
-function TeleprompterOverlay({ isOpen, script, onClose }) {
+function TeleprompterOverlay({ isOpen, script, targetWpm = 150, onClose }) {
   const [playing, setPlaying] = useState(false);
   const [countdown, setCountdown] = useState(0);
-  const [speed, setSpeed] = useState(1.0);
+  const [speed, setSpeed] = useState(() => Number(Math.max(0.6, Math.min(2.2, targetWpm / 150)).toFixed(1)));
   const [fontSize, setFontSize] = useState(34);
   const [mirrored, setMirrored] = useState(false);
   const scrollerRef = useRef(null);
   const rafRef = useRef(0);
   const lastTsRef = useRef(0);
+
+  useEffect(() => {
+    setSpeed(Number(Math.max(0.6, Math.min(2.2, (Number(targetWpm) || 150) / 150)).toFixed(1)));
+  }, [targetWpm]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -339,11 +240,14 @@ function TeleprompterOverlay({ isOpen, script, onClose }) {
             style={{ fontSize: `${fontSize}px` }}
           >
             <div className="pp-prompter-pad" />
-            {script.split(/\n+/).map((line, i) => (
-              <p key={i} className={i === 0 ? "is-hook-line" : ""}>
-                {line}
-              </p>
-            ))}
+            {String(script || "")
+              .split(/\n+/)
+              .filter(Boolean)
+              .map((line, i) => (
+                <p key={i} className={i === 0 ? "is-hook-line" : ""}>
+                  {line}
+                </p>
+              ))}
             <div className="pp-prompter-pad" />
           </div>
         </div>
@@ -353,763 +257,1014 @@ function TeleprompterOverlay({ isOpen, script, onClose }) {
 }
 
 /**
- * Scripts, Viral Trends & Teleprompter window:
- * 1. Viral Formats & Hooks (high-retention structures that drive saves/shares/rewatches)
- * 2. AI Trend Script Writer (/api/script-writer)
- * 3. Script Timer & Live Teleprompter
- * 4. Size & Time Rules
+ * Calm, Half-Interactive / Half-AI "Script & Production Director" Studio.
+ * - Progressive top brief strip collapsing cleanly once a blueprint exists
+ * - Left (~65%): Hook Picker + Modular Beat Builder OR distraction-free Clean Script
+ * - Right (~35%): 3-tab AI Director's Deck (Voice & VO | Storyline | Production)
+ * - Built-in Spotlight Teleprompter synced to target WPM & Check Idea / Projects handoffs
  */
 export default function StudioView({
-  projects,
+  projects = [],
   defaultNiche = "",
   initialScriptProject,
   onUseTemplateInAnalyzer,
   onCreateProject,
   onUpdateProject,
 }) {
-  const [tab, setTab] = useState(initialScriptProject ? "prompter" : "hooks");
-  const [category, setCategory] = useState("All");
+  const persisted = useMemo(() => loadSavedDirectorState(), []);
 
-  // AI Script Writer state
-  const [writerTopic, setWriterTopic] = useState("");
-  const [writerFormat, setWriterFormat] = useState(WRITER_FORMAT_STYLES[0]);
-  const [writerPlatform, setWriterPlatform] = useState("Instagram Reels");
-  const [writerSeconds, setWriterSeconds] = useState(30);
-  const [writerTone, setWriterTone] = useState("Blunt & Direct");
-  const [writerNiche, setWriterNiche] = useState(defaultNiche);
-  const [writerLoading, setWriterLoading] = useState(false);
-  const [writerError, setWriterError] = useState("");
-  const [generated, setGenerated] = useState(null);
-  const [selectedHookIdx, setSelectedHookIdx] = useState(0);
-  const [copiedScript, setCopiedScript] = useState(false);
+  // Top brief inputs
+  const [topic, setTopic] = useState(persisted?.topic || "");
+  const [format, setFormat] = useState(persisted?.format || "short"); // 'short' | 'long'
+  const [contextOpen, setContextOpen] = useState(false);
+  const [narrationPref, setNarrationPref] = useState(persisted?.narrationPref || "");
+  const [audience, setAudience] = useState(persisted?.audience || "");
+  const [niche, setNiche] = useState(persisted?.niche || defaultNiche || "");
 
-  // Teleprompter & Script Pacer state
-  const [selectedProjId, setSelectedProjId] = useState(initialScriptProject?.id || "");
-  const [scriptDraft, setScriptDraft] = useState(
-    initialScriptProject?.scriptText ||
-      "Stop scrolling if your Reels drop off in the first 3 seconds.\n\nMost creators waste line 1 on greetings instead of tension.\n\nOpen directly with the mistake, show proof on screen by second 2, and end with one clear save prompt."
+  // Active blueprint & editing state
+  const [blueprint, setBlueprint] = useState(persisted?.blueprint || null);
+  const [selectedHookId, setSelectedHookId] = useState(persisted?.selectedHookId || "");
+  const [activeBeatId, setActiveBeatId] = useState(persisted?.activeBeatId || "");
+  const [expandedBeats, setExpandedBeats] = useState({});
+  const [canvasMode, setCanvasMode] = useState("beats"); // 'beats' | 'clean'
+  const [showInlineCues, setShowInlineCues] = useState(true);
+  const [mobilePane, setMobilePane] = useState("script"); // 'script' | 'director'
+  const [checkedBroll, setCheckedBroll] = useState(persisted?.checkedBroll || {});
+  const [selectedNarrationStyle, setSelectedNarrationStyle] = useState(
+    persisted?.selectedNarrationStyle || ""
   );
-  const [wpm, setWpm] = useState(150);
+
+  // Linked project & async status
+  const [linkedProjId, setLinkedProjId] = useState(initialScriptProject?.id || "");
+  const [loading, setLoading] = useState(false);
+  const [hooksBusy, setHooksBusy] = useState(false);
+  const [beatBusyId, setBeatBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [copiedClean, setCopiedClean] = useState(false);
+
+  // Teleprompter overlay
   const [prompterOpen, setPrompterOpen] = useState(false);
-  const [savedNotice, setSavedNotice] = useState("");
+  const [manualPrompterScript, setManualPrompterScript] = useState("");
 
-  const { ref: scriptGlassRef, glassProps: scriptGlassProps } = useLiquidGlass(0.18);
-  const { ref: writerGlassRef, glassProps: writerGlassProps } = useLiquidGlass(0.18);
+  const { ref: briefGlassRef, glassProps: briefGlassProps } = useLiquidGlass(0.16);
 
+  // Sync persisted workspace
   useEffect(() => {
-    if (initialScriptProject) {
-      setTab("prompter");
-      setSelectedProjId(initialScriptProject.id);
-      if (initialScriptProject.scriptText) {
-        setScriptDraft(initialScriptProject.scriptText);
-      }
+    try {
+      localStorage.setItem(
+        SCRIPT_DIRECTOR_STORAGE_KEY,
+        JSON.stringify({
+          topic,
+          format,
+          narrationPref,
+          audience,
+          niche,
+          blueprint,
+          selectedHookId,
+          activeBeatId,
+          checkedBroll,
+          selectedNarrationStyle,
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
     }
-  }, [initialScriptProject]);
+  }, [
+    topic,
+    format,
+    narrationPref,
+    audience,
+    niche,
+    blueprint,
+    selectedHookId,
+    activeBeatId,
+    checkedBroll,
+    selectedNarrationStyle,
+  ]);
 
-  const categories = ["All", ...new Set(VIRAL_FORMAT_TEMPLATES.map((t) => t.category))];
-  const visibleTemplates =
-    category === "All"
-      ? VIRAL_FORMAT_TEMPLATES
-      : VIRAL_FORMAT_TEMPLATES.filter((t) => t.category === category);
-
-  const scriptMetrics = useMemo(() => {
-    const trimmed = scriptDraft.trim();
-    if (!trimmed) {
-      return { words: 0, seconds: 0, firstLineWords: 0, firstLineSec: 0 };
-    }
-    const words = trimmed.split(/\s+/).filter(Boolean).length;
-    const firstLine = trimmed.split(/\r?\n/)[0].trim();
-    const firstLineWords = firstLine ? firstLine.split(/\s+/).filter(Boolean).length : 0;
-    const wps = wpm / 60;
-    return {
-      words,
-      seconds: Math.round(words / wps),
-      firstLineWords,
-      firstLineSec: Number((firstLineWords / wps).toFixed(1)),
-    };
-  }, [scriptDraft, wpm]);
-
-  async function handleGenerateScript(e) {
-    e.preventDefault();
-    setWriterError("");
-    setSavedNotice("");
-    if (!writerTopic.trim()) {
-      setWriterError("Enter a topic, trend, or idea you want to write a script for.");
+  // Handle project sent to Scripts / Teleprompter
+  useEffect(() => {
+    if (!initialScriptProject) return;
+    setLinkedProjId(initialScriptProject.id);
+    if (initialScriptProject.scriptBlueprint?.beats?.length) {
+      setBlueprint(initialScriptProject.scriptBlueprint);
+      setTopic(initialScriptProject.title || "");
+      setSelectedHookId(initialScriptProject.scriptBlueprint.hooks?.[0]?.id || "");
+      setActiveBeatId(initialScriptProject.scriptBlueprint.beats[0]?.id || "");
       return;
     }
 
-    setWriterLoading(true);
-    try {
-      const res = await fetch("/api/script-writer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: writerTopic.trim(),
-          formatStyle: writerFormat,
-          platform: writerPlatform,
-          targetSeconds: writerSeconds,
-          tone: writerTone,
-          niche: writerNiche.trim(),
-        }),
+    const rawText = String(initialScriptProject.scriptText || initialScriptProject.ideaText || "").trim();
+    if (rawText) {
+      const paragraphs = rawText.split(/\n{2,}/).filter(Boolean);
+      const beats = paragraphs.map((p, idx) => ({
+        id: `proj-beat-${idx + 1}`,
+        label: idx === 0 ? "Hook" : idx === paragraphs.length - 1 ? "Payoff" : `Point ${idx}`,
+        timeRange: "",
+        spokenText: p.trim(),
+        voCue: "",
+        visualCue: "",
+        sfxCue: "",
+      }));
+      setBlueprint({
+        title: initialScriptProject.title || "Loaded Project Script",
+        format: "short",
+        hooks: [
+          {
+            id: "proj-hook-1",
+            angle: "Cold Open",
+            line: beats[0]?.spokenText || rawText.slice(0, 90),
+            visualCue: "Direct opener",
+            whyItWorks: "Loaded from project draft",
+          },
+        ],
+        narration: {
+          recommendedStyle: "Conversational",
+          styleReason: "Loaded from your existing project draft.",
+          alternativeStyles: ["Conversational", "Punchy Direct", "Storytelling"],
+          deliveryNotes: "",
+        },
+        voiceover: {
+          styleLabel: "Conversational",
+          targetWpm: 150,
+          toneProfile: "Natural, clear delivery",
+          pacingArc: [],
+          micAndBreathTips: [],
+        },
+        storyline: {
+          arcType: "Draft Script",
+          coreTension: "",
+          estimatedDuration: "",
+          dropoffRisks: [],
+          patternInterrupts: [],
+        },
+        production: {
+          visualStyle: "",
+          brollChecklist: [],
+          soundDesign: { musicVibe: "", bpmRange: "", sfxCues: [] },
+          editingRhythm: "",
+        },
+        beats: beats.length > 0 ? beats : [{ id: "b1", label: "Hook", timeRange: "", spokenText: rawText, voCue: "", visualCue: "", sfxCue: "" }],
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to write script right now.");
-      }
-      setGenerated(data);
-      setSelectedHookIdx(0);
-    } catch (err) {
-      setWriterError(err.message || "Script generation failed.");
-    } finally {
-      setWriterLoading(false);
+      setTopic(initialScriptProject.title || "");
+      setCanvasMode("clean");
+      setPrompterOpen(true);
     }
+  }, [initialScriptProject]);
+
+  async function callScriptDirectorApi(payload) {
+    const res = await fetch("/api/script-writer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || data.code === "auth_required") {
+      window.dispatchEvent(
+        new CustomEvent("pp:open-auth", {
+          detail: { reason: data.error || "Sign in free to use the AI Script Director." },
+        })
+      );
+    } else if (res.status === 402 || data.code === "upgrade_required") {
+      window.dispatchEvent(
+        new CustomEvent("pp:open-pricing", {
+          detail: { reason: data.error || "Daily AI script quota reached." },
+        })
+      );
+    }
+    if (!res.ok) {
+      throw new Error(data.error || "Script Director request failed.");
+    }
+    return data;
   }
 
-  function handleSwapHook(hookText, idx) {
-    setSelectedHookIdx(idx);
-    if (!generated?.script) return;
-    const lines = generated.script.split(/\n+/);
-    if (lines.length > 0) {
-      lines[0] = hookText;
-      setGenerated({ ...generated, script: lines.join("\n\n") });
+  async function handleBuildBlueprint(e) {
+    e?.preventDefault?.();
+    setError("");
+    setNotice("");
+    const trimmed = topic.trim();
+    if (!trimmed) {
+      setError("Describe your video topic or idea first.");
+      return;
     }
-  }
 
-  async function handleCopyGenerated() {
-    if (!generated?.script || !navigator.clipboard?.writeText) return;
+    setLoading(true);
     try {
-      await navigator.clipboard.writeText(generated.script);
-      setCopiedScript(true);
-      setTimeout(() => setCopiedScript(false), 1600);
-    } catch {
-      // Ignore clipboard failures.
+      const data = await callScriptDirectorApi({
+        mode: "blueprint",
+        topic: trimmed,
+        format,
+        narrationStyle: narrationPref.trim(),
+        audience: audience.trim(),
+        niche: niche.trim(),
+      });
+      setBlueprint(data);
+      setSelectedHookId(data.hooks?.[0]?.id || "");
+      setActiveBeatId(data.beats?.[0]?.id || "");
+      setSelectedNarrationStyle(data.narration?.recommendedStyle || "");
+      setExpandedBeats({});
+      setCheckedBroll({});
+      setCanvasMode("beats");
+      setMobilePane("script");
+    } catch (err) {
+      setError(err.message || "Could not build script blueprint.");
+    } finally {
+      setLoading(false);
     }
   }
 
-  function handleLoadProjectScript(projId) {
-    setSelectedProjId(projId);
-    setSavedNotice("");
-    const proj = projects.find((p) => p.id === projId);
-    if (proj) {
-      setScriptDraft(proj.scriptText || proj.ideaText || "");
+  async function handleMoreHooks() {
+    if (!blueprint || hooksBusy) return;
+    setError("");
+    setHooksBusy(true);
+    try {
+      const data = await callScriptDirectorApi({
+        mode: "hooks_only",
+        topic: topic.trim() || blueprint.title,
+        format: blueprint.format || format,
+        narrationStyle: selectedNarrationStyle || blueprint.narration?.recommendedStyle || "",
+        existingHooks: (blueprint.hooks || []).map((h) => h.line),
+      });
+      if (Array.isArray(data.hooks) && data.hooks.length > 0) {
+        setBlueprint((prev) => (prev ? { ...prev, hooks: data.hooks } : prev));
+        setNotice("Generated 4 fresh hooks.");
+      }
+    } catch (err) {
+      setError(err.message || "Could not fetch fresh hooks.");
+    } finally {
+      setHooksBusy(false);
     }
   }
 
-  function handleSaveScript() {
-    const target = projects.find((p) => p.id === selectedProjId);
-    if (target) {
+  function handlePickHook(hookObj) {
+    setSelectedHookId(hookObj.id);
+    setBlueprint((prev) => {
+      if (!prev || !Array.isArray(prev.beats) || prev.beats.length === 0) return prev;
+      const nextBeats = prev.beats.map((b, idx) =>
+        idx === 0
+          ? {
+              ...b,
+              spokenText: hookObj.line,
+              visualCue: hookObj.visualCue || b.visualCue,
+            }
+          : b
+      );
+      return { ...prev, beats: nextBeats };
+    });
+  }
+
+  function updateBeat(beatId, patch) {
+    setBlueprint((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        beats: (prev.beats || []).map((b) => (b.id === beatId ? { ...b, ...patch } : b)),
+      };
+    });
+  }
+
+  function moveBeat(beatId, dir) {
+    setBlueprint((prev) => {
+      if (!prev || !Array.isArray(prev.beats)) return prev;
+      const idx = prev.beats.findIndex((b) => b.id === beatId);
+      const nextIdx = idx + dir;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.beats.length) return prev;
+      const arr = [...prev.beats];
+      const [item] = arr.splice(idx, 1);
+      arr.splice(nextIdx, 0, item);
+      return { ...prev, beats: arr };
+    });
+  }
+
+  function deleteBeat(beatId) {
+    setBlueprint((prev) => {
+      if (!prev || (prev.beats || []).length <= 1) return prev;
+      return {
+        ...prev,
+        beats: prev.beats.filter((b) => b.id !== beatId),
+      };
+    });
+  }
+
+  function addBlankBeat(label = "Story Beat", initialText = "", visualCue = "") {
+    const newId = `beat-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    setBlueprint((prev) => {
+      if (!prev) return prev;
+      const nextBeats = [
+        ...(prev.beats || []),
+        {
+          id: newId,
+          label,
+          timeRange: "",
+          spokenText: initialText,
+          voCue: "",
+          visualCue,
+          sfxCue: "",
+        },
+      ];
+      return { ...prev, beats: nextBeats };
+    });
+    setActiveBeatId(newId);
+    setExpandedBeats((prev) => ({ ...prev, [newId]: true }));
+  }
+
+  async function handleRewriteBeat(beat, action, customStyle) {
+    if (!beat || beatBusyId) return;
+    setError("");
+    setBeatBusyId(beat.id);
+    try {
+      const data = await callScriptDirectorApi({
+        mode: "rewrite_beat",
+        topic: topic.trim() || blueprint?.title || "",
+        format: blueprint?.format || format,
+        narrationStyle: customStyle || selectedNarrationStyle || blueprint?.narration?.recommendedStyle || "",
+        action,
+        beat,
+      });
+      if (data.beat) {
+        updateBeat(beat.id, data.beat);
+        setNotice(`Updated "${beat.label}".`);
+      }
+    } catch (err) {
+      setError(err.message || "Could not rewrite beat.");
+    } finally {
+      setBeatBusyId("");
+    }
+  }
+
+  const beats = useMemo(() => blueprint?.beats || [], [blueprint?.beats]);
+  const activeBeat = beats.find((b) => b.id === activeBeatId) || beats[0] || null;
+  const targetWpm = blueprint?.voiceover?.targetWpm || 150;
+
+  const combinedSpokenScript = useMemo(() => {
+    return beats
+      .map((b) => String(b.spokenText || "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+  }, [beats]);
+
+  const cleanStats = useMemo(() => {
+    const words = combinedSpokenScript ? combinedSpokenScript.split(/\s+/).filter(Boolean).length : 0;
+    const sec = Math.round((words / Math.max(90, targetWpm)) * 60);
+    const min = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return {
+      words,
+      sec,
+      durationLabel: min > 0 ? `${min}m ${String(rem).padStart(2, "0")}s` : `${sec}s`,
+    };
+  }, [combinedSpokenScript, targetWpm]);
+
+  function handleSaveToProject() {
+    if (!blueprint) return;
+    const existing = projects.find((p) => p.id === linkedProjId);
+    const brollNotes = (blueprint.production?.brollChecklist || [])
+      .map((x) => `${checkedBroll[x.id] ? "[x]" : "[ ]"} ${x.shot}`)
+      .join("\n");
+
+    if (existing && onUpdateProject) {
       onUpdateProject({
-        ...target,
-        scriptText: scriptDraft,
+        ...existing,
+        title: blueprint.title || existing.title,
+        scriptText: combinedSpokenScript,
+        scriptBlueprint: blueprint,
+        notes: brollNotes || existing.notes,
         updatedAt: new Date().toISOString(),
       });
-      setSavedNotice(`Saved script to "${target.title}"`);
-    } else {
+      setNotice(`Updated "${existing.title}" in Your Videos.`);
+    } else if (onCreateProject) {
       const created = createProjectRecord({
-        title: scriptDraft.trim().split(/\r?\n/)[0].slice(0, 52) || "Scripted Video",
+        title: blueprint.title || topic.slice(0, 56) || "Scripted Video",
         status: "scripting",
-        ideaText: scriptDraft.trim().split(/\r?\n/)[0] || "",
-        scriptText: scriptDraft,
+        niche: niche.trim(),
+        ideaText: beats[0]?.spokenText || blueprint.title,
+        scriptText: combinedSpokenScript,
+        scriptBlueprint: blueprint,
+        notes: brollNotes,
       });
       onCreateProject(created);
-      setSelectedProjId(created.id);
-      setSavedNotice("Created new video project with this script");
+      setLinkedProjId(created.id);
+      setNotice(`Saved "${created.title}" to Your Videos.`);
     }
   }
 
+  async function handleCopyCleanScript() {
+    if (!combinedSpokenScript || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(combinedSpokenScript);
+      setCopiedClean(true);
+      setTimeout(() => setCopiedClean(false), 1600);
+    } catch {
+      // Ignore clipboard permission denials
+    }
+  }
+
+  const prompterText = manualPrompterScript.trim() || combinedSpokenScript;
+
   return (
-    <section className="pp-window" aria-label="Viral Hooks, AI Script Writer and Teleprompter">
-      <div className="pp-window-header">
-        <div>
-          <span className="pp-section-eyebrow">High-View Formats &amp; Writing</span>
-          <h1 className="pp-window-title">Viral Hooks, Script Writer &amp; Teleprompter</h1>
-          <p className="pp-window-subtitle">
-            Browse proven high-view video formats, generate a ready-to-shoot script around any
-            trend or topic, and film smoothly with the built-in Teleprompter.
-          </p>
-        </div>
-
-        <div className="pp-segmented-tabs" role="tablist" aria-label="Scripts tools">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "hooks"}
-            className={`pp-seg-tab${tab === "hooks" ? " is-active" : ""}`}
-            onClick={() => setTab("hooks")}
-          >
-            <Flame size={13} aria-hidden="true" />
-            <span>Viral Formats</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "writer"}
-            className={`pp-seg-tab${tab === "writer" ? " is-active" : ""}`}
-            onClick={() => setTab("writer")}
-          >
-            <TrendingUp size={13} aria-hidden="true" />
-            <span>AI Script Writer</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "prompter"}
-            className={`pp-seg-tab${tab === "prompter" ? " is-active" : ""}`}
-            onClick={() => setTab("prompter")}
-          >
-            <Clapperboard size={13} aria-hidden="true" />
-            <span>Teleprompter</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "specs"}
-            className={`pp-seg-tab${tab === "specs" ? " is-active" : ""}`}
-            onClick={() => setTab("specs")}
-          >
-            <ShieldCheck size={13} aria-hidden="true" />
-            <span>Size &amp; Time Rules</span>
-          </button>
-        </div>
-      </div>
-
-      {/* TAB 1: Viral Formats & Hooks */}
-      {tab === "hooks" && (
-        <>
-          <p className="pp-tab-explainer">
-            These 6 video styles consistently get high views, saves, and shares. Pick any card and
-            click <strong>Write Script</strong> to turn it into a full script for your topic.
-          </p>
-
-          <div className="pp-pipeline-strip">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                className={`pp-stage-pill${category === cat ? " is-active" : ""}`}
-                onClick={() => setCategory(cat)}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          <div className="pp-templates-grid">
-            {visibleTemplates.map((tpl) => (
-              <article key={tpl.id} className="pp-template-card pp-glass">
-                <div className="pp-template-top">
-                  <span className="pp-project-niche">{tpl.category}</span>
-                  <span className="pp-driver-pill">{tpl.driver}</span>
-                </div>
-                <h2 className="pp-template-title">{tpl.title}</h2>
-                <p className="pp-template-formula">&ldquo;{tpl.formula}&rdquo;</p>
-                <p className="pp-template-why">{tpl.why}</p>
-                <div className="pp-template-example">
-                  <span className="pp-fold-label">Example ({tpl.runtime}):</span> {tpl.example}
-                </div>
-                <div className="pp-template-actions">
-                  <button
-                    type="button"
-                    className="pp-btn-primary pp-btn-sm"
-                    onClick={() => {
-                      setWriterFormat(tpl.formatStyle);
-                      setWriterTopic(tpl.example);
-                      setTab("writer");
-                    }}
-                  >
-                    <Sparkles size={12} aria-hidden="true" />
-                    <span>Write Script</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-sm"
-                    onClick={() => onUseTemplateInAnalyzer(tpl.example)}
-                  >
-                    <Wand2 size={12} aria-hidden="true" />
-                    <span>Check Idea</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-sm"
-                    onClick={() => {
-                      onCreateProject(
-                        createProjectRecord({
-                          title: tpl.title,
-                          status: "scripting",
-                          ideaText: tpl.formula,
-                          scriptText: `${tpl.formula}\n\n[Beat 1]\n\n[Beat 2]\n\n[Clear save or share CTA]`,
-                        })
-                      );
-                      setSavedNotice(`Saved "${tpl.title}" to Your Videos`);
-                    }}
-                  >
-                    <FolderPlus size={12} aria-hidden="true" />
-                    <span>Save</span>
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-
-          {savedNotice && (
-            <div className="pp-pricing-notice" role="status">
-              {savedNotice}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* TAB 2: AI Viral Script Writer */}
-      {tab === "writer" && (
-        <div className="pp-writer-stack">
-          <form
-            ref={writerGlassRef}
-            {...writerGlassProps}
-            className="pp-script-studio pp-glass"
-            onSubmit={handleGenerateScript}
-          >
-            <div className="pp-field">
-              <div className="pp-field-header">
-                <label htmlFor="pp-writer-topic" className="pp-label">
-                  What trend, topic, or video idea do you want to script?
-                </label>
-                <span className="pp-optional-badge">Writes hook, full script &amp; camera cues</span>
-              </div>
-              <textarea
-                id="pp-writer-topic"
-                className="pp-textarea pp-textarea-compact"
-                rows={3}
-                value={writerTopic}
-                onChange={(e) => setWriterTopic(e.target.value)}
-                disabled={writerLoading}
-                placeholder="Example: Why most people waste money on coffee subscriptions, or how I edit Reels twice as fast..."
-              />
-              <div className="pp-example-chips">
-                <span className="pp-example-label">Try a viral trend prompt:</span>
-                {TREND_STARTERS.map((tr) => (
-                  <button
-                    key={tr.label}
-                    type="button"
-                    className="pp-mini-link-btn"
-                    onClick={() => {
-                      setWriterTopic(tr.topic);
-                      setWriterFormat(tr.style);
-                    }}
-                  >
-                    {tr.label}
-                  </button>
-                ))}
+    <MotionConfig reducedMotion="user">
+      <section className="pp-window pp-director-window" aria-label="Script and Production Director">
+        {/* TOP BRIEF STRIP (Progressive Disclosure) */}
+        {!blueprint ? (
+          <div className="pp-director-empty-wrap">
+            <div className="pp-window-header">
+              <div>
+                <span className="pp-section-eyebrow">Script &amp; Production Director</span>
+                <h1 className="pp-window-title">Plan the story before you hit record.</h1>
+                <p className="pp-window-subtitle">
+                  Generate 4 tailored hooks, beat-by-beat spoken lines, voiceover pacing, retention
+                  checkpoints, and a B-roll shoot list in one calm workspace.
+                </p>
               </div>
             </div>
 
-            <div className="pp-field">
-              <span className="pp-label">
-                Pick a video style{" "}
-                <span className="pp-optional-badge">how the story is structured</span>
-              </span>
-              <div className="pp-pill-group">
-                {WRITER_FORMAT_STYLES.map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={`pp-view-pill${writerFormat === st ? " is-active" : ""}`}
-                    onClick={() => setWriterFormat(st)}
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pp-writer-options-grid">
+            <form
+              ref={briefGlassRef}
+              {...briefGlassProps}
+              className="pp-script-studio pp-glass pp-director-brief-card"
+              onSubmit={handleBuildBlueprint}
+            >
               <div className="pp-field">
-                <span className="pp-label">Platform</span>
-                <div className="pp-pill-group">
-                  {["Instagram Reels", "YouTube Shorts", "Facebook Reels"].map((pl) => (
+                <div className="pp-field-header">
+                  <label htmlFor="pp-director-topic" className="pp-label">
+                    What is this video about?
+                  </label>
+                  <div className="pp-pill-group" role="group" aria-label="Video format">
                     <button
-                      key={pl}
                       type="button"
-                      className={`pp-view-pill${writerPlatform === pl ? " is-active" : ""}`}
-                      onClick={() => setWriterPlatform(pl)}
+                      className={`pp-view-pill${format === "short" ? " is-active" : ""}`}
+                      onClick={() => setFormat("short")}
                     >
-                      {pl}
+                      Short (30–60s)
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pp-field">
-                <span className="pp-label">Video length</span>
-                <div className="pp-pill-group">
-                  {[
-                    { label: "20s Punchy", sec: 20 },
-                    { label: "30s Sweet Spot", sec: 30 },
-                    { label: "45s Story", sec: 45 },
-                  ].map((len) => (
                     <button
-                      key={len.sec}
                       type="button"
-                      className={`pp-view-pill${writerSeconds === len.sec ? " is-active" : ""}`}
-                      onClick={() => setWriterSeconds(len.sec)}
+                      className={`pp-view-pill${format === "long" ? " is-active" : ""}`}
+                      onClick={() => setFormat("long")}
                     >
-                      {len.label}
+                      Long-Form
                     </button>
-                  ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="pp-field">
-                <label htmlFor="pp-writer-tone" className="pp-label">
-                  Speaking style
-                </label>
-                <select
-                  id="pp-writer-tone"
-                  className="pp-input"
-                  value={writerTone}
-                  onChange={(e) => setWriterTone(e.target.value)}
-                >
-                  <option value="Blunt & Direct">Blunt &amp; Direct</option>
-                  <option value="Storytelling">Storytelling</option>
-                  <option value="Funny / Relatable">Funny / Relatable</option>
-                  <option value="Calm & Expert">Calm &amp; Expert</option>
-                </select>
-              </div>
-
-              <div className="pp-field">
-                <label htmlFor="pp-writer-niche" className="pp-label">
-                  Your topic / niche <span className="pp-optional-badge">optional</span>
-                </label>
-                <input
-                  id="pp-writer-niche"
-                  type="text"
-                  className="pp-input"
-                  value={writerNiche}
-                  onChange={(e) => setWriterNiche(e.target.value)}
-                  placeholder="Finance, tech, cooking, fitness..."
+                <textarea
+                  id="pp-director-topic"
+                  className="pp-textarea pp-textarea-compact"
+                  rows={3}
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  disabled={loading}
+                  placeholder="Example: Why 90% of beginner desk setups still look muddy on camera and the 1 lighting fix..."
                 />
-              </div>
-            </div>
 
-            <div className="pp-script-footer">
-              <span className="pp-setting-sub">
-                Writes 3 opening hooks under 3 seconds + full beat-by-beat teleprompter script.
-              </span>
-              <button type="submit" className="pp-btn-primary" disabled={writerLoading}>
-                {writerLoading ? (
-                  <>
-                    <Loader2 size={14} className="pp-spin" aria-hidden="true" />
-                    <span>Writing Script...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={14} aria-hidden="true" />
-                    <span>Write Viral Script</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-
-          {writerError && (
-            <div className="pp-error" role="alert">
-              <AlertTriangle size={16} className="pp-error-icon" aria-hidden="true" />
-              <span>{writerError}</span>
-            </div>
-          )}
-
-          {generated && (
-            <article className="pp-card pp-glass pp-generated-script-card">
-              <div className="pp-results-bar">
-                <div>
-                  <span className="pp-section-eyebrow">Generated Script</span>
-                  <h2 className="pp-card-title">{generated.title}</h2>
-                </div>
-                <div className="pp-results-actions">
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-sm"
-                    onClick={handleCopyGenerated}
-                  >
-                    {copiedScript ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copiedScript ? "Copied" : "Copy Script"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-sm"
-                    onClick={() => onUseTemplateInAnalyzer(generated.script)}
-                  >
-                    <Wand2 size={12} />
-                    <span>Check Idea</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-sm"
-                    onClick={() => {
-                      onCreateProject(
-                        createProjectRecord({
-                          title: generated.title,
-                          status: "scripting",
-                          niche: writerNiche.trim(),
-                          ideaText: generated.hookOptions?.[selectedHookIdx] || generated.title,
-                          caption: generated.caption,
-                          scriptText: generated.script,
-                          notes: (generated.visualCues || []).join("\n"),
-                        })
-                      );
-                      setSavedNotice(`Saved "${generated.title}" to Your Videos`);
-                    }}
-                  >
-                    <FolderPlus size={12} />
-                    <span>Save to Your Videos</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="pp-btn-primary pp-btn-sm"
-                    onClick={() => {
-                      setScriptDraft(generated.script);
-                      setTab("prompter");
-                    }}
-                  >
-                    <Clapperboard size={12} />
-                    <span>Open in Teleprompter</span>
-                  </button>
+                <div className="pp-example-chips">
+                  <span className="pp-example-label">Starter angles:</span>
+                  {TREND_STARTERS.map((tr) => (
+                    <button
+                      key={tr.label}
+                      type="button"
+                      className="pp-mini-link-btn"
+                      onClick={() => setTopic(tr.topic)}
+                    >
+                      {tr.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {generated.hookOptions?.length > 0 && (
-                <div className="pp-hook-swap-box">
-                  <span className="pp-label">
-                    Pick your opening 3-second hook (click to swap into line 1):
-                  </span>
-                  <div className="pp-hook-swap-list">
-                    {generated.hookOptions.map((hk, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className={`pp-hook-option-btn${
-                          selectedHookIdx === idx ? " is-active" : ""
-                        }`}
-                        onClick={() => handleSwapHook(hk, idx)}
-                      >
-                        <span className="pp-step-num">{idx + 1}</span>
-                        <span>&ldquo;{hk}&rdquo;</span>
-                      </button>
-                    ))}
+              <div className="pp-director-context-toggle-row">
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-xs"
+                  onClick={() => setContextOpen((prev) => !prev)}
+                  aria-expanded={contextOpen}
+                >
+                  <SlidersHorizontal size={12} aria-hidden="true" />
+                  <span>{contextOpen ? "Hide Style & Context" : "Style & Context (optional)"}</span>
+                </button>
+              </div>
+
+              {contextOpen && (
+                <div className="pp-director-context-grid">
+                  <div className="pp-field">
+                    <label htmlFor="pp-dir-style" className="pp-label">
+                      Preferred narration style
+                    </label>
+                    <input
+                      id="pp-dir-style"
+                      type="text"
+                      className="pp-input"
+                      value={narrationPref}
+                      onChange={(e) => setNarrationPref(e.target.value)}
+                      placeholder="Auto (AI picks best), Storytelling, Contrarian..."
+                    />
+                  </div>
+                  <div className="pp-field">
+                    <label htmlFor="pp-dir-aud" className="pp-label">
+                      Target audience
+                    </label>
+                    <input
+                      id="pp-dir-aud"
+                      type="text"
+                      className="pp-input"
+                      value={audience}
+                      onChange={(e) => setAudience(e.target.value)}
+                      placeholder="Indian founders, solo editors, students..."
+                    />
+                  </div>
+                  <div className="pp-field">
+                    <label htmlFor="pp-dir-niche" className="pp-label">
+                      Niche
+                    </label>
+                    <input
+                      id="pp-dir-niche"
+                      type="text"
+                      className="pp-input"
+                      value={niche}
+                      onChange={(e) => setNiche(e.target.value)}
+                      placeholder="Tech, finance, fitness..."
+                    />
                   </div>
                 </div>
               )}
 
-              <div className="pp-generated-body-grid">
-                <div className="pp-generated-script-box">
-                  <span className="pp-label">Spoken Script</span>
-                  <textarea
-                    className="pp-textarea pp-script-textarea"
-                    rows={8}
-                    value={generated.script}
-                    onChange={(e) =>
-                      setGenerated({ ...generated, script: e.target.value })
-                    }
-                  />
-                </div>
+              <div className="pp-script-footer">
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() => {
+                    setManualPrompterScript(
+                      topic.trim() ||
+                        "Open with your strongest visual tension.\n\nKeep sentences crisp and pause briefly at each blank line."
+                    );
+                    setPrompterOpen(true);
+                  }}
+                >
+                  <Clapperboard size={13} aria-hidden="true" />
+                  <span>Open Blank Teleprompter</span>
+                </button>
 
-                <div className="pp-generated-side">
-                  {generated.visualCues?.length > 0 && (
-                    <div className="pp-cue-box">
-                      <span className="pp-label">On-screen text &amp; camera cues</span>
-                      <ul className="pp-cue-list">
-                        {generated.visualCues.map((cue, i) => (
-                          <li key={i}>{cue}</li>
-                        ))}
-                      </ul>
-                    </div>
+                <button type="submit" className="pp-btn-primary" disabled={loading}>
+                  {loading ? (
+                    <>
+                      <Loader2 size={14} className="pp-spin" aria-hidden="true" />
+                      <span>Directing Blueprint...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span>Build Script Blueprint</span>
+                    </>
                   )}
+                </button>
+              </div>
+            </form>
 
-                  {generated.caption && (
-                    <div className="pp-template-example">
-                      <span className="pp-fold-label">Caption / Title:</span> {generated.caption}
-                    </div>
-                  )}
-
-                  {generated.whyItGetsViews && (
-                    <div className="pp-verdict-mini">
-                      <span className="pp-fold-label">Why this gets views:</span>{" "}
-                      {generated.whyItGetsViews}
-                    </div>
-                  )}
+            {error && (
+              <div className="pp-error" role="alert">
+                <AlertTriangle size={16} className="pp-error-icon" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* ACTIVE 2-ZONE CALM WORKSPACE */
+          <>
+            <header className="pp-director-topbar pp-card pp-glass">
+              <div className="pp-director-topbar-left">
+                <span className="pp-section-eyebrow">
+                  {blueprint.format === "long" ? "Long-Form Blueprint" : "Short-Form Blueprint"}
+                </span>
+                <div className="pp-director-title-row">
+                  <h1 className="pp-director-title">{blueprint.title}</h1>
+                  <span className="pp-meta-pill pp-market-query-pill">
+                    ~{cleanStats.durationLabel} · {cleanStats.words}w
+                  </span>
                 </div>
               </div>
 
-              {savedNotice && (
-                <div className="pp-pricing-notice" role="status">
-                  {savedNotice}
-                </div>
-              )}
-            </article>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: Script Timer & Live Teleprompter */}
-      {tab === "prompter" && (
-        <div ref={scriptGlassRef} {...scriptGlassProps} className="pp-script-studio pp-glass">
-          <p className="pp-tab-explainer">
-            Paste your script below to check how many seconds it takes to speak out loud, then
-            click <strong>Start Teleprompter</strong> to scroll it smoothly on screen while you
-            record your video.
-          </p>
-
-          <div className="pp-script-toolbar">
-            <div className="pp-script-project-pick">
-              <label htmlFor="pp-studio-proj-select" className="pp-label">
-                Load a saved video script (optional)
-              </label>
-              <select
-                id="pp-studio-proj-select"
-                className="pp-input"
-                value={selectedProjId}
-                onChange={(e) => handleLoadProjectScript(e.target.value)}
-              >
-                <option value="">Write fresh (creates a new video when saved)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="pp-script-pace-pick">
-              <span className="pp-label">
-                How fast do you speak?{" "}
-                <span className="pp-optional-badge">sets video time estimate</span>
-              </span>
-              <div className="pp-pill-group">
-                {[
-                  {
-                    label: "Slow (calm)",
-                    val: 130,
-                    hint: "About 130 words per minute — relaxed explainer pace",
-                  },
-                  {
-                    label: "Normal (everyday)",
-                    val: 150,
-                    hint: "About 150 words per minute — natural conversation speed",
-                  },
-                  {
-                    label: "Fast (energetic)",
-                    val: 170,
-                    hint: "About 170 words per minute — punchy high-energy Shorts pace",
-                  },
-                ].map((opt) => (
+              <div className="pp-director-topbar-actions">
+                <div className="pp-segmented-tabs" role="tablist" aria-label="Canvas mode">
                   <button
-                    key={opt.val}
                     type="button"
-                    title={opt.hint}
-                    className={`pp-view-pill${wpm === opt.val ? " is-active" : ""}`}
-                    onClick={() => setWpm(opt.val)}
+                    role="tab"
+                    aria-selected={canvasMode === "beats"}
+                    className={`pp-seg-tab${canvasMode === "beats" ? " is-active" : ""}`}
+                    onClick={() => setCanvasMode("beats")}
                   >
-                    {opt.label}
+                    <span>Beat Builder</span>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={canvasMode === "clean"}
+                    className={`pp-seg-tab${canvasMode === "clean" ? " is-active" : ""}`}
+                    onClick={() => setCanvasMode("clean")}
+                  >
+                    <span>Clean Script</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={handleSaveToProject}
+                >
+                  <FolderPlus size={13} aria-hidden="true" />
+                  <span>{linkedProjId ? "Update Video" : "Save"}</span>
+                </button>
+
+                {onUseTemplateInAnalyzer && (
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() => onUseTemplateInAnalyzer(combinedSpokenScript)}
+                  >
+                    <Wand2 size={13} aria-hidden="true" />
+                    <span>Check Idea</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="pp-btn-primary pp-btn-sm"
+                  onClick={() => {
+                    setManualPrompterScript("");
+                    setPrompterOpen(true);
+                  }}
+                  disabled={!combinedSpokenScript}
+                >
+                  <Clapperboard size={13} aria-hidden="true" />
+                  <span>Send to Teleprompter</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() => {
+                    setBlueprint(null);
+                    setNotice("");
+                    setError("");
+                  }}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                  <span>New Idea</span>
+                </button>
+              </div>
+            </header>
+
+            {error && (
+              <div className="pp-error" role="alert">
+                <AlertTriangle size={16} className="pp-error-icon" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {notice && (
+              <div className="pp-pricing-notice" role="status">
+                {notice}
+              </div>
+            )}
+
+            {/* Mobile switcher (< 920px) */}
+            <div className="pp-director-mobile-switch" role="tablist" aria-label="Studio pane">
+              <button
+                type="button"
+                className={`pp-seg-tab${mobilePane === "script" ? " is-active" : ""}`}
+                onClick={() => setMobilePane("script")}
+              >
+                Script &amp; Hooks
+              </button>
+              <button
+                type="button"
+                className={`pp-seg-tab${mobilePane === "director" ? " is-active" : ""}`}
+                onClick={() => setMobilePane("director")}
+              >
+                Director&apos;s Deck
+              </button>
+            </div>
+
+            <div className="pp-director-grid">
+              {/* LEFT ZONE (~65%): Hook Picker + Beats / Clean Script */}
+              <div
+                className={`pp-director-canvas${
+                  mobilePane === "director" ? " is-hidden-mobile" : ""
+                }`}
+              >
+                {/* Interactive Hook Picker Strip */}
+                <section className="pp-card pp-glass pp-hook-picker-card" aria-label="Hook Picker">
+                  <div className="pp-card-header">
+                    <h2 className="pp-card-title">
+                      <span>Opening Hooks (Click to Swap into Beat 01)</span>
+                    </h2>
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-xs"
+                      onClick={handleMoreHooks}
+                      disabled={hooksBusy}
+                    >
+                      {hooksBusy ? (
+                        <Loader2 size={12} className="pp-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw size={12} aria-hidden="true" />
+                      )}
+                      <span>More Hooks</span>
+                    </button>
+                  </div>
+
+                  <div className="pp-hook-grid">
+                    {(blueprint.hooks || []).map((hk) => {
+                      const isActive = selectedHookId === hk.id;
+                      return (
+                        <motion.button
+                          key={hk.id}
+                          type="button"
+                          layout
+                          whileTap={{ scale: 0.99 }}
+                          className={`pp-hook-choice-card${isActive ? " is-active" : ""}`}
+                          onClick={() => handlePickHook(hk)}
+                          title={hk.whyItWorks}
+                        >
+                          <div className="pp-hook-choice-top">
+                            <span className="pp-missing-tag">{hk.angle}</span>
+                            {isActive && <Check size={12} aria-hidden="true" />}
+                          </div>
+                          <p className="pp-hook-choice-line">&ldquo;{hk.line}&rdquo;</p>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {canvasMode === "beats" ? (
+                  <div className="pp-beats-stack">
+                    {beats.map((beat, idx) => {
+                      const isExpanded = Boolean(expandedBeats[beat.id]);
+                      const isFocused = activeBeat?.id === beat.id;
+                      const busy = beatBusyId === beat.id;
+                      return (
+                        <motion.article
+                          key={beat.id}
+                          layout="position"
+                          className={`pp-card pp-glass pp-beat-card${
+                            isFocused ? " is-focused" : ""
+                          }`}
+                          onClick={() => setActiveBeatId(beat.id)}
+                        >
+                          <div className="pp-beat-head">
+                            <div className="pp-beat-ident">
+                              <span className="pp-beat-num">
+                                {String(idx + 1).padStart(2, "0")}
+                              </span>
+                              <input
+                                type="text"
+                                aria-label={`Beat ${idx + 1} label`}
+                                className="pp-beat-label-input"
+                                value={beat.label}
+                                onChange={(e) => updateBeat(beat.id, { label: e.target.value })}
+                              />
+                              {beat.timeRange && (
+                                <span className="pp-optional-badge">{beat.timeRange}</span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              className="pp-btn-ghost pp-btn-xs"
+                              aria-expanded={isExpanded}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedBeats((prev) => ({
+                                  ...prev,
+                                  [beat.id]: !prev[beat.id],
+                                }));
+                              }}
+                            >
+                              {isExpanded ? (
+                                <ChevronDown size={12} aria-hidden="true" />
+                              ) : (
+                                <ChevronRight size={12} aria-hidden="true" />
+                              )}
+                              <span>Direction</span>
+                            </button>
+                          </div>
+
+                          <textarea
+                            className="pp-textarea pp-beat-spoken-input"
+                            rows={Math.max(2, Math.min(5, Math.ceil((beat.spokenText || "").length / 72)))}
+                            value={beat.spokenText}
+                            onChange={(e) => updateBeat(beat.id, { spokenText: e.target.value })}
+                            placeholder="Write spoken lines for this beat..."
+                          />
+
+                          {isExpanded && (
+                            <div className="pp-beat-drawer">
+                              <div className="pp-beat-cue-grid">
+                                <div className="pp-field">
+                                  <label className="pp-label">VO Tone / Delivery</label>
+                                  <input
+                                    type="text"
+                                    className="pp-input pp-input-xs"
+                                    value={beat.voCue || ""}
+                                    onChange={(e) => updateBeat(beat.id, { voCue: e.target.value })}
+                                    placeholder="Calm, drop volume, crisp pause..."
+                                  />
+                                </div>
+                                <div className="pp-field">
+                                  <label className="pp-label">Visual / B-Roll Shot</label>
+                                  <input
+                                    type="text"
+                                    className="pp-input pp-input-xs"
+                                    value={beat.visualCue || ""}
+                                    onChange={(e) =>
+                                      updateBeat(beat.id, { visualCue: e.target.value })
+                                    }
+                                    placeholder="Cut to screen recording / over-shoulder..."
+                                  />
+                                </div>
+                                <div className="pp-field">
+                                  <label className="pp-label">SFX / Cut Cue</label>
+                                  <input
+                                    type="text"
+                                    className="pp-input pp-input-xs"
+                                    value={beat.sfxCue || ""}
+                                    onChange={(e) => updateBeat(beat.id, { sfxCue: e.target.value })}
+                                    placeholder="Subtle pop, breath silence..."
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="pp-beat-actions-bar">
+                                <div className="pp-beat-ai-actions">
+                                  <button
+                                    type="button"
+                                    className="pp-btn-ghost pp-btn-xs"
+                                    onClick={() => handleRewriteBeat(beat, "tighten")}
+                                    disabled={busy}
+                                  >
+                                    {busy ? (
+                                      <Loader2 size={11} className="pp-spin" />
+                                    ) : (
+                                      <Sparkles size={11} />
+                                    )}
+                                    <span>Tighten</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="pp-btn-ghost pp-btn-xs"
+                                    onClick={() =>
+                                      handleRewriteBeat(
+                                        beat,
+                                        "restyle",
+                                        selectedNarrationStyle || blueprint.narration?.recommendedStyle
+                                      )
+                                    }
+                                    disabled={busy}
+                                  >
+                                    <RefreshCw size={11} />
+                                    <span>Change Tone</span>
+                                  </button>
+                                </div>
+
+                                <div className="pp-beat-order-actions">
+                                  <button
+                                    type="button"
+                                    className="pp-icon-btn"
+                                    disabled={idx === 0}
+                                    onClick={() => moveBeat(beat.id, -1)}
+                                    aria-label="Move beat up"
+                                  >
+                                    <ArrowUp size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="pp-icon-btn"
+                                    disabled={idx === beats.length - 1}
+                                    onClick={() => moveBeat(beat.id, 1)}
+                                    aria-label="Move beat down"
+                                  >
+                                    <ArrowDown size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="pp-icon-btn is-danger"
+                                    disabled={beats.length <= 1}
+                                    onClick={() => deleteBeat(beat.id)}
+                                    aria-label="Delete beat"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </motion.article>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-add-beat-btn"
+                      onClick={() => addBlankBeat(`Beat ${beats.length + 1}`, "")}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Add Beat</span>
+                    </button>
+                  </div>
+                ) : (
+                  /* CLEAN SCRIPT MODE */
+                  <article className="pp-card pp-glass pp-clean-script-card">
+                    <div className="pp-clean-script-head">
+                      <div className="pp-clean-metrics">
+                        <span>
+                          <strong>{cleanStats.words}</strong> words
+                        </span>
+                        <span>
+                          Est. <strong>{cleanStats.durationLabel}</strong> at {targetWpm} WPM
+                        </span>
+                      </div>
+                      <div className="pp-results-actions">
+                        <label className="pp-clipper-loop-check">
+                          <input
+                            type="checkbox"
+                            checked={showInlineCues}
+                            onChange={(e) => setShowInlineCues(e.target.checked)}
+                          />
+                          <span>Show [VO] / [VISUAL] cues</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="pp-btn-ghost pp-btn-xs"
+                          onClick={handleCopyCleanScript}
+                        >
+                          {copiedClean ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{copiedClean ? "Copied" : "Copy"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="pp-clean-script-body">
+                      {beats.map((b, i) => (
+                        <div key={b.id} className="pp-clean-beat-para">
+                          {showInlineCues && (b.voCue || b.visualCue) && (
+                            <div className="pp-clean-inline-cue">
+                              {b.voCue && <span>[VO: {b.voCue}]</span>}
+                              {b.visualCue && <span>[VISUAL: {b.visualCue}]</span>}
+                            </div>
+                          )}
+                          <p className={i === 0 ? "is-hook-para" : ""}>{b.spokenText}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                )}
+              </div>
+
+              {/* RIGHT ZONE (~35%): AI Director's Deck */}
+              <div
+                className={`pp-director-rail${
+                  mobilePane === "script" ? " is-hidden-mobile" : ""
+                }`}
+              >
+                <ScriptDirectorDeck
+                  blueprint={blueprint}
+                  activeBeatLabel={activeBeat?.label || "Beat 01"}
+                  selectedNarrationStyle={selectedNarrationStyle}
+                  restyleBusy={Boolean(activeBeat && beatBusyId === activeBeat.id)}
+                  checkedBroll={checkedBroll}
+                  onSelectNarrationStyle={(st) => setSelectedNarrationStyle(st)}
+                  onRetoneActiveBeat={(st) => {
+                    if (activeBeat) handleRewriteBeat(activeBeat, "restyle", st);
+                  }}
+                  onInsertVoChip={(chip) => {
+                    if (!activeBeat) return;
+                    const nextCue = activeBeat.voCue ? `${activeBeat.voCue} ${chip}` : chip;
+                    updateBeat(activeBeat.id, { voCue: nextCue });
+                    setExpandedBeats((prev) => ({ ...prev, [activeBeat.id]: true }));
+                    setNotice(`Added ${chip} to "${activeBeat.label}" direction.`);
+                  }}
+                  onInsertPatternInterrupt={(piText) => {
+                    addBlankBeat("Pattern Interrupt", piText, "Sudden angle / visual contrast");
+                    setCanvasMode("beats");
+                    setNotice("Inserted Pattern Interrupt beat.");
+                  }}
+                  onToggleBrollCheck={(id) =>
+                    setCheckedBroll((prev) => ({ ...prev, [id]: !prev[id] }))
+                  }
+                />
               </div>
             </div>
-          </div>
+          </>
+        )}
 
-          <div className="pp-script-metrics-bar">
-            <div className="pp-metric-chip">
-              <strong>{scriptMetrics.words}</strong> words total
-            </div>
-            <div className="pp-metric-chip">
-              Talking time: <strong>~{scriptMetrics.seconds} seconds</strong>
-            </div>
-            <div
-              className={`pp-metric-chip${
-                scriptMetrics.firstLineSec > 3.2 ? " is-warn" : " is-ok"
-              }`}
-            >
-              Opening sentence: <strong>{scriptMetrics.firstLineWords} words</strong> (~
-              {scriptMetrics.firstLineSec}s — aim for under 3s)
-            </div>
-          </div>
-
-          <textarea
-            className="pp-textarea pp-script-textarea"
-            rows={10}
-            value={scriptDraft}
-            onChange={(e) => {
-              setScriptDraft(e.target.value);
-              setSavedNotice("");
-            }}
-            placeholder="Write or paste your spoken script here—leave blank lines between sentences for easy reading..."
-          />
-
-          <div className="pp-script-footer">
-            <div className="pp-script-footer-left">
-              <button
-                type="button"
-                className="pp-btn-ghost"
-                onClick={handleSaveScript}
-                disabled={!scriptDraft.trim()}
-              >
-                <Check size={14} aria-hidden="true" />
-                <span>{selectedProjId ? "Save to Video" : "Save to Your Videos"}</span>
-              </button>
-              <button
-                type="button"
-                className="pp-btn-ghost"
-                onClick={() => onUseTemplateInAnalyzer(scriptDraft)}
-                disabled={!scriptDraft.trim()}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                <span>Check Idea</span>
-              </button>
-              {savedNotice && <span className="pp-saved-inline">{savedNotice}</span>}
-            </div>
-
-            <button
-              type="button"
-              className="pp-btn-primary"
-              onClick={() => setPrompterOpen(true)}
-              disabled={!scriptDraft.trim()}
-            >
-              <Clapperboard size={15} aria-hidden="true" />
-              <span>Start Teleprompter</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: Size & Time Rules */}
-      {tab === "specs" && (
-        <div className="pp-specs-grid">
-          {PLATFORM_SPECS.map((sp) => (
-            <article key={sp.platform} className="pp-card pp-glass">
-              <h2 className="pp-card-title">{sp.platform}</h2>
-              <dl className="pp-spec-list">
-                <div>
-                  <dt>Video Shape</dt>
-                  <dd>{sp.ratio}</dd>
-                </div>
-                <div>
-                  <dt>Best Length</dt>
-                  <dd>{sp.sweetSpot}</dd>
-                </div>
-                <div>
-                  <dt>Caption Cutoff</dt>
-                  <dd>{sp.fold}</dd>
-                </div>
-              </dl>
-              <p className="pp-body-text">{sp.notes}</p>
-            </article>
-          ))}
-        </div>
-      )}
-
-      <TeleprompterOverlay
-        isOpen={prompterOpen}
-        script={scriptDraft}
-        onClose={() => setPrompterOpen(false)}
-      />
-    </section>
+        <TeleprompterOverlay
+          isOpen={prompterOpen}
+          script={prompterText}
+          targetWpm={targetWpm}
+          onClose={() => setPrompterOpen(false)}
+        />
+      </section>
+    </MotionConfig>
   );
 }

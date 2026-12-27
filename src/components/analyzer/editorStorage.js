@@ -43,6 +43,7 @@ export async function saveEditorDraft(state) {
       stickers: state.stickers || [],
       markers: state.markers || [],
       transcriptWords: state.transcriptWords || [],
+      autoCaptions: state.autoCaptions || null,
       musicTrack: state.musicTrack
         ? (() => {
             const m = { ...state.musicTrack };

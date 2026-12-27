@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Captions,
   Download,
   Film,
   FolderPlus,
@@ -15,6 +16,15 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import {
+  CAPTION_POSITIONS,
+  CAPTION_PRESETS,
+  buildCaptionChunks,
+  getCaptionPreset,
+  sliceWordsForRange,
+} from "./captionPresets.js";
+import { renderCaptionFrame } from "./captionRenderer.js";
+import { extractAudioAndTranscribe } from "./transcribeClient.js";
 import {
   classifyVideoUrl,
   exportTrimmedVideo,
@@ -44,6 +54,8 @@ export default function ClipperView({
 }) {
   const fileInputRef = useRef(null);
   const videoRef = useRef(null);
+  const captionCanvasRef = useRef(null);
+  const captionRafRef = useRef(0);
   const abortExportRef = useRef(null);
   const objectUrlRef = useRef(null);
   const exportedUrlRef = useRef(null);
@@ -86,6 +98,13 @@ export default function ClipperView({
   const [exportedClip, setExportedClip] = useState(null);
   const [error, setError] = useState("");
 
+  // Word-level Auto Captions state (cached per loaded videoSource)
+  const [masterTranscript, setMasterTranscript] = useState(null);
+  const [transcribingCaptions, setTranscribingCaptions] = useState(false);
+  const [captionsEnabled, setCaptionsEnabled] = useState(false);
+  const [captionStyle, setCaptionStyle] = useState("shorts-pop");
+  const [captionPosition, setCaptionPosition] = useState("shorts-safe");
+
   const { ref: stageGlassRef, glassProps: stageGlassProps } = useLiquidGlass(0.16);
   const { ref: aiGlassRef, glassProps: aiGlassProps } = useLiquidGlass(0.18);
 
@@ -107,6 +126,7 @@ export default function ClipperView({
 
   useEffect(() => {
     return () => {
+      if (captionRafRef.current) cancelAnimationFrame(captionRafRef.current);
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
       if (exportedUrlRef.current) URL.revokeObjectURL(exportedUrlRef.current);
       if (abortExportRef.current) abortExportRef.current.abort();
@@ -137,6 +157,8 @@ export default function ClipperView({
     setExportedClip(null);
     setAiResult(null);
     setActiveClipIdx(null);
+    setMasterTranscript(null);
+    setCaptionsEnabled(false);
     setScanning(true);
     setScanProgress(0);
     try {
@@ -160,6 +182,8 @@ export default function ClipperView({
     setExportedClip(null);
     setAiResult(null);
     setActiveClipIdx(null);
+    setMasterTranscript(null);
+    setCaptionsEnabled(false);
 
     if (urlInfo.kind === "empty" || urlInfo.kind === "invalid") {
       setError("Enter a valid https:// YouTube, video file (.mp4/.webm), or content URL.");
@@ -274,6 +298,15 @@ export default function ClipperView({
         startSec,
         endSec,
         aspectMode,
+        captionConfig:
+          captionsEnabled && clipWords.length > 0
+            ? {
+                enabled: true,
+                words: clipWords,
+                styleId: captionStyle,
+                position: captionPosition,
+              }
+            : null,
         onProgress: setExportProgress,
         abortSignal: controller.signal,
       });
@@ -318,6 +351,153 @@ export default function ClipperView({
   const canAiAnalyze = Boolean(
     videoSource || urlLoaded || transcript.trim() || notes.trim() || titleInput.trim()
   );
+
+  const clipWords = useMemo(() => {
+    if (!masterTranscript?.words?.length) return [];
+    return sliceWordsForRange(masterTranscript.words, startSec, endSec);
+  }, [masterTranscript, startSec, endSec]);
+
+  const clipCaptionChunks = useMemo(() => {
+    if (!captionsEnabled || clipWords.length === 0) return [];
+    const presetMeta = getCaptionPreset(captionStyle);
+    return buildCaptionChunks(clipWords, {
+      maxWordsPerLine: presetMeta.defaultWordsPerLine,
+      maxCharsPerLine: presetMeta.defaultWordsPerLine <= 2 ? 14 : 24,
+    });
+  }, [captionsEnabled, clipWords, captionStyle]);
+
+  // Live animated word-level caption preview over Clipper player
+  useEffect(() => {
+    const canvas = captionCanvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+
+    const previewW = aspectMode === "original" ? videoSource?.width || 1280 : 720;
+    const previewH = aspectMode === "original" ? videoSource?.height || 720 : 1280;
+    if (canvas.width !== previewW) canvas.width = previewW;
+    if (canvas.height !== previewH) canvas.height = previewH;
+
+    const drawOverlay = () => {
+      ctx.clearRect(0, 0, previewW, previewH);
+      if (captionsEnabled && clipCaptionChunks.length > 0 && videoRef.current) {
+        const relTime = Math.max(0, (videoRef.current.currentTime || startSec) - startSec);
+        renderCaptionFrame(ctx, {
+          width: previewW,
+          height: previewH,
+          currentTime: relTime,
+          chunks: clipCaptionChunks,
+          styleId: captionStyle,
+          options: { position: captionPosition },
+        });
+      }
+    };
+
+    drawOverlay();
+    if (!playing || !captionsEnabled || clipCaptionChunks.length === 0) {
+      return undefined;
+    }
+
+    const tick = () => {
+      drawOverlay();
+      captionRafRef.current = requestAnimationFrame(tick);
+    };
+    captionRafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (captionRafRef.current) cancelAnimationFrame(captionRafRef.current);
+    };
+  }, [
+    playing,
+    captionsEnabled,
+    clipCaptionChunks,
+    captionStyle,
+    captionPosition,
+    aspectMode,
+    startSec,
+    currentTime,
+    videoSource?.width,
+    videoSource?.height,
+  ]);
+
+  async function handleGenerateClipperCaptions() {
+    if (!videoSource?.file) return;
+    // Reuse master Whisper transcript when already covering the current range
+    const coversCurrent =
+      masterTranscript &&
+      startSec >= (masterTranscript.windowStartSec ?? 0) - 0.5 &&
+      endSec <= (masterTranscript.windowEndSec ?? Infinity) + 0.5;
+
+    if (coversCurrent) {
+      setCaptionsEnabled((prev) => !prev);
+      return;
+    }
+
+    setError("");
+    setTranscribingCaptions(true);
+    try {
+      const fullFits = (videoSource.duration || 0) <= 360;
+      const winStart = fullFits ? 0 : Math.max(0, startSec - 15);
+      const winEnd = fullFits
+        ? Infinity
+        : Math.min(videoSource.duration || winStart + 350, Math.max(endSec + 15, winStart + 350));
+
+      const res = await extractAudioAndTranscribe(videoSource.file, {
+        startSec: winStart,
+        endSec: winEnd,
+        name: videoSource.name || "clip.wav",
+      });
+
+      const absWords = (res.words || []).map((w, idx) => {
+        const s = Number(((w.start ?? w.startSec ?? 0) + winStart).toFixed(2));
+        const e = Number(((w.end ?? w.endSec ?? s + 0.25) + winStart).toFixed(2));
+        return {
+          ...w,
+          id: w.id || `clip-master-${idx}`,
+          start: s,
+          end: Math.max(s + 0.08, e),
+          startSec: s,
+          endSec: Math.max(s + 0.08, e),
+        };
+      });
+
+      if (absWords.length === 0) {
+        setError("No spoken speech detected in this clip section.");
+        return;
+      }
+
+      setMasterTranscript({
+        words: absWords,
+        text: res.text || "",
+        windowStartSec: winStart,
+        windowEndSec: res.windowEndSec || (fullFits ? videoSource.duration : winEnd),
+      });
+      if (!transcript.trim() && res.text) {
+        setTranscript(res.text);
+      }
+      setCaptionsEnabled(true);
+    } catch (err) {
+      setError(err.message || "Could not generate Auto Captions.");
+    } finally {
+      setTranscribingCaptions(false);
+    }
+  }
+
+  function handleOpenCurrentRangeInEditor(rangeStart = startSec, rangeEnd = endSec) {
+    if (!onSendClipToEditor || !videoSource?.file) return;
+    const wordsForRange = masterTranscript?.words?.length
+      ? sliceWordsForRange(masterTranscript.words, rangeStart, rangeEnd)
+      : [];
+    onSendClipToEditor({
+      file: videoSource.file,
+      trimStart: rangeStart,
+      trimEnd: rangeEnd,
+      aspectId: aspectMode === "original" ? "16:9" : "9:16",
+      words: wordsForRange,
+      captionsEnabled: Boolean(captionsEnabled && wordsForRange.length > 0),
+      captionStyle,
+      captionPosition,
+    });
+  }
 
   return (
     <section className="pp-window" aria-label="Long Video and URL Clipper">
@@ -649,6 +829,13 @@ export default function ClipperView({
                     onTimeUpdate={handleVideoTimeUpdate}
                     onEnded={() => setPlaying(false)}
                   />
+                  {captionsEnabled && clipCaptionChunks.length > 0 && (
+                    <canvas
+                      ref={captionCanvasRef}
+                      className="pp-clipper-caption-canvas"
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
 
                 <div className="pp-clipper-controls">
@@ -716,6 +903,78 @@ export default function ClipperView({
                       />
                     </div>
                   </div>
+
+                  {/* Auto Captions Strip (reuses master Whisper transcript) */}
+                  {sourceMode === "upload" && videoSource?.file && (
+                    <div className="pp-clipper-autocap-bar">
+                      <button
+                        type="button"
+                        className={`pp-btn-ghost pp-btn-sm${captionsEnabled ? " is-active" : ""}`}
+                        onClick={handleGenerateClipperCaptions}
+                        disabled={transcribingCaptions}
+                      >
+                        {transcribingCaptions ? (
+                          <Loader2 size={13} className="pp-spin" aria-hidden="true" />
+                        ) : (
+                          <Captions size={13} aria-hidden="true" />
+                        )}
+                        <span>
+                          {transcribingCaptions
+                            ? "Transcribing..."
+                            : masterTranscript?.words?.length
+                              ? captionsEnabled
+                                ? "Auto Captions: On"
+                                : "Auto Captions: Off"
+                              : "1-Click Auto Captions"}
+                        </span>
+                      </button>
+
+                      {(captionsEnabled || masterTranscript?.words?.length > 0) && (
+                        <>
+                          <select
+                            aria-label="Caption preset style"
+                            className="pp-input pp-input-xs pp-clipper-cap-select"
+                            value={captionStyle}
+                            onChange={(e) => {
+                              setCaptionStyle(e.target.value);
+                              setCaptionsEnabled(true);
+                            }}
+                          >
+                            {CAPTION_PRESETS.map((cp) => (
+                              <option key={cp.id} value={cp.id}>
+                                {cp.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <div className="pp-pill-group">
+                            {CAPTION_POSITIONS.slice(0, 2).map((pos) => (
+                              <button
+                                key={pos.id}
+                                type="button"
+                                className={`pp-view-pill${captionPosition === pos.id ? " is-active" : ""}`}
+                                onClick={() => setCaptionPosition(pos.id)}
+                              >
+                                {pos.label}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      {onSendClipToEditor && (
+                        <button
+                          type="button"
+                          className="pp-btn-ghost pp-btn-sm"
+                          onClick={() => handleOpenCurrentRangeInEditor(startSec, endSec)}
+                          title="Open this trimmed range & captions directly in Video Editor"
+                        >
+                          <Scissors size={12} aria-hidden="true" />
+                          <span>Open in Editor</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pp-clipper-export-bar">
                     {exporting ? (
@@ -868,7 +1127,21 @@ export default function ClipperView({
                   <button
                     type="button"
                     className="pp-btn-ghost pp-btn-sm"
-                    onClick={() => onSendClipToEditor(exportedClip.file)}
+                    onClick={() =>
+                      onSendClipToEditor({
+                        file: exportedClip.file,
+                        aspectId: aspectMode === "original" ? "16:9" : "9:16",
+                        words: clipWords,
+                        captionsEnabled: Boolean(
+                          captionsEnabled && !exportedClip.captionsBurned && clipWords.length > 0
+                        ),
+                        captionStyle,
+                        captionPosition,
+                        note: exportedClip.captionsBurned
+                          ? "Opened exported clip (caption overlay turned off because captions were already burned into the export)."
+                          : undefined,
+                      })
+                    }
                   >
                     <Scissors size={13} aria-hidden="true" />
                     <span>Edit Video</span>
@@ -950,6 +1223,16 @@ export default function ClipperView({
                     >
                       <Scissors size={12} aria-hidden="true" />
                       <span>Load in Trimmer</span>
+                    </button>
+                  )}
+                  {sourceMode === "upload" && videoSource?.file && onSendClipToEditor && (
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-sm"
+                      onClick={() => handleOpenCurrentRangeInEditor(c.startSec, c.endSec)}
+                    >
+                      <Wand2 size={12} aria-hidden="true" />
+                      <span>Open in Editor</span>
                     </button>
                   )}
                   <button

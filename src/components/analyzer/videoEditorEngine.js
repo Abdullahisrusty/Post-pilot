@@ -1,5 +1,8 @@
 import { GIFEncoder, applyPalette, quantize } from "gifenc";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import { buildCaptionChunks, getCaptionPreset } from "./captionPresets.js";
+import { renderCaptionFrame } from "./captionRenderer.js";
+import { extractAudioAndTranscribe } from "./transcribeClient.js";
 import { formatDuration, formatFileSize } from "./videoUtils.js";
 
 export const CANVAS_PRESETS = [
@@ -1452,6 +1455,8 @@ export function renderEditorFrame({
   playDuration,
   overlays = [],
   stickers = [],
+  captionChunks = [],
+  autoCaptions = null,
   globalTime = 0,
   sourceTime = 0,
   showSafeZones = false,
@@ -1629,6 +1634,17 @@ export function renderEditorFrame({
   drawTextOverlays(ctx, outW, outH, overlays, globalTime, reactiveBoost);
   drawStickers(ctx, outW, outH, stickers, globalTime, reactiveBoost);
 
+  if (autoCaptions?.enabled && Array.isArray(captionChunks) && captionChunks.length > 0) {
+    renderCaptionFrame(ctx, {
+      width: outW,
+      height: outH,
+      currentTime: globalTime,
+      chunks: captionChunks,
+      styleId: autoCaptions.styleId || "shorts-pop",
+      options: autoCaptions,
+    });
+  }
+
   // Onion-skin match cut ghost frame
   if (onionSkinImg) {
     ctx.save();
@@ -1730,6 +1746,8 @@ async function exportAsGif({
   clips,
   overlays,
   stickers,
+  captionChunks,
+  autoCaptions,
   aspectId,
   resolution,
   totalDuration,
@@ -1772,6 +1790,8 @@ async function exportAsGif({
           playDuration: hit.segment.playDuration,
           overlays,
           stickers,
+          captionChunks,
+          autoCaptions,
           globalTime: t,
           sourceTime: hit.sourceTime,
           showSafeZones: false,
@@ -1942,6 +1962,8 @@ async function exportAsWebCodecsMp4({
   clips,
   overlays,
   stickers,
+  captionChunks,
+  autoCaptions,
   aspectId,
   resolution,
   fps,
@@ -2068,6 +2090,8 @@ async function exportAsWebCodecsMp4({
           playDuration: hit.segment.playDuration,
           overlays,
           stickers,
+          captionChunks,
+          autoCaptions,
           globalTime: t,
           sourceTime: hit.sourceTime,
           showSafeZones: false,
@@ -2181,6 +2205,8 @@ export async function exportEditedProject({
   clips,
   overlays = [],
   stickers = [],
+  transcriptWords = [],
+  autoCaptions = null,
   aspectId = "9:16",
   resolution = "1080p",
   fps = 30,
@@ -2199,11 +2225,27 @@ export async function exportEditedProject({
     throw new Error("Timeline is too short to export.");
   }
 
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    await document.fonts.ready.catch(() => {});
+  }
+
+  const activePreset = autoCaptions?.enabled ? getCaptionPreset(autoCaptions.styleId) : null;
+  const wordsCap = autoCaptions?.wordsPerLine || activePreset?.defaultWordsPerLine || 3;
+  const captionChunks =
+    autoCaptions?.enabled && Array.isArray(transcriptWords) && transcriptWords.length > 0
+      ? buildCaptionChunks(transcriptWords, {
+          maxWordsPerLine: wordsCap,
+          maxCharsPerLine: wordsCap <= 2 ? 14 : 24,
+        })
+      : [];
+
   if (format === "gif") {
     return exportAsGif({
       clips,
       overlays,
       stickers,
+      captionChunks,
+      autoCaptions,
       aspectId,
       resolution,
       totalDuration,
@@ -2219,6 +2261,8 @@ export async function exportEditedProject({
         clips,
         overlays,
         stickers,
+        captionChunks,
+        autoCaptions,
         aspectId,
         resolution,
         fps,
@@ -2442,6 +2486,8 @@ export async function exportEditedProject({
           playDuration: hit.segment.playDuration,
           overlays,
           stickers,
+          captionChunks,
+          autoCaptions,
           globalTime,
           sourceTime: hit.sourceTime,
           showSafeZones: false,
@@ -2467,80 +2513,15 @@ export async function exportEditedProject({
   });
 }
 
-function encodeFloat32ToWavBlob(samples, sampleRate = 16000) {
-  const numSamples = samples.length;
-  const buffer = new ArrayBuffer(44 + numSamples * 2);
-  const view = new DataView(buffer);
-
-  const writeStr = (off, str) => {
-    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
-  };
-
-  writeStr(0, "RIFF");
-  view.setUint32(4, 36 + numSamples * 2, true);
-  writeStr(8, "WAVE");
-  writeStr(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // mono
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, "data");
-  view.setUint32(40, numSamples * 2, true);
-
-  let offset = 44;
-  for (let i = 0; i < numSamples; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-    offset += 2;
-  }
-  return new Blob([buffer], { type: "audio/wav" });
-}
-
 /**
  * Extracts and resamples a clip's trimmed audio track to 16kHz mono WAV and
  * transcribes it via /api/transcribe (Groq Whisper) with word-level timestamps.
  */
 export async function transcribeClipWithWhisper(clip) {
   if (!clip?.file) throw new Error("Missing media file for transcription.");
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  if (!AudioCtx || !OfflineCtx) {
-    throw new Error("Web Audio API unavailable in this browser.");
-  }
-
-  const decodeCtx = new AudioCtx();
-  let decoded;
-  try {
-    const arr = await clip.file.arrayBuffer();
-    decoded = await decodeCtx.decodeAudioData(arr);
-  } finally {
-    decodeCtx.close?.().catch(() => {});
-  }
-
-  const startSec = Math.max(0, clip.trimStart ?? 0);
-  const endSec = Math.min(decoded.duration, clip.trimEnd ?? decoded.duration);
-  const spanSec = Math.min(360, Math.max(0.4, endSec - startSec));
-  const targetRate = 16000;
-  const outFrames = Math.max(1, Math.ceil(spanSec * targetRate));
-
-  const offline = new OfflineCtx(1, outFrames, targetRate);
-  const src = offline.createBufferSource();
-  src.buffer = decoded;
-  src.connect(offline.destination);
-  src.start(0, startSec, spanSec);
-  const rendered = await offline.startRendering();
-  const wavBlob = encodeFloat32ToWavBlob(rendered.getChannelData(0), targetRate);
-
-  const form = new FormData();
-  form.append("file", wavBlob, `${clip.name || "clip"}.wav`);
-
-  const res = await fetch("/api/transcribe", { method: "POST", body: form });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || "Whisper transcription failed.");
-  }
-  return data;
+  return extractAudioAndTranscribe(clip.file, {
+    startSec: clip.trimStart ?? 0,
+    endSec: clip.trimEnd ?? Infinity,
+    name: `${clip.name || "clip"}.wav`,
+  });
 }

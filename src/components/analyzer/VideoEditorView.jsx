@@ -49,6 +49,11 @@ import {
   transcribeClipWithWhisper,
 } from "./videoEditorEngine.js";
 import {
+  DEFAULT_AUTO_CAPTIONS_CONFIG,
+  buildCaptionChunks,
+  getCaptionPreset,
+} from "./captionPresets.js";
+import {
   clearEditorDraft,
   loadEditorDraft,
   loadEditorLayout,
@@ -92,6 +97,8 @@ function cloneEditorSnapshot(snap) {
     overlays: snap.overlays.map((o) => ({ ...o })),
     stickers: (snap.stickers || []).map((s) => ({ ...s })),
     markers: (snap.markers || []).map((m) => ({ ...m })),
+    transcriptWords: (snap.transcriptWords || []).map((w) => ({ ...w })),
+    autoCaptions: snap.autoCaptions ? { ...snap.autoCaptions } : { ...DEFAULT_AUTO_CAPTIONS_CONFIG },
     musicTrack: snap.musicTrack ? { ...snap.musicTrack } : null,
     aspectId: snap.aspectId,
     selectedClipId: snap.selectedClipId,
@@ -107,6 +114,8 @@ function serializeEditableSnapshot(snap) {
     overlays: snap.overlays,
     stickers: snap.stickers,
     markers: snap.markers,
+    transcriptWords: snap.transcriptWords || [],
+    autoCaptions: snap.autoCaptions || null,
     musicTrack: snap.musicTrack
       ? {
           name: snap.musicTrack.name,
@@ -193,6 +202,8 @@ export default function VideoEditorView({
     height: 1280,
     overlays: [],
     stickers: [],
+    captionChunks: [],
+    autoCaptions: null,
     showSafeZones: false,
     onionSkinImg: null,
   });
@@ -235,6 +246,7 @@ export default function VideoEditorView({
   const [markers, setMarkers] = useState([]);
   const [musicTrack, setMusicTrack] = useState(null);
   const [transcriptWords, setTranscriptWords] = useState([]);
+  const [autoCaptions, setAutoCaptions] = useState(() => ({ ...DEFAULT_AUTO_CAPTIONS_CONFIG }));
 
   // Branches
   const [branches, setBranches] = useState([]);
@@ -300,6 +312,16 @@ export default function VideoEditorView({
   const timeline = useMemo(() => computeTimelineMap(clips), [clips]);
   const totalDuration = timeline.totalDuration;
   const preset = CANVAS_PRESETS.find((p) => p.id === aspectId) || CANVAS_PRESETS[0];
+
+  const captionChunks = useMemo(() => {
+    if (!Array.isArray(transcriptWords) || transcriptWords.length === 0) return [];
+    const activePreset = getCaptionPreset(autoCaptions.styleId);
+    const wordsPerLine = autoCaptions.wordsPerLine || activePreset.defaultWordsPerLine || 3;
+    return buildCaptionChunks(transcriptWords, {
+      maxWordsPerLine: wordsPerLine,
+      maxCharsPerLine: wordsPerLine <= 2 ? 14 : 24,
+    });
+  }, [transcriptWords, autoCaptions.styleId, autoCaptions.wordsPerLine]);
 
   const selectedClip = clips.find((c) => c.id === selectedClipId) || clips[0] || null;
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) || overlays[0] || null;
@@ -375,6 +397,8 @@ export default function VideoEditorView({
     height: preset.height,
     overlays,
     stickers,
+    captionChunks,
+    autoCaptions,
     showSafeZones,
     onionSkinImg: prefs.onionSkin ? onionCacheRef.current.canvas : null,
   };
@@ -383,6 +407,8 @@ export default function VideoEditorView({
     overlays,
     stickers,
     markers,
+    transcriptWords,
+    autoCaptions,
     musicTrack,
     aspectId,
     selectedClipId: selectedClip?.id || null,
@@ -434,6 +460,7 @@ export default function VideoEditorView({
         stickers,
         markers,
         transcriptWords,
+        autoCaptions,
         musicTrack,
         branches,
         activeBranchId,
@@ -464,6 +491,7 @@ export default function VideoEditorView({
     branches,
     activeBranchId,
     selectedClipId,
+    autoCaptions,
   ]);
 
   const pruneUnusedMediaUrls = useCallback(
@@ -591,8 +619,16 @@ export default function VideoEditorView({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const { width, height, overlays: ovs, stickers: stk, showSafeZones: safe, onionSkinImg } =
-      renderParamsRef.current;
+    const {
+      width,
+      height,
+      overlays: ovs,
+      stickers: stk,
+      captionChunks: cChunks,
+      autoCaptions: cCfg,
+      showSafeZones: safe,
+      onionSkinImg,
+    } = renderParamsRef.current;
     if (!hit) {
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = "#090b10";
@@ -616,6 +652,8 @@ export default function VideoEditorView({
       playDuration: hit.segment.playDuration,
       overlays: ovs,
       stickers: stk,
+      captionChunks: cChunks,
+      autoCaptions: cCfg,
       globalTime: targetTime,
       sourceTime: hit.sourceTime,
       showSafeZones: safe,
@@ -754,25 +792,74 @@ export default function VideoEditorView({
     pendingSeekRef.current = null;
   }, []);
 
-  // Load external file sent from Clipper or Analyzer
+  // Load external file (or pre-captioned clip bundle) sent from Clipper or Analyzer
   useEffect(() => {
     if (!initialFile) return;
+    const payload =
+      initialFile instanceof File || initialFile instanceof Blob
+        ? { file: initialFile }
+        : initialFile;
+    if (!payload?.file) return;
+
     let cancelled = false;
     (async () => {
       setLoadingFiles(true);
       try {
-        const probed = await probeVideoFile(initialFile);
+        const probed = await probeVideoFile(payload.file);
         if (cancelled || !mountedRef.current) {
           URL.revokeObjectURL(probed.objectUrl);
           return;
         }
+
+        if (Number.isFinite(payload.trimStart)) {
+          probed.trimStart = Math.max(0, Math.min(payload.trimStart, probed.duration - 0.5));
+        }
+        if (Number.isFinite(payload.trimEnd) && payload.trimEnd > probed.trimStart + 0.3) {
+          probed.trimEnd = Math.min(probed.duration, payload.trimEnd);
+        }
+
         trackedClipUrlsRef.current.add(probed.objectUrl);
         commitHistorySnapshot();
         setMediaBin((prev) => [...prev, probed]);
         setClips((prev) => [...prev, { ...probed }]);
         setSelectedClipId(probed.id);
+        if (payload.aspectId) {
+          setAspectId(payload.aspectId);
+        }
+        if (Array.isArray(payload.words) && payload.words.length > 0) {
+          const syncedWords = payload.words.map((w, idx) => {
+            const start = Number(w.start ?? w.startSec ?? 0);
+            const end = Number(w.end ?? w.endSec ?? start + 0.25);
+            return {
+              id: w.id || `clip-w-${idx}`,
+              word: String(w.word || "").trim(),
+              start,
+              end,
+              startSec: start,
+              endSec: end,
+              deleted: false,
+            };
+          }).filter((w) => w.word);
+          setTranscriptWords(syncedWords);
+          setAutoCaptions((prev) => ({
+            ...prev,
+            enabled: payload.captionsEnabled !== undefined ? Boolean(payload.captionsEnabled) : true,
+            styleId: payload.captionStyle || prev.styleId,
+            position: payload.captionPosition || prev.position,
+          }));
+          if (payload.captionsEnabled) {
+            setInspectorTab("text");
+            setStudioMode("captions");
+          }
+        }
         onClearInitialFile?.();
-        pushToast(`Loaded ${probed.name}`, "success");
+        pushToast(
+          payload.note ||
+            (payload.words?.length
+              ? `Loaded ${probed.name} with synced word-level captions`
+              : `Loaded ${probed.name}`),
+          "success"
+        );
       } catch (err) {
         if (!cancelled && mountedRef.current) {
           pushToast(err.message || "Could not load video clip.", "error");
@@ -823,6 +910,8 @@ export default function VideoEditorView({
     aspectId,
     showSafeZones,
     prefs.onionSkin,
+    autoCaptions,
+    captionChunks,
   ]);
 
   useEffect(() => {
@@ -1015,6 +1104,8 @@ export default function VideoEditorView({
       setOverlays(snap.overlays);
       setStickers(snap.stickers || []);
       setMarkers(snap.markers || []);
+      setTranscriptWords(snap.transcriptWords || []);
+      if (snap.autoCaptions) setAutoCaptions(snap.autoCaptions);
       setMusicTrack(snap.musicTrack);
       setAspectId(snap.aspectId);
       setSelectedClipId(snap.selectedClipId);
@@ -1705,18 +1796,24 @@ export default function VideoEditorView({
         const res = await transcribeClipWithWhisper(c);
         const speed = Math.max(0.25, c.speed || 1);
         for (const w of res.words || []) {
+          const wStart = Number((seg.startAt + (w.start ?? w.startSec ?? 0) / speed).toFixed(2));
+          const wEnd = Number((seg.startAt + (w.end ?? w.endSec ?? (w.start ?? 0) + 0.25) / speed).toFixed(2));
           allWords.push({
             ...w,
-            id: `${c.id}-${w.id}`,
-            startSec: Number((seg.startAt + w.startSec / speed).toFixed(2)),
-            endSec: Number((seg.startAt + w.endSec / speed).toFixed(2)),
+            id: `${c.id}-${w.id || allWords.length}`,
+            start: wStart,
+            end: Math.max(wStart + 0.08, wEnd),
+            startSec: wStart,
+            endSec: Math.max(wStart + 0.08, wEnd),
             deleted: false,
           });
         }
         for (const s of res.segments || []) {
+          const sStart = Number((seg.startAt + (s.start ?? s.startSec ?? 0) / speed).toFixed(2));
+          const sEnd = Number((seg.startAt + (s.end ?? s.endSec ?? (s.start ?? 0) + 1.5) / speed).toFixed(2));
           allSegments.push({
-            startSec: Number((seg.startAt + s.startSec / speed).toFixed(2)),
-            endSec: Number((seg.startAt + s.endSec / speed).toFixed(2)),
+            startSec: sStart,
+            endSec: Math.max(sStart + 0.2, sEnd),
             text: s.text,
           });
         }
@@ -1747,15 +1844,27 @@ export default function VideoEditorView({
 
   async function handleGenerateAutoCaptions() {
     if (clips.length === 0) return;
-    setAiBusy("Transcribing speech & timing captions...");
+    setAiBusy("Transcribing speech & building word captions...");
     try {
       const whisper = await runWhisperAcrossTimeline();
       if (whisper.words.length > 0) {
+        commitHistorySnapshot();
         setTranscriptWords(whisper.words);
+        setAutoCaptions((prev) => ({
+          ...prev,
+          enabled: true,
+        }));
+        setInspectorTab("text");
+        setStudioMode("captions");
+        pushToast(
+          `Generated ${whisper.words.length} word-synced captions! Switch presets or click any word to edit.`,
+          "success"
+        );
+        return;
       }
 
+      // Fallback when video has no speech audio detected
       let generatedSegments = whisper.segments || [];
-
       if (generatedSegments.length === 0) {
         const slots = [];
         for (const seg of timeline.segments) {
@@ -1809,27 +1918,51 @@ export default function VideoEditorView({
       }
 
       commitHistorySnapshot();
-      const created = generatedSegments.map((g, i) => ({
-        id: `cap-${Date.now()}-${i}`,
-        text: g.text,
-        startSec: Number(g.startSec.toFixed(2)),
-        endSec: Number(Math.max(g.startSec + 0.5, g.endSec).toFixed(2)),
-        xPct: 50,
-        yPct: 74,
-        fontSize: 38,
-        font: "Impact",
-        animation: "pop",
-        style: "outline",
-        textColor: "#facc15",
-        bgColor: "#09090b",
-        opacity: 1,
-      }));
-      setOverlays((prev) => [...prev, ...created]);
+      const interpolatedWords = [];
+      for (const seg of generatedSegments) {
+        const tokens = String(seg.text || "").trim().split(/\s+/).filter(Boolean);
+        if (tokens.length === 0) continue;
+        const step = Math.max(0.15, (seg.endSec - seg.startSec) / tokens.length);
+        tokens.forEach((tok, idx) => {
+          const s = Number((seg.startSec + idx * step).toFixed(2));
+          const e = Number(Math.max(s + 0.1, seg.startSec + (idx + 1) * step).toFixed(2));
+          interpolatedWords.push({
+            id: `fb-${Date.now()}-${interpolatedWords.length}`,
+            word: tok,
+            start: s,
+            end: e,
+            startSec: s,
+            endSec: e,
+            deleted: false,
+          });
+        });
+      }
+      setTranscriptWords(interpolatedWords);
+      setAutoCaptions((prev) => ({ ...prev, enabled: true }));
       setInspectorTab("text");
-      pushToast(`Generated ${created.length} timed captions (click to edit text!)`, "success");
+      setStudioMode("captions");
+      pushToast(`Generated ${interpolatedWords.length} animated caption words`, "success");
     } finally {
       setAiBusy("");
     }
+  }
+
+  function handleUpdateAutoCaptions(patch, continuous = false) {
+    if (continuous) {
+      if (transactionBaseRef.current) transactionDirtyRef.current = true;
+    } else {
+      commitHistorySnapshot();
+    }
+    setAutoCaptions((prev) => ({ ...prev, ...patch }));
+  }
+
+  function handleUpdateTranscriptWord(wordId, nextWordText) {
+    const clean = String(nextWordText || "").trim();
+    if (!clean) return;
+    commitHistorySnapshot();
+    setTranscriptWords((prev) =>
+      prev.map((w) => (w.id === wordId ? { ...w, word: clean } : w))
+    );
   }
 
   async function handleTranslateCaptions(targetLanguage) {
@@ -2616,6 +2749,8 @@ export default function VideoEditorView({
             clips,
             overlays,
             stickers,
+            transcriptWords,
+            autoCaptions,
             aspectId: t.aspectId,
             resolution: exportResolution,
             fps: exportFps,
@@ -2637,6 +2772,8 @@ export default function VideoEditorView({
           clips,
           overlays,
           stickers,
+          transcriptWords,
+          autoCaptions,
           aspectId,
           resolution: exportResolution,
           fps: exportFps,
@@ -3058,6 +3195,9 @@ export default function VideoEditorView({
                 setStickers(recoverableDraft.stickers || []);
                 setMarkers(recoverableDraft.markers || []);
                 setTranscriptWords(recoverableDraft.transcriptWords || []);
+                if (recoverableDraft.autoCaptions) {
+                  setAutoCaptions(recoverableDraft.autoCaptions);
+                }
                 setMusicTrack(recoverableDraft.musicTrack || null);
                 setBranches(recoverableDraft.branches || []);
                 setActiveBranchId(recoverableDraft.activeBranchId || "main");
@@ -3502,6 +3642,13 @@ export default function VideoEditorView({
               }}
               onDeleteOverlay={deleteOverlay}
               onTranslateCaptions={handleTranslateCaptions}
+              autoCaptions={autoCaptions}
+              captionChunks={captionChunks}
+              transcriptWords={transcriptWords}
+              transcribingCaptions={Boolean(aiBusy)}
+              onGenerateAutoCaptions={handleGenerateAutoCaptions}
+              onUpdateAutoCaptions={handleUpdateAutoCaptions}
+              onUpdateTranscriptWord={handleUpdateTranscriptWord}
               onAddSticker={(presetItem) => handleAddStickerAt(playheadRef.current, presetItem)}
               onSelectSticker={setSelectedStickerId}
               onUpdateSticker={(patch, cont) => {
