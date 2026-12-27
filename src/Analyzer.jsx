@@ -180,6 +180,12 @@ export default function Analyzer() {
   const [publishTarget, setPublishTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [authUser, setAuthUser] = useState(null);
+  const [planPolicy, setPlanPolicy] = useState({
+    plan: "free",
+    maxConnectedPlatforms: 1,
+    maxExportResolution: "1080p",
+    watermark: false,
+  });
   const [authOpen, setAuthOpen] = useState(false);
   const [authReason, setAuthReason] = useState("");
   const [pendingView, setPendingView] = useState(null);
@@ -269,6 +275,13 @@ export default function Analyzer() {
       try {
         const res = await fetch("/api/auth");
         const data = await res.json().catch(() => ({}));
+        if (!cancelled && data.planPolicy) {
+          setPlanPolicy(data.planPolicy);
+          setSettings((prev) => ({
+            ...prev,
+            selectedPlanId: data.planPolicy.effectivePlan === "pro" ? "pro" : "free",
+          }));
+        }
         if (!cancelled && data.authenticated && data.user) {
           setAuthUser(data.user);
           await hydrateCloudWorkspace();
@@ -923,12 +936,12 @@ export default function Analyzer() {
               <section className="pp-hero pp-hero-grid">
                 <div className="pp-hero-copy">
                   <div className="pp-hero-kicker-row">
-                    <span className="pp-section-eyebrow">Check Idea → Cut &amp; Caption → Flip-Publish</span>
+                    <span className="pp-section-eyebrow">Idea Truth → Script Director → Captions → Flip-Publish</span>
                   </div>
-                  <h1 className="pp-title">Know before you post.</h1>
+                  <h1 className="pp-title">Know before you record.</h1>
                   <p className="pp-subtitle">
-                    Type your video idea or upload a clip before posting. We check if your opening
-                    hooks viewers, suggest matching music, estimate views, and tell you what to fix.
+                    Check live YouTube outlier signals against your channel, lock in a tight hook
+                    and shot plan, cut locally with word-level captions, and flip-publish in one pass.
                   </p>
                 </div>
 
@@ -1051,6 +1064,7 @@ export default function Analyzer() {
                     <VideoEditorView
                       isVisible={activeView === "editor"}
                       initialFile={editorFile}
+                      maxExportResolution={planPolicy?.maxExportResolution || "1080p"}
                       onClearInitialFile={() => setEditorFile(null)}
                       onSendToAnalyzer={handleSendClipToAnalyzer}
                       onPublishVideo={(payload) => setPublishTarget(payload)}

@@ -5,54 +5,51 @@ import { useLiquidGlass } from "./useLiquidGlass.js";
 const PLANS = [
   {
     id: "free",
-    name: "Starter",
-    badge: "Included",
+    name: "Free",
+    badge: "Clean 1080p",
     monthlyPrice: 0,
     annualPrice: 0,
-    description: "Complete local creator studio included in PostPilot.",
+    description: "Everything you need to test ideas, write scripts, caption Shorts, and publish cleanly.",
     features: [
-      "Pre-publish idea & blunt verdict engine",
-      "Browser Clip Pulse Map & dead-air detector",
-      "Multi-track Video Editor (MP4 / WebM / GIF, LUTs, Keyframes)",
-      "Cloudflare D1 workspace sync & calendar planner",
+      "Clean 1080p exports — zero watermarks",
+      "10 live YouTube idea checks / day (3 signed out)",
+      "15 min / month Shorts word-level auto captions",
+      "5 Script & Production blueprints / month",
+      "1 connected platform · 5 publishes / month",
     ],
   },
   {
     id: "pro",
-    name: "Creator Pro",
-    badge: "Recommended",
+    name: "Pro",
+    badge: "Founding Creator",
     highlighted: true,
-    monthlyPrice: 12,
-    annualPrice: 9,
-    description: "Built for daily short-form creators scaling across Reels, Shorts & Facebook.",
+    monthlyPrice: 19,
+    annualPrice: 14,
+    foundingNote: "Founding Creator — Lock $9/mo for life (first 50 creators)",
+    description: "For daily creators shipping across YouTube, Instagram, and Facebook in 4K.",
     features: [
-      "Everything in Starter, plus unlimited A/B runs",
-      "Groq Whisper speech transcription & caption translation",
-      "YouTube, Instagram & Facebook account connections (D1 & OAuth)",
-      "AI Command Bar (Ctrl+K) & One-Tap Viral Short maker",
-    ],
-  },
-  {
-    id: "studio",
-    name: "Studio",
-    badge: "Teams",
-    monthlyPrice: 29,
-    annualPrice: 23,
-    description: "For agencies and multi-channel editing teams.",
-    features: [
-      "Everything in Creator Pro",
-      "Multi-Export batch (16:9 + 9:16 + 4:5 at once)",
-      "Timeline Branches & version comparisons",
-      "Priority Groq AI throughput",
+      "4K local exports — zero watermarks",
+      "300 min / month Shorts word-level auto captions",
+      "100 live YouTube outlier checks / day",
+      "100 Script & Production blueprints / month",
+      "Unlimited Flip-Publish across YouTube, Instagram & Facebook",
     ],
   },
 ];
 
 /**
- * Subscription & plan management modal persisted in workspace settings / D1.
+ * Clean binary Free vs. Pro plans modal with Monthly / Yearly toggle
+ * and Founding Creator early-access state (no fake billing checkout).
  */
-export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onClose }) {
+export default function PricingModal({ isOpen, selectedPlanId, onClose }) {
   const [billing, setBilling] = useState("annual"); // 'monthly' | 'annual'
+  const [foundingNoted, setFoundingNoted] = useState(() => {
+    try {
+      return localStorage.getItem("postpilot_founding_waitlist_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [notice, setNotice] = useState("");
   const { ref: glassRef, glassProps } = useLiquidGlass(0.22);
 
@@ -68,14 +65,18 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
 
   if (!isOpen) return null;
 
-  function handleChoose(plan) {
-    onSelectPlan(plan.id);
-    if (plan.id === "free") {
-      setNotice("Starter (Free) plan is active in your workspace.");
-      return;
+  const isProActive = selectedPlanId === "pro" || selectedPlanId === "studio";
+
+  function handleProInterest() {
+    try {
+      localStorage.setItem("postpilot_founding_waitlist_v1", "1");
+    } catch {
+      // Ignore storage failures
     }
-    const rate = billing === "annual" ? `$${plan.annualPrice}/mo (billed yearly)` : `$${plan.monthlyPrice}/mo`;
-    setNotice(`${plan.name} (${rate}) selected and saved to your workspace.`);
+    setFoundingNoted(true);
+    setNotice(
+      "Founding Creator ($9/mo lock) early-access spot noted for your workspace. Billing opens soon — no card or charge today."
+    );
   }
 
   return (
@@ -96,10 +97,10 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
             </span>
             <div>
               <h2 id="pp-pricing-title" className="pp-modal-title">
-                PostPilot Plans
+                Post Pilot Plans
               </h2>
               <span className="pp-stub-status">
-                All studio &amp; AI features unlocked locally · billing tier saved to workspace
+                Free exports stay clean at 1080p with zero watermarks · Pro unlocks 4K &amp; unlimited Flip-Publish
               </span>
             </div>
           </div>
@@ -128,8 +129,8 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
               className={`pp-billing-btn${billing === "annual" ? " is-active" : ""}`}
               onClick={() => setBilling("annual")}
             >
-              <span>Annual</span>
-              <span className="pp-save-tag">Save 25%</span>
+              <span>Yearly</span>
+              <span className="pp-save-tag">Save 26%</span>
             </button>
           </div>
         </div>
@@ -137,7 +138,8 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
         <div className="pp-pricing-grid">
           {PLANS.map((plan) => {
             const price = billing === "annual" ? plan.annualPrice : plan.monthlyPrice;
-            const isCurrent = selectedPlanId === plan.id;
+            const isCurrent =
+              (plan.id === "free" && !isProActive) || (plan.id === "pro" && isProActive);
 
             return (
               <section
@@ -162,9 +164,18 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
                   <div className="pp-plan-price-row">
                     <span className="pp-plan-price">${price}</span>
                     <span className="pp-plan-period">
-                      {price === 0 ? "forever" : "/ month"}
+                      {price === 0
+                        ? "/ month forever"
+                        : billing === "annual"
+                          ? "/ month · billed yearly"
+                          : "/ month"}
                     </span>
                   </div>
+
+                  {plan.foundingNote && (
+                    <div className="pp-founding-pill">{plan.foundingNote}</div>
+                  )}
+
                   <p className="pp-plan-desc">{plan.description}</p>
                 </div>
 
@@ -177,19 +188,27 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
                   ))}
                 </ul>
 
-                <button
-                  type="button"
-                  className={
-                    plan.highlighted ? "pp-btn-primary pp-plan-cta" : "pp-btn-ghost pp-plan-cta"
-                  }
-                  onClick={() => handleChoose(plan)}
-                >
-                  {isCurrent
-                    ? "Current Plan"
-                    : plan.id === "free"
-                      ? "Switch to Free"
-                      : `Activate ${plan.name}`}
-                </button>
+                {plan.id === "free" ? (
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-plan-cta"
+                    onClick={onClose}
+                  >
+                    {isCurrent ? "Active Free Plan" : "Continue on Free"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pp-btn-primary pp-plan-cta"
+                    onClick={handleProInterest}
+                  >
+                    {isCurrent
+                      ? "Pro Active"
+                      : foundingNoted
+                        ? "Founding Spot Noted ($9/mo lock)"
+                        : "Claim Founding Creator ($9/mo)"}
+                  </button>
+                )}
               </section>
             );
           })}
@@ -202,8 +221,8 @@ export default function PricingModal({ isOpen, selectedPlanId, onSelectPlan, onC
         )}
 
         <p className="pp-setting-sub" style={{ marginTop: 12, textAlign: "center" }}>
-          All prices shown in USD before checkout. Any applicable taxes (such as GST) are shown
-          clearly before payment — no hidden charges. Cancel anytime; see our{" "}
+          Shown in USD. Taxes (such as GST) are displayed before checkout once billing launches — no
+          hidden charges. See our{" "}
           <a href="/refund-policy" target="_blank" rel="noopener noreferrer">
             Refund &amp; Cancellation Policy
           </a>

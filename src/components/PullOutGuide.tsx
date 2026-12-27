@@ -17,45 +17,45 @@ interface GuidePanelData {
 const GUIDE_PANELS: GuidePanelData[] = [
   {
     step: "01",
-    label: "01 · Check Idea & Scripts",
+    label: "01 · Idea Truth",
     description:
-      "Test any video idea or clip for free before filming—get an honest hook & views verdict, AI viral scripts, and a spotlight Teleprompter.",
+      "Real YouTube outlier and channel-fit signals before you record—know whether to Post, Pivot, or Skip.",
     paperBg: "#F6F5F1",
     creaseGradient:
       "linear-gradient(180deg, rgba(255,255,255,0.65) 0%, rgba(246,245,241,0) 52%, rgba(15,23,42,0.05) 100%)",
   },
   {
     step: "02",
-    label: "02 · Your Videos & AI Titles",
+    label: "02 · Interactive Script Director",
     description:
-      "Upload your videos into Your Projects and tap the Post Pilot AI icon—it listens to your clip's audio to write accurate titles, descriptions & hashtags.",
+      "Tailored hooks, narration & voiceover direction, retention checkpoints, and B-roll shot lists without walls of text.",
     paperBg: "#EAE9E2",
     creaseGradient:
       "linear-gradient(180deg, rgba(15,23,42,0.06) 0%, rgba(234,233,226,0) 48%, rgba(255,255,255,0.5) 100%)",
   },
   {
     step: "03",
-    label: "03 · Clip & Pro Video Editor",
+    label: "03 · Instant Local Cuts & Shorts Captions",
     description:
-      "Pull viral moments from long recordings and edit on a 4K multi-track timeline with Whisper captions, a pull-out CD music tray, and live MPC SFX pads.",
+      "Word-level animated captions and browser exports in clean 1080p or 4K—zero upload wait, zero watermarks.",
     paperBg: "#F6F5F1",
     creaseGradient:
       "linear-gradient(180deg, rgba(255,255,255,0.65) 0%, rgba(246,245,241,0) 52%, rgba(15,23,42,0.05) 100%)",
   },
   {
     step: "04",
-    label: "04 · Calendar & Reach Stats",
+    label: "04 · Calendar & Teleprompter",
     description:
-      "Schedule drafts onto your visual posting Calendar, inspect retention drop-off curves, and estimate projected views & engagement.",
+      "Schedule drafts on your calendar, film cleanly with the WPM-synced teleprompter, and inspect channel metrics.",
     paperBg: "#EAE9E2",
     creaseGradient:
       "linear-gradient(180deg, rgba(15,23,42,0.06) 0%, rgba(234,233,226,0) 48%, rgba(255,255,255,0.5) 100%)",
   },
   {
     step: "05",
-    label: "05 · Connect Your Platforms",
+    label: "05 · One-Flip Publish",
     description:
-      "Link YouTube, Instagram, and Facebook via official OAuth 2.0 to publish Shorts and Reels everywhere simultaneously in one click.",
+      "Push to YouTube, Instagram, and Facebook from one studio with direct resumable and chunked uploads.",
     paperBg: "#F6F5F1",
     creaseGradient:
       "linear-gradient(180deg, rgba(255,255,255,0.65) 0%, rgba(246,245,241,0) 52%, rgba(15,23,42,0.05) 100%)",

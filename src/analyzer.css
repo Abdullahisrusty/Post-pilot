@@ -3394,7 +3394,7 @@ button.pp-finding-pill:hover {
 /* Pricing / Pay Modal — Watery Foggy Glass Card */
 .pp-pricing-modal {
   width: 100%;
-  max-width: 820px;
+  max-width: 740px;
   max-height: 92vh;
   overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, 0.32);
@@ -3476,8 +3476,22 @@ button.pp-finding-pill:hover {
 
 .pp-pricing-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+
+.pp-founding-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 10px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-high-border);
+  background: var(--status-high-bg);
+  color: var(--status-high-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .pp-plan-card {

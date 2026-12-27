@@ -73,7 +73,7 @@ export default function AppMenuDrawer({
 
   const isDark = settings.theme !== "light";
   const planLabel =
-    selectedPlanId === "pro" ? "Creator Pro" : selectedPlanId === "studio" ? "Studio" : "Free Plan";
+    selectedPlanId === "pro" || selectedPlanId === "studio" ? "Pro Plan" : "Free Plan";
 
   return (
     <div

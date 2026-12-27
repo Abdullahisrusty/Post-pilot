@@ -170,6 +170,7 @@ function sliceRangesOutOfClip(clip, removeRanges) {
 export default function VideoEditorView({
   isVisible = true,
   initialFile = null,
+  maxExportResolution = "1080p",
   onClearInitialFile,
   onSendToAnalyzer,
   onPublishVideo,
@@ -2720,6 +2721,18 @@ export default function VideoEditorView({
 
   // Single or Multi-Export Handler
   async function handleExport(batchMulti = false) {
+    if (exportResolution === "4k" && maxExportResolution !== "4k") {
+      window.dispatchEvent(
+        new CustomEvent("pp:open-pricing", {
+          detail: {
+            reason:
+              "4K export requires Pro. Free exports are clean at 1080p with zero watermarks.",
+          },
+        })
+      );
+      setExportResolution("1080p");
+      return;
+    }
     pausePlayback();
     setShowExportPanel(false);
     setExporting(true);
@@ -3119,11 +3132,27 @@ export default function VideoEditorView({
                       <select
                         className="pp-input pp-input-xs"
                         value={exportResolution}
-                        onChange={(e) => setExportResolution(e.target.value)}
+                        onChange={(e) => {
+                          const nextRes = e.target.value;
+                          if (nextRes === "4k" && maxExportResolution !== "4k") {
+                            window.dispatchEvent(
+                              new CustomEvent("pp:open-pricing", {
+                                detail: {
+                                  reason:
+                                    "4K export requires Pro. Free exports include clean 1080p with zero watermarks.",
+                                },
+                              })
+                            );
+                            return;
+                          }
+                          setExportResolution(nextRes);
+                        }}
                       >
                         {EXPORT_RESOLUTIONS.map((r) => (
                           <option key={r.id} value={r.id}>
-                            {r.label}
+                            {r.id === "4k" && maxExportResolution !== "4k"
+                              ? `${r.label} (Pro)`
+                              : r.label}
                           </option>
                         ))}
                       </select>

@@ -122,6 +122,17 @@ function LinkAccountModal({
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
+        if (res.status === 402 || data.code === "upgrade_required") {
+          window.dispatchEvent(
+            new CustomEvent("pp:open-pricing", {
+              detail: {
+                reason:
+                  data.error ||
+                  "Free plan includes 1 connected platform. Upgrade to Pro for unlimited Flip-Publish.",
+              },
+            })
+          );
+        }
         setOauthState({
           loading: false,
           configured: Boolean(data.configured),
@@ -180,6 +191,17 @@ function LinkAccountModal({
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: {
+              reason:
+                data.error ||
+                "Free plan includes 1 connected platform. Upgrade to Pro for unlimited Flip-Publish.",
+            },
+          })
+        );
+      }
       if (!res.ok) {
         throw new Error(data.error || "Could not save platform connection.");
       }

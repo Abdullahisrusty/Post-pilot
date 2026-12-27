@@ -1,4 +1,5 @@
 import { ensureD1Schema } from "../lib/db.js";
+import { getUserPlanPolicy } from "../lib/entitlements.js";
 import {
   SESSION_COOKIE_NAME,
   createUserSession,
@@ -24,11 +25,21 @@ function normalizeEmail(raw) {
 
 export async function onRequestGet({ request, env }) {
   if (!env?.DB) {
-    return jsonResponse({ authenticated: false, user: null, dbReady: false });
+    return jsonResponse({
+      authenticated: false,
+      user: null,
+      planPolicy: getUserPlanPolicy(null, env),
+      dbReady: false,
+    });
   }
   await ensureD1Schema(env);
   const user = await getSessionUser(request, env);
-  return jsonResponse({ authenticated: Boolean(user), user, dbReady: true });
+  return jsonResponse({
+    authenticated: Boolean(user),
+    user,
+    planPolicy: getUserPlanPolicy(user, env),
+    dbReady: true,
+  });
 }
 
 export async function onRequestPost({ request, env }) {

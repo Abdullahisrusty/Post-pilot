@@ -34,7 +34,7 @@ export default function GetStarted() {
       setAuthNotice(authErr);
       window.history.replaceState({}, "", window.location.pathname);
     }
-    document.title = `${BRAND_NAME} — Plan, clip, film & grow`;
+    document.title = `${BRAND_NAME} — Idea Truth, Script Director, Captions & Flip-Publish`;
   }, [navigate]);
 
   const goToStudio = () => {
@@ -72,7 +72,7 @@ export default function GetStarted() {
             className="flex flex-col items-center"
           >
             <p className="mb-1.5 text-[clamp(0.75rem,1.05vw,0.92rem)] font-bold tracking-[0.22em] text-[#0E2032] uppercase sm:mb-2">
-              Plan · Clip · Film · Grow
+              Idea Truth · Script Director · Captions · Flip-Publish
             </p>
             <h1 className="pp-hero-single-wordmark">{BRAND_NAME}</h1>
           </motion.div>

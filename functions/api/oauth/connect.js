@@ -1,5 +1,6 @@
 import { ensureD1Schema } from "../../lib/db.js";
 import { getSessionUser } from "../../lib/auth.js";
+import { checkPlatformConnectionQuota } from "../../lib/entitlements.js";
 import { checkRateLimit, cleanupExpiredRows, getClientIp, jsonResponse } from "../../lib/http.js";
 
 const GOOGLE_AUTH_SENTINEL_USER = "__google_auth__";
@@ -127,6 +128,9 @@ export async function onRequestGet({ request, env }) {
       401
     );
   }
+
+  const connQuota = await checkPlatformConnectionQuota(env, user, platform);
+  if (!connQuota.ok) return connQuota.response;
 
   if (!configured || !env?.DB) {
     return jsonResponse({

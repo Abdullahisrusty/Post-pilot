@@ -1,5 +1,6 @@
 import { ensureD1Schema } from "../lib/db.js";
 import { getSessionUser } from "../lib/auth.js";
+import { checkAiEntitlement } from "../lib/entitlements.js";
 import { checkRateLimit, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
 import { getValidAccessToken, translatePlatformError } from "../lib/oauthTokens.js";
 
@@ -524,6 +525,9 @@ export async function onRequestPost({ request, env }) {
     const body = await parseJsonBody(request, 64 * 1024);
     if (!body) return jsonResponse({ error: "Invalid JSON metadata." }, 400);
 
+    const ent = await checkAiEntitlement(request, env, { feature: "publish", requireAuth: true });
+    if (!ent.ok) return ent.response;
+
     const conn = await env.DB.prepare(
       `SELECT id, platform, oauth_access_token, oauth_refresh_token, oauth_expires_at
        FROM platform_connections WHERE user_id = ? AND platform = 'youtube'`
@@ -725,6 +729,24 @@ export async function onRequestPost({ request, env }) {
   platforms = platforms.filter((p) => p === "youtube" || p === "instagram" || p === "facebook");
   if (platforms.length === 0) {
     return jsonResponse({ error: "Select at least one platform to publish." }, 400);
+  }
+
+  const ent = await checkAiEntitlement(request, env, { feature: "publish", requireAuth: true });
+  if (!ent.ok) return ent.response;
+
+  if (
+    !ent.policy.betaUnlimited &&
+    platforms.length > ent.policy.maxConnectedPlatforms
+  ) {
+    return jsonResponse(
+      {
+        error:
+          "Free plan publishes to 1 platform at a time. Upgrade to Pro for unlimited Flip-Publish across YouTube, Instagram, and Facebook.",
+        code: "upgrade_required",
+        feature: "publish",
+      },
+      402
+    );
   }
 
   const rows = await env.DB.prepare(

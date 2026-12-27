@@ -196,13 +196,15 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429, rateLimitHeaders(rl));
   }
 
-  const ent = await checkAiEntitlement(request, env, { feature: "script_writer", requireAuth: true });
-  if (!ent.ok) return ent.response;
-
   const body = await parseJsonBody(request);
   if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
 
   const mode = String(body.mode || "blueprint").trim().toLowerCase();
+  const ent = await checkAiEntitlement(request, env, {
+    feature: mode === "hooks_only" || mode === "rewrite_beat" ? "script_edit" : "script_writer",
+    requireAuth: true,
+  });
+  if (!ent.ok) return ent.response;
   const topic = String(body.topic || "").trim();
   const format = body.format === "long" ? "long" : "short";
   const narrationStyle = String(body.narrationStyle || body.tone || "").trim();

@@ -1,4 +1,6 @@
 import { checkAiEntitlement } from "../lib/entitlements.js";
+import { getSessionUser } from "../lib/auth.js";
+import { ensureD1Schema } from "../lib/db.js";
 import { checkRateLimit, getClientIp, jsonResponse, rateLimitHeaders } from "../lib/http.js";
 
 function roundTime(value) {
@@ -121,8 +123,14 @@ export async function onRequestPost({ request, env }) {
     );
   }
 
-  const ent = await checkAiEntitlement(request, env, { feature: "transcribe", requireAuth: true });
-  if (!ent.ok) return ent.response;
+  await ensureD1Schema(env);
+  const authUser = await getSessionUser(request, env);
+  if (!authUser) {
+    return jsonResponse(
+      { error: "Sign in free to generate Auto Captions.", code: "auth_required", feature: "transcribe" },
+      401
+    );
+  }
 
   let formData;
   try {
@@ -141,6 +149,15 @@ export async function onRequestPost({ request, env }) {
   if (file.size > 24 * 1024 * 1024) {
     return jsonResponse({ error: "Audio exceeds 24 MB upload limit." }, 413);
   }
+
+  // 16kHz mono 16-bit PCM WAV = 32,000 bytes/sec
+  const estimatedMinutes = Math.max(1, Math.min(15, Math.ceil(Math.max(0, file.size - 44) / 32000 / 60)));
+  const ent = await checkAiEntitlement(request, env, {
+    feature: "transcribe",
+    requireAuth: true,
+    units: estimatedMinutes,
+  });
+  if (!ent.ok) return ent.response;
 
   const upstreamForm = new FormData();
   upstreamForm.append("file", file, file.name || "audio.wav");

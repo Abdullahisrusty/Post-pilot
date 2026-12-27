@@ -1,6 +1,7 @@
 import { ensureD1Schema } from "../../lib/db.js";
 import { getSessionUser } from "../../lib/auth.js";
 import { encryptSecret } from "../../lib/crypto.js";
+import { checkPlatformConnectionQuota } from "../../lib/entitlements.js";
 import { jsonResponse, parseJsonBody } from "../../lib/http.js";
 
 const ALLOWED_PLATFORMS = new Set(["instagram", "youtube", "facebook"]);
@@ -73,6 +74,9 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ error: "Invalid platform." }, 400);
   }
 
+  const connQuota = await checkPlatformConnectionQuota(env, user, platform);
+  if (!connQuota.ok) return connQuota.response;
+
   const handle = String(body?.handle || "").trim().replace(/^@+/, "");
   const formattedHandle = handle ? `@${handle}` : "";
   const displayName = String(body?.displayName || formattedHandle || platform).trim().slice(0, 80);
@@ -133,6 +137,9 @@ export async function onRequestDelete({ request, env }) {
   if (!ALLOWED_PLATFORMS.has(platform)) {
     return jsonResponse({ error: "Invalid platform." }, 400);
   }
+
+  const connQuota = await checkPlatformConnectionQuota(env, user, platform);
+  if (!connQuota.ok) return connQuota.response;
 
   await env.DB.prepare("DELETE FROM platform_connections WHERE user_id = ? AND platform = ?")
     .bind(user.id, platform)
