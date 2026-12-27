@@ -1,5 +1,35 @@
 const ENC_PREFIX = "enc:v1:";
 const keyCache = new Map();
+const hmacKeyCache = new Map();
+
+function resolveSecretMaterial(env) {
+  const dedicatedKey = String(env?.TOKEN_ENCRYPTION_KEY || "").trim();
+
+  if (!dedicatedKey) {
+    const isProductionPages =
+      env?.CF_PAGES === "1" &&
+      !String(env?.CF_PAGES_URL || "").includes("localhost") &&
+      !String(env?.CF_PAGES_URL || "").includes("127.0.0.1");
+
+    if (isProductionPages) {
+      const err = new Error(
+        "Server configuration error: TOKEN_ENCRYPTION_KEY secret is required in Cloudflare Pages."
+      );
+      err.status = 500;
+      throw err;
+    }
+  }
+
+  return dedicatedKey || "postpilot-local-dev-fallback-key";
+}
+
+function toHex(bytes) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
 
 function toBase64(bytes) {
   let bin = "";
@@ -19,24 +49,7 @@ function fromBase64(b64) {
 }
 
 async function getAesKey(env) {
-  const dedicatedKey = String(env?.TOKEN_ENCRYPTION_KEY || "").trim();
-
-  if (!dedicatedKey) {
-    const isProductionPages =
-      env?.CF_PAGES === "1" &&
-      !String(env?.CF_PAGES_URL || "").includes("localhost") &&
-      !String(env?.CF_PAGES_URL || "").includes("127.0.0.1");
-
-    if (isProductionPages) {
-      const err = new Error(
-        "Server configuration error: TOKEN_ENCRYPTION_KEY secret is required in Cloudflare Pages."
-      );
-      err.status = 500;
-      throw err;
-    }
-  }
-
-  const rawSecret = dedicatedKey || "postpilot-local-dev-fallback-key";
+  const rawSecret = resolveSecretMaterial(env);
 
   if (keyCache.has(rawSecret)) {
     return keyCache.get(rawSecret);
@@ -102,4 +115,48 @@ export async function decryptSecret(env, storedValue) {
   } catch {
     return "";
   }
+}
+
+async function getHmacKey(env) {
+  const rawSecret = resolveSecretMaterial(env);
+  if (hmacKeyCache.has(rawSecret)) {
+    return hmacKeyCache.get(rawSecret);
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(`pp-media-hmac:${rawSecret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  hmacKeyCache.set(rawSecret, key);
+  return key;
+}
+
+/**
+ * Generates an HMAC-SHA256 hex signature for temporary R2 media streaming URLs.
+ */
+export async function signMediaToken(env, key, expSec) {
+  const hmacKey = await getHmacKey(env);
+  const payload = `${String(key)}:${String(expSec)}`;
+  const sigBuf = await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(payload));
+  return toHex(new Uint8Array(sigBuf));
+}
+
+/**
+ * Constant-time verification of a signed R2 media URL token and expiration timestamp.
+ */
+export async function verifyMediaToken(env, key, expSec, sig) {
+  const expNum = Number(expSec);
+  if (!key || !sig || !Number.isFinite(expNum)) return false;
+  if (Math.floor(Date.now() / 1000) > expNum) return false;
+
+  const expected = await signMediaToken(env, key, expNum);
+  const actual = String(sig).trim().toLowerCase();
+  if (actual.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i += 1) {
+    diff |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
 }

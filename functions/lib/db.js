@@ -18,6 +18,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_publish_logs_user ON publish_logs(user_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS ai_usage (usage_key TEXT PRIMARY KEY, user_id TEXT NOT NULL, feature TEXT NOT NULL, period TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_ai_usage_user_period ON ai_usage(user_id, period)`,
+  `CREATE TABLE IF NOT EXISTS idea_market_cache (cache_key TEXT PRIMARY KEY, query TEXT NOT NULL, payload_json TEXT NOT NULL, fetched_at TEXT NOT NULL)`,
 ];
 
 async function ensureColumnsExist(env, tableName, columnSpecs) {
@@ -32,7 +33,7 @@ async function ensureColumnsExist(env, tableName, columnSpecs) {
 
 /**
  * Ensures all PostPilot D1 tables and columns exist across fresh or migrated databases.
- * Stays 100% in sync with migrations/0001_init.sql, 0002_publish.sql, and 0003_entitlements.sql.
+ * Stays 100% in sync with migrations/0001_init.sql, 0002_publish.sql, 0003_entitlements.sql, and 0004_idea_market_cache.sql.
  */
 export async function ensureD1Schema(env) {
   if (!env?.DB || schemaInitialized) return;

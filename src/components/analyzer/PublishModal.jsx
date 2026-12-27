@@ -19,10 +19,49 @@ const PAGES = [
   { id: "facebook", name: "Facebook", subtitle: "Reel Title, Caption & Audience", accent: "#1877f2" },
 ];
 
+const DIRECT_WORKER_MAX_BYTES = 95 * 1024 * 1024;
+const R2_CHUNK_BYTES = 15 * 1024 * 1024; // 15 MB chunks (under 20 MB server cap)
+
+function putFileWithXhrProgress(uploadUrl, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", uploadUrl, true);
+    xhr.setRequestHeader("Content-Type", file.type || "video/mp4");
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        let parsed = {};
+        try {
+          parsed = JSON.parse(xhr.responseText || "{}");
+        } catch {
+          parsed = {};
+        }
+        onProgress(100);
+        resolve(parsed);
+      } else {
+        reject(new Error(`YouTube direct transfer failed (${xhr.status}).`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("Network or CORS error while streaming directly to YouTube."));
+    };
+
+    xhr.send(file);
+  });
+}
+
 /**
  * Tinted-glass 3D Page-Flip Publish Studio:
- * Opens YouTube first -> flip right edge for Instagram -> flip right edge for Facebook
- * (flip left edge to turn back). Clean platform-native UI with zero niche clutter.
+ * - YouTube: Direct browser-to-YouTube resumable XHR upload (supports 4K / >95 MB) + custom thumbnail finalize.
+ * - Instagram & Facebook: Chunked R2 multipart upload + HMAC-signed streaming URL (supports >95 MB + custom IG cover_url),
+ *   with seamless direct fallback for <=95 MB files when MEDIA_BUCKET is unbound in local dev.
  */
 export default function PublishModal({
   isOpen,
@@ -38,6 +77,7 @@ export default function PublishModal({
   const [pageIndex, setPageIndex] = useState(0); // 0 = YouTube, 1 = Instagram, 2 = Facebook
   const [flipDir, setFlipDir] = useState("none"); // 'next' | 'prev' | 'none'
   const [videoUrl, setVideoUrl] = useState("");
+  const [r2Bound, setR2Bound] = useState(false);
 
   // Per-platform native fields (clean, no niche/clutter)
   const [ytTitle, setYtTitle] = useState("");
@@ -48,6 +88,8 @@ export default function PublishModal({
 
   const [igCaption, setIgCaption] = useState("");
   const [igShareFeed, setIgShareFeed] = useState(true);
+  const [igCoverUrl, setIgCoverUrl] = useState("");
+  const [igCoverFile, setIgCoverFile] = useState(null);
 
   const [fbTitle, setFbTitle] = useState("");
   const [fbDesc, setFbDesc] = useState("");
@@ -55,11 +97,13 @@ export default function PublishModal({
 
   const [publishing, setPublishing] = useState(false);
   const [publishingScope, setPublishingScope] = useState("");
+  const [uploadProgress, setUploadProgress] = useState({}); // { youtube: { pct, label }, ... }
   const [results, setResults] = useState({});
   const [error, setError] = useState("");
 
   const dragStartXRef = useRef(null);
   const ytThumbInputRef = useRef(null);
+  const igCoverInputRef = useRef(null);
   const igPollTimerRef = useRef(null);
 
   useEffect(() => {
@@ -71,8 +115,16 @@ export default function PublishModal({
     setIgCaption(defaultCaption || defaultTitle || "");
     setFbTitle(defaultTitle || "New Video");
     setFbDesc(defaultCaption || "");
+    setUploadProgress({});
     setResults({});
     setError("");
+
+    fetch("/api/media-upload")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.r2Bound === "boolean") setR2Bound(d.r2Bound);
+      })
+      .catch(() => {});
 
     let url = "";
     if (file instanceof Blob) {
@@ -99,14 +151,16 @@ export default function PublishModal({
   useEffect(() => {
     return () => {
       if (ytThumbUrl) URL.revokeObjectURL(ytThumbUrl);
+      if (igCoverUrl) URL.revokeObjectURL(igCoverUrl);
     };
-  }, [ytThumbUrl]);
+  }, [ytThumbUrl, igCoverUrl]);
 
   if (!isOpen) return null;
 
-  const MAX_WORKER_BYTES = 95 * 1024 * 1024;
-  const isTooLarge = Boolean(file && file.size > MAX_WORKER_BYTES);
+  const isOverDirectCap = Boolean(file && file.size > DIRECT_WORKER_MAX_BYTES);
   const currentPage = PAGES[pageIndex];
+  const metaBlockedByLocalR2 =
+    isOverDirectCap && !r2Bound && (currentPage.id === "instagram" || currentPage.id === "facebook");
   const isGif = Boolean(file?.type?.includes("gif") || /\.gif$/i.test(file?.name || ""));
   const isWebm = Boolean(file?.type?.includes("webm") || /\.webm$/i.test(file?.name || ""));
 
@@ -116,6 +170,18 @@ export default function PublishModal({
   }
   const activeConn = connMap[currentPage.id];
   const connectedReadyIds = PAGES.map((p) => p.id).filter((id) => connMap[id]?.publishReady);
+
+  function setPlatProgress(pid, pct, label) {
+    setUploadProgress((prev) => ({ ...prev, [pid]: { pct, label } }));
+  }
+
+  function clearPlatProgress(pid) {
+    setUploadProgress((prev) => {
+      const next = { ...prev };
+      delete next[pid];
+      return next;
+    });
+  }
 
   function flipNext() {
     if (pageIndex >= PAGES.length - 1) return;
@@ -144,14 +210,16 @@ export default function PublishModal({
     else if (dx > 55) flipPrev();
   }
 
-  function startInstagramStatusPoll(containerId, attempt = 1) {
+  function startInstagramStatusPoll(containerId, mediaKey = "", coverKey = "", attempt = 1) {
     const MAX_ATTEMPTS = 30; // 30 × 3s = 90 seconds
     if (igPollTimerRef.current) clearTimeout(igPollTimerRef.current);
     igPollTimerRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `/api/publish?action=ig_status&containerId=${encodeURIComponent(containerId)}`
-        );
+        const sp = new URLSearchParams({ action: "ig_status", containerId });
+        if (mediaKey) sp.set("mediaKey", mediaKey);
+        if (coverKey) sp.set("coverKey", coverKey);
+
+        const res = await fetch(`/api/publish?${sp.toString()}`);
         const data = await res.json().catch(() => ({}));
         if (data.ok) {
           setResults((prev) => ({ ...prev, instagram: data }));
@@ -166,7 +234,7 @@ export default function PublishModal({
               message: `Uploaded to Instagram — finishing processing (${attempt * 3}s)...`,
             },
           }));
-          startInstagramStatusPoll(containerId, attempt + 1);
+          startInstagramStatusPoll(containerId, mediaKey, coverKey, attempt + 1);
           return;
         }
         setResults((prev) => ({
@@ -182,10 +250,143 @@ export default function PublishModal({
         }));
       } catch {
         if (attempt < MAX_ATTEMPTS) {
-          startInstagramStatusPoll(containerId, attempt + 1);
+          startInstagramStatusPoll(containerId, mediaKey, coverKey, attempt + 1);
         }
       }
     }, 3000);
+  }
+
+  async function uploadYouTubeDirect() {
+    setPlatProgress("youtube", 2, "Initializing YouTube resumable upload...");
+    const initRes = await fetch("/api/publish?action=yt_init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: ytTitle.trim() || "New Video",
+        description: ytDesc.trim(),
+        privacyStatus: ytPrivacy,
+        fileSize: file.size,
+        mimeType: file.type || "video/mp4",
+      }),
+    });
+    const initData = await initRes.json().catch(() => ({}));
+    if (initRes.status === 401 && initData.code !== "reconnect_required") {
+      onClose();
+      onOpenAuth?.();
+      return null;
+    }
+    if (!initRes.ok || !initData.uploadUrl) {
+      return {
+        ok: false,
+        code: initData.code,
+        needsOAuth: initData.needsOAuth || initData.code === "reconnect_required",
+        error: initData.error || "Could not initialize YouTube upload.",
+      };
+    }
+
+    const uploadedData = await putFileWithXhrProgress(initData.uploadUrl, file, (pct) => {
+      setPlatProgress("youtube", pct, `Uploading directly to YouTube… ${pct}%`);
+    });
+
+    const videoId = uploadedData?.id;
+    if (!videoId) {
+      return { ok: false, error: "YouTube did not return a video ID after upload." };
+    }
+
+    setPlatProgress("youtube", 100, ytThumbFile ? "Applying custom thumbnail..." : "Finalizing...");
+    const finFd = new FormData();
+    finFd.append("videoId", videoId);
+    finFd.append("title", ytTitle.trim() || "New Video");
+    finFd.append("caption", ytDesc.trim());
+    if (ytThumbFile) {
+      finFd.append("ytThumbFile", ytThumbFile, ytThumbFile.name || "thumbnail.jpg");
+    }
+
+    const finRes = await fetch("/api/publish?action=yt_finalize", {
+      method: "POST",
+      body: finFd,
+    });
+    const finData = await finRes.json().catch(() => ({}));
+    if (!finRes.ok) {
+      return {
+        ok: true,
+        id: videoId,
+        url: `https://youtube.com/shorts/${videoId}`,
+        message: "Uploaded to YouTube!",
+      };
+    }
+    return finData.result || {
+      ok: true,
+      id: videoId,
+      url: `https://youtube.com/shorts/${videoId}`,
+      message: "Uploaded to YouTube!",
+    };
+  }
+
+  async function uploadFileToR2Chunked(pid) {
+    setPlatProgress(pid, 2, "Starting R2 chunked upload...");
+    const startRes = await fetch("/api/media-upload?action=start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fileName: file.name || "postpilot-video.mp4",
+        contentType: file.type || "video/mp4",
+      }),
+    });
+    const startData = await startRes.json().catch(() => ({}));
+    if (!startRes.ok || !startData.uploadId || !startData.key) {
+      throw new Error(startData.error || "Could not start R2 multipart upload.");
+    }
+
+    const { uploadId, key } = startData;
+    const totalParts = Math.max(1, Math.ceil(file.size / R2_CHUNK_BYTES));
+    const parts = [];
+
+    try {
+      for (let partNumber = 1; partNumber <= totalParts; partNumber += 1) {
+        const startByte = (partNumber - 1) * R2_CHUNK_BYTES;
+        const endByte = Math.min(file.size, startByte + R2_CHUNK_BYTES);
+        const slice = file.slice(startByte, endByte);
+
+        const sp = new URLSearchParams({
+          action: "part",
+          uploadId,
+          key,
+          partNumber: String(partNumber),
+        });
+        const partRes = await fetch(`/api/media-upload?${sp.toString()}`, {
+          method: "POST",
+          body: slice,
+        });
+        const partData = await partRes.json().catch(() => ({}));
+        if (!partRes.ok || !partData.etag) {
+          throw new Error(partData.error || `Chunk ${partNumber}/${totalParts} upload failed.`);
+        }
+        parts.push({ partNumber: partData.partNumber, etag: partData.etag });
+        const pct = Math.min(92, Math.round((partNumber / totalParts) * 90));
+        setPlatProgress(pid, pct, `Uploading part ${partNumber}/${totalParts}… ${pct}%`);
+      }
+
+      setPlatProgress(pid, 95, "Finalizing media stream...");
+      const compRes = await fetch("/api/media-upload?action=complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadId, key, parts }),
+      });
+      const compData = await compRes.json().catch(() => ({}));
+      if (!compRes.ok || !compData.mediaUrl) {
+        throw new Error(compData.error || "Could not complete R2 upload.");
+      }
+
+      return { mediaUrl: compData.mediaUrl, mediaKey: compData.key };
+    } catch (err) {
+      fetch("/api/media-upload?action=abort", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadId, key }),
+      }).catch(() => {});
+      throw err;
+    }
   }
 
   async function publishPlatforms(targetIds) {
@@ -200,12 +401,6 @@ export default function PublishModal({
       setError("Attach or export a video first before publishing.");
       return;
     }
-    if (isTooLarge) {
-      setError(
-        `This video is ${(file.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 95 MB upload limit. Export at 720p or 1080p MP4 and retry.`
-      );
-      return;
-    }
     if (isGif) {
       setError("GIF files cannot be uploaded directly. Export as MP4 first.");
       return;
@@ -216,18 +411,100 @@ export default function PublishModal({
     try {
       const nextResults = { ...results };
       for (const pid of targetIds) {
+        if (pid === "youtube") {
+          try {
+            const ytOutcome = await uploadYouTubeDirect();
+            if (!ytOutcome) return;
+            nextResults.youtube = ytOutcome;
+            setResults({ ...nextResults });
+          } catch (ytErr) {
+            nextResults.youtube = { ok: false, error: ytErr.message || "YouTube upload failed." };
+            setResults({ ...nextResults });
+          } finally {
+            clearPlatProgress("youtube");
+          }
+          continue;
+        }
+
+        // Instagram & Facebook: use chunked R2 upload when R2 is bound; fallback to direct <=95 MB if unbound in local dev
+        if (r2Bound) {
+          try {
+            const { mediaUrl, mediaKey } = await uploadFileToR2Chunked(pid);
+            let coverUrl = "";
+            let coverKey = "";
+
+            if (pid === "instagram" && igCoverFile) {
+              setPlatProgress(pid, 96, "Uploading Reel cover...");
+              const covFd = new FormData();
+              covFd.append("file", igCoverFile, igCoverFile.name || "cover.jpg");
+              const covRes = await fetch("/api/media-upload?action=cover", {
+                method: "POST",
+                body: covFd,
+              });
+              const covData = await covRes.json().catch(() => ({}));
+              if (covRes.ok && covData.coverUrl) {
+                coverUrl = covData.coverUrl;
+                coverKey = covData.key || "";
+              }
+            }
+
+            setPlatProgress(pid, 98, `Publishing to ${pid === "instagram" ? "Instagram" : "Facebook"}...`);
+            const res = await fetch("/api/publish", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                platforms: [pid],
+                title: pid === "facebook" ? fbTitle.trim() || ytTitle.trim() || "New Reel" : ytTitle.trim() || "New Reel",
+                caption: pid === "instagram" ? igCaption.trim() : fbDesc.trim(),
+                privacy: pid === "facebook" && fbAudience === "only_me" ? "private" : "public",
+                shareToFeed: igShareFeed,
+                mediaUrl,
+                coverUrl,
+                mediaKey,
+                coverKey,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 401 && data.code !== "reconnect_required") {
+              onClose();
+              onOpenAuth?.();
+              return;
+            }
+            const outcome = data.results?.[pid] || {
+              ok: res.ok,
+              code: data.code,
+              needsOAuth: data.code === "reconnect_required",
+              error: data.error,
+            };
+            nextResults[pid] = outcome;
+            setResults({ ...nextResults });
+            if (pid === "instagram" && outcome.pending && outcome.containerId) {
+              startInstagramStatusPoll(outcome.containerId, mediaKey, coverKey, 1);
+            }
+          } catch (r2Err) {
+            nextResults[pid] = { ok: false, error: r2Err.message || `Failed to publish to ${pid}.` };
+            setResults({ ...nextResults });
+          } finally {
+            clearPlatProgress(pid);
+          }
+          continue;
+        }
+
+        // Local dev fallback when MEDIA_BUCKET is not bound
+        if (isOverDirectCap) {
+          nextResults[pid] = {
+            ok: false,
+            error: `Video is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Bind Cloudflare R2 (MEDIA_BUCKET) to upload >95 MB videos to ${pid === "instagram" ? "Instagram" : "Facebook"}.`,
+          };
+          setResults({ ...nextResults });
+          continue;
+        }
+
+        setPlatProgress(pid, 45, `Uploading to ${pid === "instagram" ? "Instagram" : "Facebook"}...`);
         const fd = new FormData();
         fd.append("file", file, file.name || "postpilot-video.mp4");
         fd.append("platforms", JSON.stringify([pid]));
-
-        if (pid === "youtube") {
-          fd.append("title", ytTitle.trim() || "New Video");
-          fd.append("caption", ytDesc.trim());
-          fd.append("privacy", ytPrivacy);
-          if (ytThumbFile) {
-            fd.append("ytThumbFile", ytThumbFile, ytThumbFile.name || "thumbnail.jpg");
-          }
-        } else if (pid === "instagram") {
+        if (pid === "instagram") {
           fd.append("title", ytTitle.trim() || "New Reel");
           fd.append("caption", igCaption.trim());
           fd.append("shareToFeed", String(igShareFeed));
@@ -240,27 +517,24 @@ export default function PublishModal({
 
         const res = await fetch("/api/publish", { method: "POST", body: fd });
         const data = await res.json().catch(() => ({}));
+        clearPlatProgress(pid);
         if (res.status === 401 && data.code !== "reconnect_required") {
           onClose();
           onOpenAuth?.();
           return;
         }
-        if (!res.ok) {
-          nextResults[pid] = data.results?.[pid] || {
-            ok: false,
-            code: data.code,
-            needsOAuth: data.code === "reconnect_required",
-            error: data.error || `Failed to publish to ${pid}.`,
-          };
-        } else {
-          const outcome = data.results?.[pid] || { ok: true };
-          nextResults[pid] = outcome;
-          if (pid === "instagram" && outcome.pending && outcome.containerId) {
-            startInstagramStatusPoll(outcome.containerId, 1);
-          }
+        const outcome = data.results?.[pid] || {
+          ok: res.ok,
+          code: data.code,
+          needsOAuth: data.code === "reconnect_required",
+          error: data.error || `Failed to publish to ${pid}.`,
+        };
+        nextResults[pid] = outcome;
+        setResults({ ...nextResults });
+        if (pid === "instagram" && outcome.pending && outcome.containerId) {
+          startInstagramStatusPoll(outcome.containerId, "", "", 1);
         }
       }
-      setResults(nextResults);
     } catch (err) {
       setError(err.message || "Publishing failed.");
     } finally {
@@ -270,6 +544,7 @@ export default function PublishModal({
   }
 
   const currentResult = results[currentPage.id];
+  const currentProgress = uploadProgress[currentPage.id];
 
   return (
     <div
@@ -382,12 +657,13 @@ export default function PublishModal({
             )}
           </div>
 
-          {isTooLarge && (
+          {metaBlockedByLocalR2 && (
             <div className="pp-flipbook-warn">
               <AlertTriangle size={13} />
               <span>
-                Video is {(file.size / (1024 * 1024)).toFixed(1)} MB (max 95 MB for direct upload).
-                Re-export at 720p/1080p MP4 before publishing.
+                Video is {(file.size / (1024 * 1024)).toFixed(1)} MB. Bind Cloudflare R2
+                (<code>MEDIA_BUCKET</code>) for &gt;95 MB Instagram/Facebook uploads (YouTube direct
+                upload has no 95 MB cap).
               </span>
             </div>
           )}
@@ -486,7 +762,7 @@ export default function PublishModal({
                   )}
                 </div>
                 <span className="pp-flipbook-file-meta">
-                  {file ? `${file.name} · ${Math.max(0.1, file.size / (1024 * 1024)).toFixed(1)} MB` : "No file attached"}
+                  {file ? `${file.name} · ${Math.max(0.1, file.size / (1024 * 1024)).toFixed(1)} MB · Direct resumable upload` : "No file attached"}
                 </span>
               </div>
             </div>
@@ -497,15 +773,43 @@ export default function PublishModal({
             <div className="pp-flipbook-grid is-reel">
               <div className="pp-flipbook-preview-col">
                 <div className="pp-flipbook-video-box is-vertical">
-                  {videoUrl ? (
+                  {igCoverUrl ? (
+                    <img src={igCoverUrl} alt="Instagram Reel cover" className="pp-flipbook-cover-img" />
+                  ) : videoUrl ? (
                     <video src={videoUrl} controls playsInline muted />
                   ) : (
                     <div className="pp-flipbook-empty-vid">Reel preview</div>
                   )}
                 </div>
-                <span className="pp-flipbook-file-meta">
-                  Instagram auto-selects the Reel cover frame (custom cover image files require public media hosting).
-                </span>
+                <input
+                  ref={igCoverInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      if (igCoverUrl) URL.revokeObjectURL(igCoverUrl);
+                      setIgCoverUrl(URL.createObjectURL(f));
+                      setIgCoverFile(f);
+                    }
+                    e.target.value = "";
+                  }}
+                />
+                {r2Bound ? (
+                  <button
+                    type="button"
+                    className="pp-flipbook-link-btn"
+                    onClick={() => igCoverInputRef.current?.click()}
+                  >
+                    <ImageIcon size={12} />
+                    <span>{igCoverUrl ? "Change Cover" : "Select Cover Image"}</span>
+                  </button>
+                ) : (
+                  <span className="pp-flipbook-file-meta">
+                    Instagram auto-selects the cover frame (bind R2 MEDIA_BUCKET to upload custom Reel covers).
+                  </span>
+                )}
               </div>
 
               <div className="pp-flipbook-fields">
@@ -587,6 +891,51 @@ export default function PublishModal({
             </div>
           )}
 
+          {/* Live Upload Progress Bar */}
+          {currentProgress && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: "9px 12px",
+                borderRadius: 14,
+                border: "1px solid rgba(255,255,255,0.22)",
+                background: "rgba(255,255,255,0.08)",
+              }}
+              role="status"
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: 11.5,
+                  marginBottom: 6,
+                  color: "rgba(255,255,255,0.92)",
+                }}
+              >
+                <span>{currentProgress.label}</span>
+                <strong style={{ fontVariantNumeric: "tabular-nums" }}>{currentProgress.pct}%</strong>
+              </div>
+              <div
+                style={{
+                  height: 5,
+                  borderRadius: 999,
+                  background: "rgba(255,255,255,0.18)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${currentProgress.pct}%`,
+                    height: "100%",
+                    borderRadius: 999,
+                    background: "#f4f3ef",
+                    transition: "width 140ms ease",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Result / Error feedback */}
           {error && <div className="pp-cyl-error">{error}</div>}
           {currentResult && (
@@ -660,7 +1009,7 @@ export default function PublishModal({
                 type="button"
                 className="pp-cyl-submit"
                 style={{ width: "auto", padding: "9px 20px" }}
-                disabled={publishing}
+                disabled={publishing || metaBlockedByLocalR2}
                 onClick={() => publishPlatforms([currentPage.id])}
               >
                 {publishing && publishingScope === currentPage.id ? (

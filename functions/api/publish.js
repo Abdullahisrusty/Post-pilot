@@ -1,9 +1,45 @@
 import { ensureD1Schema } from "../lib/db.js";
 import { getSessionUser } from "../lib/auth.js";
-import { checkRateLimit, jsonResponse, rateLimitHeaders } from "../lib/http.js";
+import { checkRateLimit, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
 import { getValidAccessToken, translatePlatformError } from "../lib/oauthTokens.js";
 
 const VALID_PRIVACY = new Set(["public", "unlisted", "private"]);
+
+async function cleanupR2Keys(env, userId, keys = []) {
+  if (!env?.MEDIA_BUCKET || !userId) return;
+  const prefix = `uploads/${userId}/`;
+  const validKeys = keys.filter((k) => typeof k === "string" && k.startsWith(prefix));
+  if (validKeys.length === 0) return;
+  await Promise.allSettled(validKeys.map((k) => env.MEDIA_BUCKET.delete(k)));
+}
+
+async function applyYouTubeThumbnail(token, videoId, ytThumbFile) {
+  if (!ytThumbFile || typeof ytThumbFile === "string" || !videoId) return "";
+  try {
+    const thumbBytes = await ytThumbFile.arrayBuffer();
+    if (thumbBytes.byteLength === 0 || thumbBytes.byteLength > 2 * 1024 * 1024) return "";
+    const thumbRes = await fetch(
+      `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": ytThumbFile.type || "image/jpeg",
+        },
+        body: thumbBytes,
+      }
+    );
+    if (thumbRes.status === 403) {
+      return " (Custom thumbnail skipped — verify your YouTube channel to enable custom thumbnails.)";
+    }
+    if (!thumbRes.ok) {
+      return " (Video uploaded, but custom thumbnail could not be applied.)";
+    }
+    return " Custom thumbnail applied.";
+  } catch {
+    return " (Video uploaded, but custom thumbnail could not be applied.)";
+  }
+}
 
 async function publishToYouTube(env, conn, { file, bytes, title, caption, privacy, ytThumbFile }) {
   const tokenRes = await getValidAccessToken(env, conn);
@@ -81,34 +117,7 @@ async function publishToYouTube(env, conn, { file, bytes, title, caption, privac
   }
 
   const data = await putRes.json().catch(() => ({}));
-  let thumbNote = "";
-  if (ytThumbFile && typeof ytThumbFile !== "string" && data.id) {
-    try {
-      const thumbBytes = await ytThumbFile.arrayBuffer();
-      if (thumbBytes.byteLength > 0 && thumbBytes.byteLength <= 2 * 1024 * 1024) {
-        const thumbRes = await fetch(
-          `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(data.id)}`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": ytThumbFile.type || "image/jpeg",
-            },
-            body: thumbBytes,
-          }
-        );
-        if (thumbRes.status === 403) {
-          thumbNote = " (Custom thumbnail skipped — verify your YouTube channel to enable custom thumbnails.)";
-        } else if (!thumbRes.ok) {
-          thumbNote = " (Video uploaded, but custom thumbnail could not be applied.)";
-        } else {
-          thumbNote = " Custom thumbnail applied.";
-        }
-      }
-    } catch {
-      thumbNote = " (Video uploaded, but custom thumbnail could not be applied.)";
-    }
-  }
+  const thumbNote = await applyYouTubeThumbnail(token, data.id, ytThumbFile);
 
   return {
     ok: true,
@@ -118,7 +127,7 @@ async function publishToYouTube(env, conn, { file, bytes, title, caption, privac
   };
 }
 
-async function publishToFacebook(env, conn, { file, title, caption }) {
+async function publishToFacebook(env, conn, { file, mediaUrl, title, caption }) {
   const tokenRes = await getValidAccessToken(env, conn);
   const pageId = conn?.page_id;
   if (!tokenRes.ok || !pageId) {
@@ -134,16 +143,33 @@ async function publishToFacebook(env, conn, { file, title, caption }) {
   }
   const token = tokenRes.token;
 
-  const fd = new FormData();
-  fd.append("access_token", token);
-  fd.append("title", title.slice(0, 100));
-  fd.append("description", caption.slice(0, 2200));
-  fd.append("source", file, file.name || "reel.mp4");
+  let res;
+  if (mediaUrl) {
+    res = await fetch(
+      `https://graph-video.facebook.com/v21.0/${encodeURIComponent(pageId)}/videos`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          access_token: token,
+          file_url: mediaUrl,
+          title: title.slice(0, 100),
+          description: caption.slice(0, 2200),
+        }),
+      }
+    );
+  } else {
+    const fd = new FormData();
+    fd.append("access_token", token);
+    fd.append("title", title.slice(0, 100));
+    fd.append("description", caption.slice(0, 2200));
+    fd.append("source", file, file.name || "reel.mp4");
 
-  const res = await fetch(
-    `https://graph-video.facebook.com/v21.0/${encodeURIComponent(pageId)}/videos`,
-    { method: "POST", body: fd }
-  );
+    res = await fetch(
+      `https://graph-video.facebook.com/v21.0/${encodeURIComponent(pageId)}/videos`,
+      { method: "POST", body: fd }
+    );
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
@@ -165,7 +191,11 @@ async function publishToFacebook(env, conn, { file, title, caption }) {
   };
 }
 
-async function publishToInstagram(env, conn, { file, bytes, caption, shareToFeed = true }) {
+async function publishToInstagram(
+  env,
+  conn,
+  { file, bytes, mediaUrl, coverUrl, caption, shareToFeed = true }
+) {
   const tokenRes = await getValidAccessToken(env, conn);
   const igUserId = conn?.ig_user_id;
   if (!tokenRes.ok || !igUserId) {
@@ -181,29 +211,40 @@ async function publishToInstagram(env, conn, { file, bytes, caption, shareToFeed
   }
   const token = tokenRes.token;
 
-  const isMp4OrMov =
-    (file.type && (file.type.includes("mp4") || file.type.includes("quicktime"))) ||
-    /\.(mp4|mov)$/i.test(file.name || "");
-  if (!isMp4OrMov) {
-    return {
-      ok: false,
-      error: "Instagram Reels Graph API requires MP4 or MOV. Export as MP4 and retry.",
-    };
+  if (!mediaUrl) {
+    const isMp4OrMov =
+      (file?.type && (file.type.includes("mp4") || file.type.includes("quicktime"))) ||
+      /\.(mp4|mov)$/i.test(file?.name || "");
+    if (!isMp4OrMov) {
+      return {
+        ok: false,
+        error: "Instagram Reels Graph API requires MP4 or MOV. Export as MP4 and retry.",
+      };
+    }
   }
 
-  // Step 1: Create resumable Reels container
+  // Step 1: Create Reels container (signed R2 video_url OR direct resumable rupload fallback)
+  const containerPayload = {
+    media_type: "REELS",
+    caption: caption.slice(0, 2200),
+    share_to_feed: Boolean(shareToFeed),
+    access_token: token,
+  };
+  if (mediaUrl) {
+    containerPayload.video_url = mediaUrl;
+    if (coverUrl) {
+      containerPayload.cover_url = coverUrl;
+    }
+  } else {
+    containerPayload.upload_type = "resumable";
+  }
+
   const initRes = await fetch(
     `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        media_type: "REELS",
-        upload_type: "resumable",
-        caption: caption.slice(0, 2200),
-        share_to_feed: Boolean(shareToFeed),
-        access_token: token,
-      }),
+      body: JSON.stringify(containerPayload),
     }
   );
   const initData = await initRes.json().catch(() => ({}));
@@ -219,26 +260,28 @@ async function publishToInstagram(env, conn, { file, bytes, caption, shareToFeed
   }
 
   const containerId = initData.id;
-  const uploadUri =
-    initData.uri || `https://rupload.facebook.com/ig-api-upload/v21.0/${containerId}`;
 
-  // Step 2: Upload binary bytes via rupload
-  const upRes = await fetch(uploadUri, {
-    method: "POST",
-    headers: {
-      Authorization: `OAuth ${token}`,
-      offset: "0",
-      file_size: String(bytes.byteLength),
-      "Content-Type": "application/octet-stream",
-    },
-    body: bytes,
-  });
-  const upData = await upRes.json().catch(() => ({}));
-  if (!upRes.ok || upData.error) {
-    return {
-      ok: false,
-      error: upData.error?.message || `Instagram media upload failed (${upRes.status}).`,
-    };
+  // Step 2: Only upload binary bytes via rupload when NOT using signed R2 video_url
+  if (!mediaUrl) {
+    const uploadUri =
+      initData.uri || `https://rupload.facebook.com/ig-api-upload/v21.0/${containerId}`;
+    const upRes = await fetch(uploadUri, {
+      method: "POST",
+      headers: {
+        Authorization: `OAuth ${token}`,
+        offset: "0",
+        file_size: String(bytes.byteLength),
+        "Content-Type": "application/octet-stream",
+      },
+      body: bytes,
+    });
+    const upData = await upRes.json().catch(() => ({}));
+    if (!upRes.ok || upData.error) {
+      return {
+        ok: false,
+        error: upData.error?.message || `Instagram media upload failed (${upRes.status}).`,
+      };
+    }
   }
 
   // Step 3: Short initial poll (~6 seconds). If still processing, return pending: true for client polling.
@@ -316,6 +359,8 @@ export async function onRequestGet({ request, env }) {
       return jsonResponse({ ok: false, error: "Sign in required.", code: "auth_required" }, 401);
     }
     const containerId = String(url.searchParams.get("containerId") || "").trim();
+    const mediaKey = String(url.searchParams.get("mediaKey") || "").trim();
+    const coverKey = String(url.searchParams.get("coverKey") || "").trim();
     if (!containerId || !/^[a-zA-Z0-9_-]{4,80}$/.test(containerId)) {
       return jsonResponse({ ok: false, error: "Invalid containerId." }, 400);
     }
@@ -359,6 +404,7 @@ export async function onRequestGet({ request, env }) {
     }
 
     if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
+      await cleanupR2Keys(env, user.id, [mediaKey, coverKey]);
       return jsonResponse({
         ok: false,
         status: st.status_code,
@@ -387,6 +433,7 @@ export async function onRequestGet({ request, env }) {
     );
     const pubData = await pubRes.json().catch(() => ({}));
     if (!pubRes.ok || pubData.error || !pubData.id) {
+      await cleanupR2Keys(env, user.id, [mediaKey, coverKey]);
       const translated = translatePlatformError("instagram", pubRes.status, pubData);
       return jsonResponse(
         {
@@ -398,6 +445,8 @@ export async function onRequestGet({ request, env }) {
         translated.status
       );
     }
+
+    await cleanupR2Keys(env, user.id, [mediaKey, coverKey]);
 
     let permalink = conn.account_url || "https://instagram.com";
     const permRes = await fetch(
@@ -467,37 +516,216 @@ export async function onRequestPost({ request, env }) {
     );
   }
 
-  let formData;
-  try {
-    formData = await request.formData();
-  } catch {
-    return jsonResponse({ error: "Expected multipart/form-data upload." }, 400);
+  const url = new URL(request.url);
+  const action = String(url.searchParams.get("action") || "").toLowerCase();
+
+  // Direct browser-to-YouTube resumable upload initialization (bypasses Cloudflare 100 MB limit)
+  if (action === "yt_init") {
+    const body = await parseJsonBody(request, 64 * 1024);
+    if (!body) return jsonResponse({ error: "Invalid JSON metadata." }, 400);
+
+    const conn = await env.DB.prepare(
+      `SELECT id, platform, oauth_access_token, oauth_refresh_token, oauth_expires_at
+       FROM platform_connections WHERE user_id = ? AND platform = 'youtube'`
+    )
+      .bind(user.id)
+      .first();
+
+    const tokenRes = await getValidAccessToken(env, conn);
+    if (!tokenRes.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: tokenRes.code || "reconnect_required",
+          needsOAuth: true,
+          error: tokenRes.error,
+        },
+        tokenRes.status || 401
+      );
+    }
+
+    const title = String(body.title || "New Video").trim().slice(0, 100) || "New Video";
+    const description = String(body.description || "").trim().slice(0, 4900);
+    const privacyStatus = VALID_PRIVACY.has(String(body.privacyStatus || "").toLowerCase())
+      ? String(body.privacyStatus).toLowerCase()
+      : "private";
+    const categoryId = String(body.categoryId || "22").trim() || "22";
+    const tags = Array.isArray(body.tags)
+      ? body.tags.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 20)
+      : undefined;
+    const fileSize = Number(body.fileSize || 0);
+    const mimeType = String(body.mimeType || "video/mp4").trim() || "video/mp4";
+    const clientOrigin = request.headers.get("Origin") || url.origin;
+
+    const initHeaders = {
+      Authorization: `Bearer ${tokenRes.token}`,
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Upload-Content-Type": mimeType,
+      Origin: clientOrigin,
+    };
+    if (fileSize > 0) {
+      initHeaders["X-Upload-Content-Length"] = String(fileSize);
+    }
+
+    const initRes = await fetch(
+      "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+      {
+        method: "POST",
+        headers: initHeaders,
+        body: JSON.stringify({
+          snippet: {
+            title,
+            description,
+            categoryId,
+            ...(tags && tags.length > 0 ? { tags } : {}),
+          },
+          status: {
+            privacyStatus,
+            selfDeclaredMadeForKids: false,
+          },
+        }),
+      }
+    );
+
+    if (!initRes.ok) {
+      const rawErr = await initRes.json().catch(async () => await initRes.text().catch(() => ""));
+      const translated = translatePlatformError("youtube", initRes.status, rawErr);
+      return jsonResponse(
+        {
+          ok: false,
+          code: translated.code,
+          needsOAuth: translated.code === "reconnect_required" || translated.code === "missing_scope",
+          error: translated.message,
+        },
+        translated.status
+      );
+    }
+
+    const uploadUrl = initRes.headers.get("Location");
+    if (!uploadUrl) {
+      return jsonResponse({ ok: false, error: "YouTube did not return a resumable upload URL." }, 502);
+    }
+
+    return jsonResponse({ ok: true, uploadUrl });
   }
 
-  const file = formData.get("file");
-  if (!file || typeof file === "string") {
-    return jsonResponse({ error: "Attach an exported video file before publishing." }, 400);
-  }
-  if (file.size > 95 * 1024 * 1024) {
-    return jsonResponse({ error: "Video exceeds 95 MB Cloudflare Worker upload limit." }, 413);
+  // Finalize direct YouTube upload: attach optional custom thumbnail + log in D1
+  if (action === "yt_finalize") {
+    let formData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return jsonResponse({ error: "Expected multipart/form-data payload." }, 400);
+    }
+
+    const videoId = String(formData.get("videoId") || "").trim();
+    const title = String(formData.get("title") || "New Video").trim() || "New Video";
+    const caption = String(formData.get("caption") || "").trim();
+    const ytThumbFile = formData.get("ytThumbFile");
+
+    if (!videoId) {
+      return jsonResponse({ error: "Missing YouTube videoId." }, 400);
+    }
+
+    let thumbNote = "";
+    if (ytThumbFile && typeof ytThumbFile !== "string") {
+      const conn = await env.DB.prepare(
+        `SELECT id, platform, oauth_access_token, oauth_refresh_token, oauth_expires_at
+         FROM platform_connections WHERE user_id = ? AND platform = 'youtube'`
+      )
+        .bind(user.id)
+        .first();
+      const tokenRes = await getValidAccessToken(env, conn);
+      if (tokenRes.ok) {
+        thumbNote = await applyYouTubeThumbnail(tokenRes.token, videoId, ytThumbFile);
+      }
+    }
+
+    const ytOutcome = {
+      ok: true,
+      id: videoId,
+      url: `https://youtube.com/shorts/${videoId}`,
+      message: `Uploaded to YouTube!${thumbNote}`,
+    };
+
+    const now = new Date().toISOString();
+    const logId = `pub_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "INSERT INTO publish_logs (id, user_id, title, caption, results_json, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+      .bind(logId, user.id, title, caption, JSON.stringify({ youtube: ytOutcome }), now)
+      .run();
+
+    return jsonResponse({ ok: true, logId, result: ytOutcome });
   }
 
+  // Standard publish: accepts JSON (when streaming via R2 mediaUrl) OR multipart/form-data (small local fallback)
+  const contentType = String(request.headers.get("Content-Type") || "").toLowerCase();
+  let file = null;
+  let bytes = null;
   let platforms = [];
-  try {
-    platforms = JSON.parse(String(formData.get("platforms") || "[]"));
-  } catch {
-    platforms = [];
+  let title = "New Short";
+  let caption = "";
+  let privacy = "private";
+  let shareToFeed = true;
+  let ytThumbFile = null;
+  let mediaUrl = "";
+  let coverUrl = "";
+  let mediaKey = "";
+  let coverKey = "";
+
+  if (contentType.includes("application/json")) {
+    const body = await parseJsonBody(request, 128 * 1024);
+    if (!body) return jsonResponse({ error: "Invalid JSON payload." }, 400);
+    platforms = Array.isArray(body.platforms) ? body.platforms : [];
+    title = String(body.title || "New Short").trim() || "New Short";
+    caption = String(body.caption || "").trim();
+    privacy = String(body.privacy || "private").toLowerCase();
+    shareToFeed = body.shareToFeed !== false;
+    mediaUrl = String(body.mediaUrl || "").trim();
+    coverUrl = String(body.coverUrl || "").trim();
+    mediaKey = String(body.mediaKey || "").trim();
+    coverKey = String(body.coverKey || "").trim();
+
+    if (!mediaUrl) {
+      return jsonResponse({ error: "Missing signed mediaUrl for R2 publish." }, 400);
+    }
+  } else {
+    let formData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return jsonResponse({ error: "Expected multipart/form-data or JSON upload." }, 400);
+    }
+
+    file = formData.get("file");
+    if (!file || typeof file === "string") {
+      return jsonResponse({ error: "Attach an exported video file before publishing." }, 400);
+    }
+    if (file.size > 95 * 1024 * 1024) {
+      return jsonResponse(
+        { error: "Video exceeds 95 MB direct limit. Bind MEDIA_BUCKET (R2) for large Meta uploads." },
+        413
+      );
+    }
+
+    try {
+      platforms = JSON.parse(String(formData.get("platforms") || "[]"));
+    } catch {
+      platforms = [];
+    }
+    title = String(formData.get("title") || "New Short").trim() || "New Short";
+    caption = String(formData.get("caption") || "").trim();
+    privacy = String(formData.get("privacy") || "private").toLowerCase();
+    shareToFeed = String(formData.get("shareToFeed") ?? "true") !== "false";
+    ytThumbFile = formData.get("ytThumbFile");
+    bytes = await file.arrayBuffer();
   }
+
   platforms = platforms.filter((p) => p === "youtube" || p === "instagram" || p === "facebook");
   if (platforms.length === 0) {
     return jsonResponse({ error: "Select at least one platform to publish." }, 400);
   }
-
-  const title = String(formData.get("title") || "New Short").trim() || "New Short";
-  const caption = String(formData.get("caption") || "").trim();
-  const privacy = String(formData.get("privacy") || "private").toLowerCase();
-  const shareToFeed = String(formData.get("shareToFeed") ?? "true") !== "false";
-  const ytThumbFile = formData.get("ytThumbFile");
 
   const rows = await env.DB.prepare(
     `SELECT id, platform, handle, account_url, mode, page_id, page_access_token, ig_user_id, oauth_access_token, oauth_refresh_token, oauth_expires_at
@@ -507,7 +735,6 @@ export async function onRequestPost({ request, env }) {
     .all();
 
   const connMap = new Map((rows?.results || []).map((r) => [r.platform, r]));
-  const bytes = await file.arrayBuffer();
 
   const settled = await Promise.allSettled(
     platforms.map(async (plat) => {
@@ -515,7 +742,7 @@ export async function onRequestPost({ request, env }) {
       if (plat === "youtube") {
         return [
           plat,
-          conn
+          conn && file && bytes
             ? await publishToYouTube(env, conn, {
                 file,
                 bytes,
@@ -537,7 +764,7 @@ export async function onRequestPost({ request, env }) {
         return [
           plat,
           conn
-            ? await publishToFacebook(env, conn, { file, title, caption })
+            ? await publishToFacebook(env, conn, { file, mediaUrl, title, caption })
             : {
                 ok: false,
                 status: 401,
@@ -553,6 +780,8 @@ export async function onRequestPost({ request, env }) {
           ? await publishToInstagram(env, conn, {
               file,
               bytes,
+              mediaUrl,
+              coverUrl,
               caption: caption || title,
               shareToFeed,
             })
@@ -569,6 +798,7 @@ export async function onRequestPost({ request, env }) {
 
   const results = {};
   let anySuccess = false;
+  let anyPending = false;
   let allReconnectRequired = platforms.length > 0;
   for (const item of settled) {
     if (item.status === "fulfilled") {
@@ -577,6 +807,9 @@ export async function onRequestPost({ request, env }) {
       if (outcome.ok) {
         anySuccess = true;
         allReconnectRequired = false;
+      } else if (outcome.pending) {
+        anyPending = true;
+        allReconnectRequired = false;
       } else if (outcome.code !== "reconnect_required") {
         allReconnectRequired = false;
       }
@@ -584,6 +817,11 @@ export async function onRequestPost({ request, env }) {
       anySuccess = false;
       allReconnectRequired = false;
     }
+  }
+
+  // Clean up temporary R2 objects immediately unless Instagram container is still asynchronously processing
+  if (!anyPending && (mediaKey || coverKey)) {
+    await cleanupR2Keys(env, user.id, [mediaKey, coverKey]);
   }
 
   const now = new Date().toISOString();

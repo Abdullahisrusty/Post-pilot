@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, FolderPlus, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import MarketSignalStrip from "./MarketSignalStrip.jsx";
 import MissingDiagnosisCard from "./MissingDiagnosisCard.jsx";
 import MusicAdviceCard from "./MusicAdviceCard.jsx";
 import ResultCard from "./ResultCard.jsx";
@@ -11,6 +12,19 @@ function formatBriefText(result, showViewsEstimate) {
     `PostPilot Brief`,
     `Niche: ${result.niche || "—"} | Tone: ${result.tone || "—"}`,
   ];
+
+  if (result.marketDataAvailable && result.market_signal) {
+    const ms = result.market_signal;
+    lines.push(
+      `Market Signal ("${ms.query}"): Median ${ms.medianViews?.toLocaleString("en-IN") || 0} views | Saturation: ${ms.saturation || "—"}`
+    );
+    if (Array.isArray(ms.outliers) && ms.outliers.length > 0) {
+      lines.push("Top Outliers:");
+      for (const o of ms.outliers.slice(0, 3)) {
+        lines.push(`- ${o.title} (${o.channelTitle}) — ${o.outlierMultiplier}x (${o.views?.toLocaleString("en-IN")} views)`);
+      }
+    }
+  }
 
   if (showViewsEstimate && result.views_range) {
     const v = result.views_range;
@@ -38,7 +52,13 @@ function formatBriefText(result, showViewsEstimate) {
     lines.push(`Filter & Effects: ${result.filter_or_effects}`);
   }
   if (result.verdict) {
-    lines.push("", `Final Verdict: ${result.verdict}`);
+    lines.push("", `Final Verdict${result.verdict_action ? ` (${result.verdict_action})` : ""}: ${result.verdict}`);
+  }
+  if (Array.isArray(result.title_hook_pivots) && result.title_hook_pivots.length > 0) {
+    lines.push("", "Title & Opening-Hook Pivots:");
+    for (const p of result.title_hook_pivots) {
+      lines.push(`- ${p.title || "Option"} | Hook: ${p.hook || "—"}`);
+    }
   }
 
   return lines.join("\n");
@@ -69,7 +89,10 @@ export default function AnalysisResults({
 
   if (!result) return null;
 
-  const showViewsEstimate = Boolean(hasBaseline && result.views_range);
+  const showViewsEstimate = Boolean(
+    (hasBaseline || result.channel_baseline || result.market_signal?.channelBaseline) &&
+      result.views_range
+  );
 
   async function handleCopyBrief() {
     if (!navigator.clipboard?.writeText) return;
@@ -156,6 +179,8 @@ export default function AnalysisResults({
         </div>
       </div>
 
+      <MarketSignalStrip result={result} />
+
       {showViewsEstimate && <ViewsEstimateCard viewsRange={result.views_range} />}
 
       <MissingDiagnosisCard items={result.missing} />
@@ -171,7 +196,11 @@ export default function AnalysisResults({
         </ResultCard>
       </div>
 
-      <VerdictBanner verdict={result.verdict} />
+      <VerdictBanner
+        verdict={result.verdict}
+        action={result.verdict_action}
+        pivots={result.title_hook_pivots}
+      />
     </div>
   );
 }

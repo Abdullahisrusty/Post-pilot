@@ -46,9 +46,27 @@ function VariantColumn({ label, draftText, data, hasBaseline, onPromote }) {
       )}
 
       <div className="pp-ab-block pp-ab-verdict-box">
-        <span className="pp-ab-label">Blunt Verdict</span>
+        <span className="pp-ab-label">
+          Blunt Verdict{data?.verdict_action ? ` (${data.verdict_action})` : ""}
+        </span>
         <p className="pp-ab-verdict">{data?.verdict || "—"}</p>
       </div>
+
+      {data?.marketDataAvailable && data?.market_signal && (
+        <div className="pp-ab-block">
+          <span className="pp-ab-label">Live Market Signal</span>
+          <div className="pp-meta-pills">
+            <span className="pp-meta-pill">
+              <span className="pp-meta-pill-key">Median</span>
+              <span>{Number(data.market_signal.medianViews || 0).toLocaleString("en-IN")}</span>
+            </span>
+            <span className="pp-meta-pill">
+              <span className="pp-meta-pill-key">Saturation</span>
+              <span>{data.market_signal.saturation}</span>
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="pp-ab-block">
         <span className="pp-ab-label">Gaps Flagged ({missingList.length})</span>
