@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, Layers } from "lucide-react";
+import { SpotlightSurface } from "./ui/SpotlightSurface";
 
 interface PullOutGuideProps {
   onStartCreating: () => void;
@@ -320,10 +321,11 @@ export default function PullOutGuide({ onStartCreating }: PullOutGuideProps) {
                     transformOrigin: "bottom center",
                     backfaceVisibility: "hidden",
                   }}
-                  className={`relative p-3 text-[#1E293B] ${
+                  className={`relative text-[#1E293B] ${
                     index > 0 ? "border-t border-[#CBD5E1]" : ""
                   }`}
                 >
+                  <SpotlightSurface tone="light" className="p-3">
                   {index === unfoldedCount - 1 && (
                     <span
                       aria-hidden="true"
@@ -355,6 +357,7 @@ export default function PullOutGuide({ onStartCreating }: PullOutGuideProps) {
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   )}
+                  </SpotlightSurface>
                 </motion.article>
               );
             })}

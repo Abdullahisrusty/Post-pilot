@@ -314,20 +314,26 @@ export async function onRequestGet({ request, env }) {
     .bind(user.id)
     .all();
 
-  const byPlatform = {};
+  const byPlatform = new Map();
   for (const r of results || []) {
-    byPlatform[r.platform] = r;
+    if (r?.platform) {
+      byPlatform.set(String(r.platform).toLowerCase(), r);
+    }
   }
 
+  const ytConn = byPlatform.get("youtube");
+  const igConn = byPlatform.get("instagram");
+  const fbConn = byPlatform.get("facebook");
+
   const [youtube, instagram, facebook] = await Promise.all([
-    byPlatform.youtube
-      ? fetchYouTubeStats(env, byPlatform.youtube)
+    ytConn
+      ? fetchYouTubeStats(env, ytConn)
       : Promise.resolve({ connected: false, live: false, recentVideos: [] }),
-    byPlatform.instagram
-      ? fetchInstagramStats(env, byPlatform.instagram)
+    igConn
+      ? fetchInstagramStats(env, igConn)
       : Promise.resolve({ connected: false, live: false, recentVideos: [] }),
-    byPlatform.facebook
-      ? fetchFacebookStats(env, byPlatform.facebook)
+    fbConn
+      ? fetchFacebookStats(env, fbConn)
       : Promise.resolve({ connected: false, live: false, recentVideos: [] }),
   ]);
 

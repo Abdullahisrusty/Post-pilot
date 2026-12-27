@@ -1,17 +1,36 @@
 import { checkAiEntitlement } from "../lib/entitlements.js";
 import { getSessionUser } from "../lib/auth.js";
 import { ensureD1Schema } from "../lib/db.js";
-import { checkRateLimit, getClientIp, jsonResponse, rateLimitHeaders } from "../lib/http.js";
+import {
+  checkBurstAndRateLimit,
+  getClientIp,
+  jsonResponse,
+  normalizeText,
+  rateLimitHeaders,
+} from "../lib/http.js";
+import { logSecurityEvent } from "../lib/logger.js";
 
 function roundTime(value) {
   return Number(Math.max(0, Number(value) || 0).toFixed(2));
 }
 
+function cleanTokenString(raw) {
+  let s = String(raw || "")
+    .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ")
+    .replace(/[·•]+/g, " ")
+    .replace(/_+/g, " ")
+    .trim();
+  if (/^[^\s-]+(-[^\s-]+){2,}$/.test(s) || /[:;,]-/.test(s)) {
+    s = s.replace(/-+/g, " ");
+  }
+  return s.replace(/\s+/g, " ").trim();
+}
+
 function interpolateSegmentWords(text, segStart, segEnd, startIndex = 0) {
-  const tokens = String(text || "")
-    .trim()
+  const cleaned = cleanTokenString(text);
+  const tokens = cleaned
     .split(/\s+/)
-    .filter(Boolean);
+    .filter((t) => t && !/^[-–—.]+$/.test(t));
   if (tokens.length === 0) return [];
 
   const safeStart = roundTime(segStart);
@@ -56,22 +75,38 @@ function normalizeWordsAndSegments(data) {
 
   let words = Array.isArray(data?.words)
     ? data.words
-        .map((w, idx) => {
-          const text = String(w?.word || "").trim();
-          if (!text) return null;
+        .flatMap((w, idx) => {
+          const text = cleanTokenString(w?.word);
+          if (!text || /^[-–—.]+$/.test(text)) return [];
           const start = roundTime(w?.start ?? 0);
           const end = roundTime(Math.max(start + 0.08, w?.end ?? start + 0.25));
-          return {
-            id: `w-${idx}-${Math.round(start * 100)}`,
-            word: text,
-            start,
-            end,
-            startSec: start,
-            endSec: end,
-            deleted: false,
-          };
+          const subParts = text.split(/\s+/).filter((p) => p && !/^[-–—]+$/.test(p));
+          if (subParts.length <= 1) {
+            return [{
+              id: `w-${idx}-${Math.round(start * 100)}`,
+              word: subParts[0] || text,
+              start,
+              end,
+              startSec: start,
+              endSec: end,
+              deleted: false,
+            }];
+          }
+          const step = (end - start) / subParts.length;
+          return subParts.map((part, pIdx) => {
+            const ps = roundTime(start + pIdx * step);
+            const pe = roundTime(Math.max(ps + 0.08, start + (pIdx + 1) * step));
+            return {
+              id: `w-${idx}-${pIdx}-${Math.round(ps * 100)}`,
+              word: part,
+              start: ps,
+              end: pe,
+              startSec: ps,
+              endSec: pe,
+              deleted: false,
+            };
+          });
         })
-        .filter(Boolean)
     : [];
 
   // Deterministic fallback: fill missing word-level timestamps for any segment lacking words
@@ -114,8 +149,21 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ error: "Server AI key not configured." }, 503);
   }
 
-  const rl = await checkRateLimit(env, `transcribe:${getClientIp(request)}`, 20, 60);
+  const ip = getClientIp(request, env);
+  const rl = await checkBurstAndRateLimit(env, `transcribe:${ip}`, {
+    maxRequests: 20,
+    windowSeconds: 60,
+    burstMax: 4,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
+    await logSecurityEvent(env, {
+      request,
+      eventType: "rate_limit_hit",
+      ip,
+      route: "/api/transcribe",
+      outcome: "blocked",
+    });
     return jsonResponse(
       { error: "Transcription rate limit reached. Try again shortly." },
       429,
@@ -140,7 +188,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const file = formData.get("file");
-  const language = String(formData.get("language") || "").trim();
+  const language = normalizeText(formData.get("language") || "", 16);
 
   if (!file || typeof file === "string") {
     return jsonResponse({ error: "Missing audio file." }, 400);

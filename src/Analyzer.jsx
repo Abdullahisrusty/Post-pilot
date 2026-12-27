@@ -31,6 +31,9 @@ import ConnectAccountsView from "./components/analyzer/ConnectAccountsView.jsx";
 import ABComparisonResults from "./components/analyzer/ABComparisonResults.jsx";
 import AppMenuDrawer from "./components/analyzer/AppMenuDrawer.jsx";
 import AuthModal from "./components/analyzer/AuthModal.jsx";
+import AgeConsentModal from "./components/analyzer/AgeConsentModal.jsx";
+import DeleteAccountModal from "./components/analyzer/DeleteAccountModal.jsx";
+import { clearEditorDraft } from "./components/analyzer/editorStorage.js";
 import LegalFooter from "./components/LegalFooter";
 import ProjectsView from "./components/analyzer/ProjectsView.jsx";
 import BackgroundWatermark from "./components/analyzer/BackgroundWatermark.jsx";
@@ -188,6 +191,7 @@ export default function Analyzer() {
   });
   const [authOpen, setAuthOpen] = useState(false);
   const [authReason, setAuthReason] = useState("");
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [pendingView, setPendingView] = useState(null);
   const [miniGamesState, setMiniGamesState] = useState({ open: false, game: "bubbles" });
   const [platformConnections, setPlatformConnections] = useState([]);
@@ -1115,7 +1119,53 @@ export default function Analyzer() {
         onOpenPricing={() => setPricingOpen(true)}
         onExportWorkspace={handleExportWorkspace}
         onClearHistory={clearHistory}
+        onOpenDeleteAccount={() => setDeleteAccountOpen(true)}
         onClose={() => setMenuOpen(false)}
+      />
+
+      <AgeConsentModal
+        isOpen={Boolean(authUser && !authUser.ageConfirmed18Plus)}
+        authUser={authUser}
+        onConfirmed={(updatedUser) => {
+          if (updatedUser) setAuthUser(updatedUser);
+          showToast("Age & privacy confirmation saved");
+        }}
+        onUnder18Blocked={async () => {
+          await fetch("/api/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "logout" }),
+          }).catch(() => {});
+          setAuthUser(null);
+          setPlatformConnections([]);
+          showToast("Signed out — parental consent required under 18");
+        }}
+      />
+
+      <DeleteAccountModal
+        isOpen={deleteAccountOpen}
+        authUser={authUser}
+        onDeleted={async () => {
+          setDeleteAccountOpen(false);
+          setAuthUser(null);
+          setPlatformConnections([]);
+          setConnectedPlatforms([]);
+          setProjects([]);
+          setHistory([]);
+          setIgProfile(null);
+          setEditorMounted(false);
+          await clearEditorDraft();
+          try {
+            localStorage.removeItem(PROJECTS_STORAGE_KEY);
+            localStorage.removeItem(HISTORY_STORAGE_KEY);
+            localStorage.removeItem(CONNECTED_PLATFORMS_KEY);
+            localStorage.removeItem(IG_STORAGE_KEY);
+          } catch {
+            // Ignore local storage errors
+          }
+          showToast("Account and cloud data erased.");
+        }}
+        onClose={() => setDeleteAccountOpen(false)}
       />
 
       <AuthModal

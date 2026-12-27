@@ -13,6 +13,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import CountUpNumber from "../ui/CountUpNumber.jsx";
 
 const CHANNELS = [
   { id: "youtube", label: "YouTube Channel", short: "YT", accent: "#ef4444" },
@@ -256,7 +257,7 @@ export default function InsightsView({
                 {loading ? (
                   <Loader2 size={18} className="pp-spin" />
                 ) : livePlatform.metrics ? (
-                  fmtNum(livePlatform.metrics.subscribers)
+                  <CountUpNumber value={livePlatform.metrics.subscribers} compact formatFn={fmtNum} />
                 ) : (
                   "—"
                 )}
@@ -271,7 +272,11 @@ export default function InsightsView({
                 <Eye size={12} /> Channel Total Views
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics ? fmtNum(livePlatform.metrics.totalViews) : "—"}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.totalViews} compact formatFn={fmtNum} />
+                ) : (
+                  "—"
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Lifetime channel views" : "Connect YouTube to sync"}
@@ -283,9 +288,11 @@ export default function InsightsView({
                 <Film size={12} /> Published Videos
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics
-                  ? fmtNum(livePlatform.metrics.videoCount)
-                  : platformUploads.length}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.videoCount} compact formatFn={fmtNum} />
+                ) : (
+                  <CountUpNumber value={platformUploads.length} />
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live
@@ -301,7 +308,11 @@ export default function InsightsView({
                 <Users size={12} /> Followers
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics ? fmtNum(livePlatform.metrics.followers) : "—"}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.followers} compact formatFn={fmtNum} />
+                ) : (
+                  "—"
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Live Instagram profile count" : "Connect Instagram to sync"}
@@ -313,9 +324,11 @@ export default function InsightsView({
                 <Film size={12} /> Total Posts &amp; Reels
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics
-                  ? fmtNum(livePlatform.metrics.posts)
-                  : platformUploads.length}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.posts} compact formatFn={fmtNum} />
+                ) : (
+                  <CountUpNumber value={platformUploads.length} />
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Published on Instagram" : "Saved in Your Instagram Videos"}
@@ -327,7 +340,11 @@ export default function InsightsView({
                 <Users size={12} /> Following
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics ? fmtNum(livePlatform.metrics.following) : "—"}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.following} compact formatFn={fmtNum} />
+                ) : (
+                  "—"
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Accounts followed" : "Connect Instagram to sync"}
@@ -341,7 +358,11 @@ export default function InsightsView({
                 <Users size={12} /> Page Followers
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics ? fmtNum(livePlatform.metrics.followers) : "—"}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.followers} compact formatFn={fmtNum} />
+                ) : (
+                  "—"
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Live Facebook Page followers" : "Connect Facebook to sync"}
@@ -353,7 +374,11 @@ export default function InsightsView({
                 <Heart size={12} /> Page Likes
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics ? fmtNum(livePlatform.metrics.likes) : "—"}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.likes} compact formatFn={fmtNum} />
+                ) : (
+                  "—"
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Total Page likes" : "Connect Facebook to sync"}
@@ -365,9 +390,11 @@ export default function InsightsView({
                 <Film size={12} /> Facebook Videos
               </span>
               <strong className="pp-kpi-value">
-                {livePlatform.metrics
-                  ? fmtNum(livePlatform.metrics.videos)
-                  : platformUploads.length}
+                {livePlatform.metrics ? (
+                  <CountUpNumber value={livePlatform.metrics.videos} compact formatFn={fmtNum} />
+                ) : (
+                  <CountUpNumber value={platformUploads.length} />
+                )}
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live ? "Recent Page videos" : "Saved in Your Facebook Videos"}
@@ -381,7 +408,11 @@ export default function InsightsView({
             <BarChart3 size={12} /> Avg Video Score
           </span>
           <strong className="pp-kpi-value">
-            {avgPerformanceScore !== null ? `${avgPerformanceScore}/100` : "—"}
+            {avgPerformanceScore !== null ? (
+              <CountUpNumber value={avgPerformanceScore} suffix="/100" />
+            ) : (
+              "—"
+            )}
           </strong>
           <span className="pp-kpi-sub">
             From your Post Pilot AI reviews ({platformUploads.length} videos)

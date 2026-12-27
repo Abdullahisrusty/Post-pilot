@@ -114,6 +114,62 @@ export function getCaptionPreset(styleId) {
 }
 
 /**
+ * Normalizes word tokens so caption renderers always display clean spaces rather
+ * than filename dashes, underscores, middle dots, or non-breaking characters.
+ */
+export function normalizeCaptionTokenText(rawText) {
+  let s = String(rawText || "")
+    .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ")
+    .replace(/[·•]+/g, " ")
+    .replace(/_+/g, " ")
+    .trim();
+  // Split slug-style hyphen chains (e.g. "Avengers:-Doomsday-dekh-ke-sabko") into spaced words
+  if (/^[^\s-]+(-[^\s-]+){2,}$/.test(s) || /[:;,]-/.test(s)) {
+    s = s.replace(/-+/g, " ");
+  }
+  return s.replace(/\s+/g, " ").trim();
+}
+
+export function cleanCaptionWordsList(words) {
+  const out = [];
+  const rawList = Array.isArray(words) ? words : [];
+  for (let idx = 0; idx < rawList.length; idx++) {
+    const w = rawList[idx];
+    if (!w || w.deleted) continue;
+    const cleaned = normalizeCaptionTokenText(w.word);
+    if (!cleaned || /^[-–—.]+$/.test(cleaned)) continue;
+
+    const start = Number(w.start ?? w.startSec ?? 0);
+    const safeStart = Number.isFinite(start) ? Math.max(0, start) : 0;
+    const rawEnd = Number(w.end ?? w.endSec ?? safeStart + 0.25);
+    const safeEnd = Number.isFinite(rawEnd) ? Math.max(safeStart + 0.08, rawEnd) : safeStart + 0.25;
+
+    const parts = cleaned.split(/\s+/).filter((p) => p && !/^[-–—]+$/.test(p));
+    if (parts.length <= 1) {
+      out.push({
+        id: w.id || `cw-${idx}`,
+        word: parts[0] || cleaned,
+        start: safeStart,
+        end: safeEnd,
+      });
+    } else {
+      const step = (safeEnd - safeStart) / parts.length;
+      for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+        const ps = Number((safeStart + pIdx * step).toFixed(2));
+        const pe = Number(Math.max(ps + 0.08, safeStart + (pIdx + 1) * step).toFixed(2));
+        out.push({
+          id: `${w.id || `cw-${idx}`}-${pIdx}`,
+          word: parts[pIdx],
+          start: ps,
+          end: pe,
+        });
+      }
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
  * Groups word-level timestamps into short, punchy caption chunks, breaking naturally on
  * pauses (> maxGapSec), sentence punctuation, word count, or character width limits.
  */
@@ -121,19 +177,7 @@ export function buildCaptionChunks(
   words,
   { maxWordsPerLine = 3, maxCharsPerLine = 22, maxGapSec = 0.45 } = {}
 ) {
-  const safeWords = (Array.isArray(words) ? words : [])
-    .filter((w) => w && !w.deleted && String(w.word || "").trim())
-    .map((w, idx) => {
-      const start = Number(w.start ?? w.startSec ?? 0);
-      const rawEnd = Number(w.end ?? w.endSec ?? start + 0.25);
-      return {
-        id: w.id || `cw-${idx}`,
-        word: String(w.word).trim(),
-        start: Number.isFinite(start) ? Math.max(0, start) : 0,
-        end: Number.isFinite(rawEnd) ? Math.max(start + 0.08, rawEnd) : start + 0.25,
-      };
-    })
-    .sort((a, b) => a.start - b.start);
+  const safeWords = cleanCaptionWordsList(words);
 
   if (safeWords.length === 0) return [];
 

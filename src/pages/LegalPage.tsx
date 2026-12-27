@@ -139,39 +139,64 @@ export default function LegalPage({ kind }: LegalPageProps) {
                 <ul className="list-disc space-y-1.5 pl-5">
                   <li>
                     <strong>Account Data (only if you sign up):</strong> Name, email address, and a
-                    salted PBKDF2-SHA256 password hash. You can use local studio features without
-                    creating an account.
+                    salted PBKDF2-SHA256 password hash (or Google verified email/name via OAuth),
+                    plus your 18+ age-confirmation timestamp. You can use local-only Check Idea
+                    features without creating an account.
                   </li>
                   <li>
-                    <strong>Workspace &amp; Project Data:</strong> Video scripts, ideas, calendar
-                    dates, settings, and analysis history that you choose to save or sync.
+                    <strong>Workspace &amp; Project Metadata:</strong> Video titles, script beats,
+                    calendar dates, preferences, and saved idea analysis history you choose to sync.
                   </li>
                   <li>
                     <strong>Connected Social Accounts (Optional):</strong> Only if you explicitly
                     connect YouTube, Instagram, or Facebook via OAuth 2.0 or paste an API token, we
-                    store your handle, channel ID, and OAuth tokens to execute uploads you trigger.
+                    store your handle, channel ID, and OAuth tokens <strong>AES-256-GCM encrypted
+                    at rest</strong> strictly to fetch channel stats and upload videos you trigger.
                   </li>
                   <li>
-                    <strong>Local-First Video Processing:</strong> Video trimming, timeline edits,
-                    filters, and IndexedDB autosave drafts stay inside your browser unless you
-                    explicitly trigger cloud transcription or social publishing.
+                    <strong>Audio for Auto Captions (Transient):</strong> When you click Generate
+                    Auto Captions, extracted speech audio is sent transiently to our transcription
+                    provider (Groq Whisper) and returned as timestamps—we do not retain audio tracks
+                    on our servers. Video trimming, filters, and editor drafts stay in your browser
+                    (IndexedDB).
+                  </li>
+                  <li>
+                    <strong>Security Logs (365-Day Retention):</strong> Non-identifying SHA-256
+                    salted hashes of security events (sign-in outcome, OAuth link/unlink, rate-limit
+                    blocks, account erasure) are retained for at least 365 days under Indian DPDP
+                    safeguards with zero plain emails or tokens.
                   </li>
                 </ul>
               </Section>
 
-              <Section title="3. Third-Party AI & Embeds">
-                When you run AI Idea Check, Script Writer, or Whisper Auto-Captions, only the
-                relevant prompt text, clip metadata, or audio track is sent to our configured AI
-                inference provider (Groq) to return your result. Third-party YouTube video
-                previews in Clip Video are blocked by default until you opt in via{" "}
-                <button
-                  type="button"
-                  onClick={openCookieSettings}
-                  className="font-semibold text-white underline underline-offset-2"
-                >
-                  Cookie settings
-                </button>
-                . We do not use third-party ad trackers or analytics cookies.
+              <Section title="3. Third-Party Processors &amp; Embeds">
+                To deliver requested studio features cleanly, specific data passes to:
+                <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>Cloudflare (Pages &amp; D1):</strong> Application hosting, security
+                    headers, encrypted token storage, and synced workspace records.
+                  </li>
+                  <li>
+                    <strong>Groq:</strong> Idea scoring, Script Director blueprints, AI Edit
+                    commands, and Whisper speech-to-text captions.
+                  </li>
+                  <li>
+                    <strong>Google / YouTube &amp; Meta (Instagram / Facebook):</strong> Only when
+                    you explicitly sign in with Google or connect a channel for stats and uploads.
+                  </li>
+                </ul>
+                <p className="mt-2">
+                  Third-party YouTube video previews in Clip Video stay blocked until you opt in via{" "}
+                  <button
+                    type="button"
+                    onClick={openCookieSettings}
+                    className="font-semibold text-white underline underline-offset-2"
+                  >
+                    Cookie settings
+                  </button>
+                  . We do not use third-party ad pixels, session-replay recorders, or marketing
+                  cookies.
+                </p>
               </Section>
 
               <Section id="cookies" title="4. Cookies & Local Storage">
@@ -191,14 +216,34 @@ export default function LegalPage({ kind }: LegalPageProps) {
                 </ul>
               </Section>
 
-              <Section title="5. Your Rights Under the DPDP Act, 2023">
-                You have the right to access your personal data, request correction or erasure,
-                withdraw consent (including disconnecting OAuth accounts or clearing local history),
-                and nominate an individual to exercise your rights. Email{" "}
-                <a className="text-white underline" href={`mailto:${LEGAL.privacyEmail}`}>
-                  {LEGAL.privacyEmail}
-                </a>{" "}
-                or contact our Grievance Officer below.
+              <Section title="5. Age Limit, Consent Withdrawal &amp; Your DPDP Rights">
+                <ul className="list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>18+ &amp; Parental Consent (DPDP Rule 10):</strong> Cloud accounts are
+                    intended for creators aged 18 and above. Users under 18 require verifiable
+                    parental consent before cloud processing begins.
+                  </li>
+                  <li>
+                    <strong>Withdraw Consent &amp; Delete My Account:</strong> You can disconnect
+                    connected YouTube/Instagram/Facebook accounts at any time under Accounts, or
+                    permanently erase your cloud profile, synced projects, history, and encrypted
+                    tokens immediately via <strong>Menu → Delete My Account</strong>.
+                  </li>
+                  <li>
+                    <strong>Access, Correction &amp; Nomination:</strong> Email{" "}
+                    <a className="text-white underline" href={`mailto:${LEGAL.privacyEmail}`}>
+                      {LEGAL.privacyEmail}
+                    </a>{" "}
+                    to request access, correction, or nominate an individual under the DPDP Act.
+                  </li>
+                  <li>
+                    <strong>Grievance Window &amp; Data Protection Board:</strong> Privacy complaints
+                    are addressed within at most <strong>90 days</strong> under DPDP Rules, 2025
+                    Rule 14(3) (and faster 15-day targets under IT Rules, 2021). If unresolved, you
+                    have the right to escalate a complaint to the{" "}
+                    <strong>Data Protection Board of India</strong>.
+                  </li>
+                </ul>
               </Section>
 
               <Section title="6. Grievance Officer">

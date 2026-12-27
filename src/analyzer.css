@@ -5355,10 +5355,19 @@ button.pp-finding-pill:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .pp-editor-scrubber {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pp-transport-quick-undo {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .pp-editor-tabs {
@@ -6194,30 +6203,56 @@ button.pp-finding-pill:hover {
   font-size: 12px;
 }
 
-/* Top Slim App Bar */
+/* Top Slim Single-Line App Bar */
 .pp-editor-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
-.pp-topbar-left,
-.pp-topbar-center,
-.pp-topbar-right {
+.pp-topbar-left {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pp-topbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.pp-topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.pp-desktop-only-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .pp-project-name-input {
-  width: 150px;
-  height: 28px;
+  width: 100%;
+  max-width: 156px;
+  min-width: 68px;
+  height: 30px;
   padding: 0 9px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -6226,15 +6261,43 @@ button.pp-finding-pill:hover {
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
+  text-overflow: ellipsis;
 }
 
-.pp-autosave-badge {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-muted);
-  padding: 2px 7px;
+.pp-save-dot {
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16);
+}
+
+.pp-save-dot.is-saving {
+  background: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.2);
+}
+
+.pp-ai-command-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid #14181f;
+  background: #14181f;
+  color: #f6f5f1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pp-ai-command-pill:hover {
+  background: #232934;
 }
 
 .pp-btn-ghost.is-live-cut {
@@ -10003,11 +10066,15 @@ button.pp-finding-pill:hover {
 .pp-editor-app-shell.pp-studio-hardware .pp-icon-btn:hover:not(:disabled) {
   background: #efece6 !important;
   border-color: #c7c5bc !important;
+  color: #14181f !important;
 }
 
 .pp-editor-app-shell.pp-studio-hardware .pp-btn-ghost.is-active,
+.pp-editor-app-shell.pp-studio-hardware .pp-btn-ghost.is-active:hover:not(:disabled),
 .pp-editor-app-shell.pp-studio-hardware .pp-icon-btn.is-active,
-.pp-editor-app-shell.pp-studio-hardware .pp-view-pill.is-active {
+.pp-editor-app-shell.pp-studio-hardware .pp-icon-btn.is-active:hover:not(:disabled),
+.pp-editor-app-shell.pp-studio-hardware .pp-view-pill.is-active,
+.pp-editor-app-shell.pp-studio-hardware .pp-view-pill.is-active:hover:not(:disabled) {
   background: #14181f !important;
   border-color: #14181f !important;
   color: #f6f5f1 !important;
@@ -10079,6 +10146,8 @@ button.pp-finding-pill:hover {
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: #64748b;
   padding: 3px 8px;
   border-radius: 6px;
@@ -12005,8 +12074,11 @@ button.pp-finding-pill:hover {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 8px 14px;
+  min-height: 44px;
+  height: auto;
+  overflow: visible;
+  line-height: 1.25;
+  padding: 10px 14px;
   border-radius: 9px;
   border: 1.5px solid #14181f;
   background: #14181f;
@@ -12014,6 +12086,8 @@ button.pp-finding-pill:hover {
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
+  white-space: normal;
+  text-align: center;
   cursor: pointer;
   transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
 }
@@ -12326,6 +12400,24 @@ button.pp-finding-pill:hover {
   z-index: 9;
 }
 
+.pp-canvas-sel-tag {
+  position: absolute;
+  left: 4px;
+  top: -19px;
+  max-width: 112px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(14, 16, 20, 0.82);
+  color: #f4f3ef;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 .pp-canvas-sel-x {
   position: absolute;
   top: -10px;
@@ -12536,4 +12628,527 @@ button.pp-finding-pill:hover {
   .pp-cap-sw-pop {
     animation: none !important;
   }
+}
+
+/* ============================================================================
+   Mobile-First Simple Studio, Bottom Dock, Tool Sheet & Dark Mode Chrome
+   ============================================================================ */
+.pp-pro-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.pp-simple-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pp-simple-main-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pp-simple-stage-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pp-simple-stage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  min-width: 0;
+}
+
+.pp-simple-stage-card .pp-editor-canvas-frame {
+  position: relative;
+  min-height: 290px;
+}
+
+.pp-simple-stage-card .pp-editor-canvas {
+  max-height: 56svh;
+}
+
+.pp-simple-timeline-wrap {
+  min-width: 0;
+}
+
+.pp-simple-timeline-wrap .pp-tl-shell {
+  max-height: 175px;
+}
+
+/* Bottom Tool Dock */
+.pp-bottom-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #dddcd6;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.pp-bottom-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.pp-dock-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 56px;
+  min-height: 46px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.pp-dock-btn:hover:not(:disabled) {
+  background: #efece6;
+  color: #14181f;
+}
+
+.pp-dock-btn.is-active,
+.pp-dock-btn.is-active:hover:not(:disabled) {
+  background: #14181f;
+  border-color: #14181f;
+  color: #f6f5f1;
+}
+
+.pp-dock-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Desktop Right Tool Sheet */
+.pp-tool-sheet-wrap {
+  flex: 0 0 336px;
+  width: 336px;
+  max-width: 100%;
+  display: flex;
+  min-width: 0;
+}
+
+.pp-tool-sheet {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #dddcd6;
+  border-radius: 12px;
+  max-height: calc(100svh - 210px);
+  overflow: hidden;
+}
+
+.pp-sheet-grab {
+  display: none;
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  margin: 8px auto 2px;
+  flex-shrink: 0;
+}
+
+.pp-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #dddcd6;
+  flex-shrink: 0;
+}
+
+.pp-sheet-header h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #14181f;
+}
+
+.pp-sheet-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pp-sheet-body {
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pp-sheet-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Built-In Creator Beats list (replaces CD tray gimmick) */
+.pp-beats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pp-beat-row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #dddcd6;
+  background: #f6f5f1;
+  color: #14181f;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pp-beat-row-btn:hover:not(:disabled) {
+  background: #efece6;
+  border-color: #b8b6ad;
+}
+
+.pp-beat-row-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.pp-beat-row-btn strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pp-beat-row-btn small {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* AI Command Plan Preview Card */
+.pp-ai-plan-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-default);
+}
+
+.pp-ai-plan-summary {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.pp-ai-plan-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Dark Theme Studio Hardware Chrome (Black + Off-White, Zero Purple) */
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware {
+  --bg-canvas: #0b0d11;
+  --bg-surface: #13161c;
+  --bg-surface-elevated: #181c24;
+  --bg-surface-hover: #212630;
+  --bg-inset: #101318;
+  --border-subtle: #262b35;
+  --border-default: #303744;
+  --border-strong: #464f61;
+  --text-primary: #f4f3ef;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent-primary: #f4f3ef;
+  --accent-primary-hover: #ffffff;
+  --accent-primary-text: #0b0d11;
+  --accent-highlight: #60a5fa;
+  background: #0b0d11;
+  color: #f4f3ef;
+  border-color: #262b35;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-glass,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-editor-topbar,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-pro-panel,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tl-shell,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-bottom-dock,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tool-sheet {
+  background: #13161c !important;
+  border-color: #262b35 !important;
+  color: #f4f3ef !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tl-body,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tl-minimap,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-studio-mode-switcher {
+  background: #0e1116 !important;
+  border-color: #262b35 !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tl-labels,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tl-ruler,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-studio-timecode,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-clipper-clock {
+  background: #181c24 !important;
+  border-color: #262b35 !important;
+  color: #cbd5e1 !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tl-clip {
+  background: #1d222c !important;
+  border-color: #323947 !important;
+  color: #f4f3ef !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-btn-ghost,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-icon-btn,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-input,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-project-name-input,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-beat-row-btn,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-look-card,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-tr-swatch-card {
+  background: #181c24 !important;
+  border-color: #2b313e !important;
+  color: #f4f3ef !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-btn-ghost:hover:not(:disabled),
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-icon-btn:hover:not(:disabled),
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-beat-row-btn:hover:not(:disabled) {
+  background: #232834 !important;
+  border-color: #464f61 !important;
+  color: #ffffff !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-btn-ghost.is-active,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-btn-ghost.is-active:hover:not(:disabled),
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-icon-btn.is-active,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-icon-btn.is-active:hover:not(:disabled),
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-view-pill.is-active,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-dock-btn.is-active,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-dock-btn.is-active:hover:not(:disabled),
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-btn-primary,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-upload-mp3-btn,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-ai-command-pill {
+  background: #f4f3ef !important;
+  border-color: #f4f3ef !important;
+  color: #0b0d11 !important;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-sheet-header {
+  border-bottom-color: #262b35;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-sheet-header h3,
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-studio-mode-tab.is-active {
+  color: #f4f3ef;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-studio-mode-pill {
+  background: #232834;
+  border-color: #363e4f;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-dock-btn {
+  color: #94a3b8;
+}
+
+:root:not([data-theme="light"]) .pp-editor-app-shell.pp-studio-hardware .pp-dock-btn:hover:not(:disabled) {
+  background: #1d222c;
+  color: #f4f3ef;
+}
+
+@media (max-width: 920px) {
+  .pp-desktop-only-btns {
+    display: none;
+  }
+
+  .pp-transport-quick-undo {
+    display: inline-flex;
+  }
+
+  .pp-simple-main-row {
+    flex-direction: column;
+  }
+
+  .pp-tool-sheet-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    width: auto;
+    flex: none;
+    background: rgba(11, 13, 17, 0.36);
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .pp-tool-sheet {
+    max-height: 46svh;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.22);
+  }
+
+  .pp-sheet-grab {
+    display: block;
+  }
+
+  .pp-bottom-dock {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .pp-container.is-editor-wide {
+    padding: 6px 8px 14px;
+  }
+
+  .pp-editor-app-shell.pp-studio-hardware {
+    padding: 6px;
+    border-radius: 10px;
+  }
+
+  .pp-editor-topbar {
+    gap: 5px;
+    padding: 6px 8px;
+  }
+
+  .pp-project-name-input {
+    max-width: 96px;
+    font-size: 11.5px;
+    padding: 0 7px;
+  }
+
+  .pp-ai-command-pill {
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+}
+
+/* DPDP Age Confirmation & Delete Account Modals */
+.pp-age-modal,
+.pp-delete-acct-modal {
+  max-width: 440px;
+  width: min(92vw, 440px);
+}
+
+.pp-age-body,
+.pp-age-blocked-box,
+.pp-delete-acct-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pp-age-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.pp-age-checkbox-row input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.pp-age-actions,
+.pp-delete-acct-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pp-delete-acct-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.pp-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 9px;
+  border: 1px solid #b91c1c;
+  background: #dc2626;
+  color: #ffffff;
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pp-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.pp-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pp-inline-link {
+  color: var(--text-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

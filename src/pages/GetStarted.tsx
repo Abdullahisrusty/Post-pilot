@@ -7,6 +7,8 @@ import AuthModal, { type AuthMode } from "../components/AuthModal";
 import TermsModal, { type LegalTab } from "../components/TermsModal";
 import PullOutGuide from "../components/PullOutGuide";
 import LegalFooter from "../components/LegalFooter";
+import { MagneticButton } from "../components/ui/MagneticButton";
+import { SpotlightSurface } from "../components/ui/SpotlightSurface";
 import "../landing.css";
 
 export default function GetStarted() {
@@ -111,37 +113,43 @@ export default function GetStarted() {
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-            className="pp-tinted-glass-card mx-auto flex flex-wrap items-center justify-center gap-2 rounded-full px-2.5 py-2 text-[#F1F5F9]"
           >
-            <button
-              type="button"
-              onClick={goToStudio}
-              className="group inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F4F3EF] px-4 py-2 text-xs font-bold tracking-wide text-[#0B131A] shadow-sm transition duration-150 hover:bg-white active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:px-5 sm:text-[13px]"
+            <SpotlightSurface
+              tone="dark"
+              className="pp-tinted-glass-card mx-auto rounded-full px-2.5 py-2 text-[#F1F5F9]"
             >
-              <span>Get Started</span>
-              <ArrowRight
-                className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
-                aria-hidden="true"
-              />
-            </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <MagneticButton
+                  onClick={goToStudio}
+                  maxPullPx={3}
+                  className="group inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F4F3EF] px-4 py-2 text-xs font-bold tracking-wide text-[#0B131A] shadow-sm transition duration-150 hover:bg-white active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:px-5 sm:text-[13px]"
+                >
+                  <span>Get Started</span>
+                  <ArrowRight
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </MagneticButton>
 
-            <button
-              type="button"
-              onClick={() => openAuth("signup")}
-              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
-            >
-              <UserPlus className="h-3.5 w-3.5 text-[#E2E8F0]" aria-hidden="true" />
-              <span>Sign Up</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth("signup")}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-[#E2E8F0]" aria-hidden="true" />
+                  <span>Sign Up</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => openAuth("login")}
-              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
-            >
-              <LogIn className="h-3.5 w-3.5 text-[#E2E8F0]" aria-hidden="true" />
-              <span>Login</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth("login")}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
+                >
+                  <LogIn className="h-3.5 w-3.5 text-[#E2E8F0]" aria-hidden="true" />
+                  <span>Login</span>
+                </button>
+              </div>
+            </SpotlightSurface>
           </motion.div>
 
           {/* FAR RIGHT: High-contrast Terms & Privacy Policy Pill */}

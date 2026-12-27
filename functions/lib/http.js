@@ -1,4 +1,7 @@
 import { ensureD1Schema } from "./db.js";
+import { pruneOldSecurityLogs } from "./logger.js";
+
+const BLOCKED_COOKIE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export function jsonResponse(obj, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(obj), {
@@ -8,7 +11,7 @@ export function jsonResponse(obj, status = 200, extraHeaders = {}) {
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, no-store",
       ...extraHeaders,
     },
   });
@@ -26,21 +29,104 @@ export async function parseJsonBody(request, maxBytes = 512 * 1024) {
   }
 }
 
-export function getClientIp(request) {
-  const cf = request.headers.get("CF-Connecting-IP");
+export function normalizeText(value, maxLen = 400) {
+  const nfkc = String(value ?? "").normalize("NFKC");
+  let clean = "";
+  for (let i = 0; i < nfkc.length; i += 1) {
+    const code = nfkc.charCodeAt(i);
+    clean += code < 32 || code === 127 ? " " : nfkc[i];
+  }
+  return clean.replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+export function sanitizeUrl(rawUrl, maxLen = 400) {
+  const clean = String(rawUrl ?? "").trim().slice(0, maxLen);
+  if (!clean) return "";
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+export function getClientIp(request, env = null) {
+  const cf = String(request.headers.get("CF-Connecting-IP") || "").trim();
   if (cf) return cf;
-  const xff = request.headers.get("X-Forwarded-For");
-  if (xff) return xff.split(",")[0].trim();
-  return "local";
+
+  let isLocalHost = false;
+  try {
+    const host = new URL(request.url).hostname.toLowerCase();
+    isLocalHost = host === "localhost" || host === "127.0.0.1";
+  } catch {
+    isLocalHost = false;
+  }
+
+  // Never trust client-supplied X-Forwarded-For in production Cloudflare Pages;
+  // allow fallback strictly in local dev environments.
+  const isPagesProd =
+    env?.CF_PAGES === "1" &&
+    !String(env?.CF_PAGES_URL || "").includes("localhost") &&
+    !String(env?.CF_PAGES_URL || "").includes("127.0.0.1");
+
+  if (!isPagesProd && isLocalHost) {
+    const xff = request.headers.get("X-Forwarded-For");
+    if (xff) return xff.split(",")[0].trim() || "127.0.0.1";
+    return "127.0.0.1";
+  }
+
+  return "unknown";
+}
+
+export function isTrustedOrigin(request, env = null) {
+  const secFetchSite = String(request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const url = new URL(request.url);
+  const allowedOrigins = new Set([url.origin]);
+
+  if (env?.CF_PAGES_URL) {
+    try {
+      allowedOrigins.add(new URL(env.CF_PAGES_URL).origin);
+    } catch {
+      // Ignore invalid CF_PAGES_URL
+    }
+  }
+
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+    allowedOrigins.add("http://localhost:5173");
+    allowedOrigins.add("http://127.0.0.1:5173");
+    allowedOrigins.add("http://localhost:8788");
+    allowedOrigins.add("http://127.0.0.1:8788");
+  }
+
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    return allowedOrigins.has(origin);
+  }
+
+  const referer = request.headers.get("Referer");
+  if (referer) {
+    try {
+      return allowedOrigins.has(new URL(referer).origin);
+    } catch {
+      return false;
+    }
+  }
+
+  // Non-browser same-origin / server calls without Origin or Referer are permitted only if not cross-site
+  return secFetchSite !== "cross-site";
 }
 
 export function parseCookies(request) {
   const raw = request.headers.get("Cookie") || "";
-  const map = {};
+  const map = Object.create(null);
   for (const part of raw.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
+    if (!k || BLOCKED_COOKIE_KEYS.has(k)) continue;
     const v = part.slice(idx + 1).trim();
     try {
       map[k] = decodeURIComponent(v);
@@ -121,7 +207,22 @@ export function rateLimitHeaders(rl) {
 }
 
 /**
- * Removes expired sessions, OAuth states, and rate-limit buckets in one batch.
+ * Enforces both short-window burst throttling and wider-window rate limiting via D1.
+ */
+export async function checkBurstAndRateLimit(
+  env,
+  bucketKey,
+  { maxRequests = 60, windowSeconds = 60, burstMax = 12, burstSeconds = 10 } = {}
+) {
+  if (burstMax > 0 && burstSeconds > 0) {
+    const burst = await checkRateLimit(env, `burst:${bucketKey}`, burstMax, burstSeconds);
+    if (!burst.allowed) return burst;
+  }
+  return checkRateLimit(env, bucketKey, maxRequests, windowSeconds);
+}
+
+/**
+ * Removes expired sessions, OAuth states, rate-limit buckets, and 365+ day old security logs.
  */
 export async function cleanupExpiredRows(env) {
   if (!env?.DB) return;
@@ -132,6 +233,7 @@ export async function cleanupExpiredRows(env) {
       env.DB.prepare("DELETE FROM oauth_states WHERE expires_at <= ?").bind(nowSec),
       env.DB.prepare("DELETE FROM rate_limits WHERE reset_at <= ?").bind(nowSec),
     ]);
+    await pruneOldSecurityLogs(env);
   } catch {
     // Non-fatal background cleanup.
   }

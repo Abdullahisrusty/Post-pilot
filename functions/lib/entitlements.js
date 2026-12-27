@@ -115,7 +115,7 @@ export async function checkAiEntitlement(request, env, { feature, requireAuth = 
   }
 
   const limit = Number(rawLimit ?? 0);
-  const actorId = user ? user.id : `anon:${getClientIp(request)}`;
+  const actorId = user ? user.id : `anon:${getClientIp(request, env)}`;
   const usageKey = `${actorId}:${feature}:${period}`;
   const nowIso = new Date().toISOString();
 

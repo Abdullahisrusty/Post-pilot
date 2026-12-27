@@ -1,14 +1,35 @@
 import { callGroqJson } from "../lib/groq.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
+import {
+  checkBurstAndRateLimit,
+  getClientIp,
+  jsonResponse,
+  normalizeText,
+  parseJsonBody,
+  rateLimitHeaders,
+} from "../lib/http.js";
+import { logSecurityEvent } from "../lib/logger.js";
 
 /**
  * Generates context-accurate video titles, description, and hashtags strictly grounded
  * in the uploaded video's actual Whisper audio transcript, filename, telemetry, and user notes.
  */
 export async function onRequestPost({ request, env }) {
-  const rl = await checkRateLimit(env, `vmeta:${getClientIp(request)}`, 40, 60);
+  const ip = getClientIp(request, env);
+  const rl = await checkBurstAndRateLimit(env, `vmeta:${ip}`, {
+    maxRequests: 40,
+    windowSeconds: 60,
+    burstMax: 6,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
+    await logSecurityEvent(env, {
+      request,
+      eventType: "rate_limit_hit",
+      ip,
+      route: "/api/video-metadata",
+      outcome: "blocked",
+    });
     return jsonResponse(
       { error: "Rate limit exceeded. Try again in a moment." },
       429,
@@ -22,13 +43,13 @@ export async function onRequestPost({ request, env }) {
   const body = await parseJsonBody(request, 256 * 1024);
   if (!body) return jsonResponse({ error: "Invalid JSON payload." }, 400);
 
-  const transcript = String(body.transcript || "").trim().slice(0, 3500);
-  const fileName = String(body.fileName || "").trim().slice(0, 180);
-  const currentTitle = String(body.currentTitle || "").trim().slice(0, 180);
-  const currentDescription = String(body.currentDescription || "").trim().slice(0, 800);
-  const userHint = String(body.userHint || "").trim().slice(0, 400);
-  const durationFormatted = String(body.durationFormatted || "").trim().slice(0, 32);
-  const aspectLabel = String(body.aspectLabel || "").trim().slice(0, 32);
+  const transcript = normalizeText(body.transcript || "", 3500);
+  const fileName = normalizeText(body.fileName || "", 180);
+  const currentTitle = normalizeText(body.currentTitle || "", 180);
+  const currentDescription = normalizeText(body.currentDescription || "", 800);
+  const userHint = normalizeText(body.userHint || "", 400);
+  const durationFormatted = normalizeText(body.durationFormatted || "", 32);
+  const aspectLabel = normalizeText(body.aspectLabel || "", 32);
 
   // Clean filename tokens so names like "gta6-hack-doc-0s-37s.webm" yield clear semantic cues
   const cleanedFileHint = fileName

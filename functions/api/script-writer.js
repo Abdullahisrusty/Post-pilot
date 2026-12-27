@@ -1,6 +1,14 @@
 import { callGroqJson } from "../lib/groq.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
+import {
+  checkBurstAndRateLimit,
+  getClientIp,
+  jsonResponse,
+  normalizeText,
+  parseJsonBody,
+  rateLimitHeaders,
+} from "../lib/http.js";
+import { logSecurityEvent } from "../lib/logger.js";
 
 const HOOK_ANGLES = ["Curiosity Gap", "Cold Open", "Contrarian", "Pattern Interrupt"];
 
@@ -191,12 +199,25 @@ function normalizeBlueprint(raw, { topic, format, narrationStyle }) {
 }
 
 export async function onRequestPost({ request, env }) {
-  const rl = await checkRateLimit(env, `script:${getClientIp(request)}`, 40, 60);
+  const ip = getClientIp(request, env);
+  const rl = await checkBurstAndRateLimit(env, `script:${ip}`, {
+    maxRequests: 40,
+    windowSeconds: 60,
+    burstMax: 6,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
+    await logSecurityEvent(env, {
+      request,
+      eventType: "rate_limit_hit",
+      ip,
+      route: "/api/script-writer",
+      outcome: "blocked",
+    });
     return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429, rateLimitHeaders(rl));
   }
 
-  const body = await parseJsonBody(request);
+  const body = await parseJsonBody(request, 64 * 1024);
   if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
 
   const mode = String(body.mode || "blueprint").trim().toLowerCase();
@@ -205,12 +226,12 @@ export async function onRequestPost({ request, env }) {
     requireAuth: true,
   });
   if (!ent.ok) return ent.response;
-  const topic = String(body.topic || "").trim();
+  const topic = normalizeText(body.topic || "", 1200);
   const format = body.format === "long" ? "long" : "short";
-  const narrationStyle = String(body.narrationStyle || body.tone || "").trim();
-  const audience = String(body.audience || "").trim();
-  const niche = String(body.niche || "").trim();
-  const channelContext = String(body.channelContext || "").trim();
+  const narrationStyle = normalizeText(body.narrationStyle || body.tone || "", 80);
+  const audience = normalizeText(body.audience || "", 160);
+  const niche = normalizeText(body.niche || "", 100);
+  const channelContext = normalizeText(body.channelContext || "", 300);
 
   if (mode === "hooks_only") {
     if (!topic) return jsonResponse({ error: "Topic is required to generate hooks." }, 400);

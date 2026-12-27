@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   Check,
-  Command,
   Copy,
   FileText,
   GitBranch,
@@ -14,42 +13,39 @@ import {
   Sparkles,
   Trash2,
   X,
-  Zap,
 } from "lucide-react";
 import { formatDuration } from "./videoUtils.js";
 
 const SHORTCUTS_LIST = [
-  { keys: ["Space"], label: "Play / Pause (or Cut in Live Cut mode)" },
+  { keys: ["Space"], label: "Play / Pause" },
   { keys: ["J", "K", "L"], label: "Shuttle Reverse / Pause / Forward" },
   { keys: ["←", "→"], label: "Step 1 frame backward / forward" },
   { keys: ["Shift", "←", "→"], label: "Jump 1 second backward / forward" },
-  { keys: ["Home", "End"], label: "Jump to timeline start / end" },
+  { keys: ["Home", "End"], label: "Jump to start / end" },
   { keys: ["S"], label: "Split clip at playhead" },
-  { keys: ["M"], label: "Add timeline marker" },
-  { keys: ["C"], label: "Toggle Live Cut mode" },
-  { keys: ["Del"], label: "Delete selected text, sticker, or clip" },
-  { keys: ["Ctrl", "K"], label: "Open AI Command Bar" },
+  { keys: ["M"], label: "Add marker" },
+  { keys: ["Del"], label: "Delete selected text, overlay, or clip" },
+  { keys: ["Ctrl", "K"], label: "Open Edit with AI bar" },
   { keys: ["Ctrl", "Z"], label: "Undo" },
   { keys: ["Ctrl", "Shift", "Z"], label: "Redo" },
   { keys: ["?"], label: "Show or hide shortcuts" },
 ];
 
 const QUICK_COMMANDS = [
-  "Remove silences & dead air",
-  "Make it cinematic",
-  "Make a 30s short highlight",
-  "Auto reframe to 9:16 vertical",
-  "Sync cuts to music beats",
-  "Detect scene cuts",
-  "Auto-duck music & match loudness",
-  "Add freeze frame here",
+  "Make it a 9:16 Short",
+  "Cut quiet pauses",
+  "Add bold captions",
+  "Give it a cinematic look",
 ];
 
 export function CommandBarModal({
   isOpen,
   busy,
+  pendingPlan = null,
   onClose,
   onRunCommand,
+  onConfirmPlan,
+  onCancelPlan,
 }) {
   const [prompt, setPrompt] = useState("");
   if (!isOpen) return null;
@@ -66,19 +62,19 @@ export function CommandBarModal({
       className="pp-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="AI Command Bar"
+      aria-label="Edit with AI"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className="pp-modal pp-command-modal">
         <div className="pp-command-input-row">
-          <Command size={16} className="pp-card-icon" />
+          <Sparkles size={16} className="pp-card-icon" />
           <input
             type="text"
             autoFocus
             className="pp-command-input"
-            placeholder='Type an edit command, e.g. "remove silences", "make it cinematic", "9:16"...'
+            placeholder='Tell Post Pilot how to edit… (e.g. "Make this a 9:16 Short with bold yellow captions")'
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -90,27 +86,51 @@ export function CommandBarModal({
             <Loader2 size={15} className="pp-spin" />
           ) : (
             <button type="button" className="pp-btn-primary pp-btn-xs" onClick={() => submit()}>
-              Run
+              Go
             </button>
           )}
         </div>
 
-        <div className="pp-command-suggestions">
-          <span className="pp-label">Quick Actions</span>
-          <div className="pp-command-list">
-            {QUICK_COMMANDS.map((cmd) => (
+        {pendingPlan ? (
+          <div className="pp-ai-plan-preview">
+            <span className="pp-label">Ready to apply</span>
+            <p className="pp-ai-plan-summary">{pendingPlan.summary}</p>
+            <div className="pp-ai-plan-actions">
               <button
-                key={cmd}
                 type="button"
-                className="pp-command-item"
-                onClick={() => submit(cmd)}
+                className="pp-btn-primary pp-btn-xs"
+                onClick={onConfirmPlan}
               >
-                <Zap size={12} />
-                <span>{cmd}</span>
+                <Check size={12} />
+                <span>Apply Changes</span>
               </button>
-            ))}
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-xs"
+                onClick={onCancelPlan}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="pp-command-suggestions">
+            <span className="pp-label">Starter Edits</span>
+            <div className="pp-command-list">
+              {QUICK_COMMANDS.map((cmd) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  className="pp-command-item"
+                  onClick={() => submit(cmd)}
+                >
+                  <Sparkles size={12} />
+                  <span>{cmd}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -134,7 +154,7 @@ export function BranchesModal({
       className="pp-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Timeline Branches"
+      aria-label="Saved Versions"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -143,7 +163,7 @@ export function BranchesModal({
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
             <GitBranch size={17} />
-            <h2 className="pp-modal-title">Timeline Branches (Version Compare)</h2>
+            <h2 className="pp-modal-title">Saved Versions</h2>
           </div>
           <button type="button" className="pp-icon-btn" onClick={onClose} aria-label="Close">
             <X size={14} />
@@ -151,15 +171,15 @@ export function BranchesModal({
         </div>
 
         <p className="pp-modal-desc">
-          Fork alternate cuts, compare duration and pacing side by side, switch instantly, or merge
-          your favorite version back into Main.
+          Save copies of your edit to try different hooks or cuts, switch between them, or replace
+          Main with your favorite version.
         </p>
 
         <div className="pp-branch-create">
           <input
             type="text"
             className="pp-input pp-input-xs"
-            placeholder="Branch name (e.g. Fast Hook Cut)"
+            placeholder="Version name (e.g. Fast Hook Cut)"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -167,12 +187,12 @@ export function BranchesModal({
             type="button"
             className="pp-btn-primary pp-btn-xs"
             onClick={() => {
-              onForkBranch(name.trim() || `Cut ${branches.length + 1}`);
+              onForkBranch(name.trim() || `Version ${branches.length + 1}`);
               setName("");
             }}
           >
             <GitBranch size={12} />
-            <span>Fork Current</span>
+            <span>Save Copy</span>
           </button>
         </div>
 
@@ -206,16 +226,17 @@ export function BranchesModal({
                         type="button"
                         className="pp-btn-ghost pp-btn-xs"
                         onClick={() => onMergeBranch(b.id)}
-                        title="Replace Main timeline with this branch"
+                        title="Replace Main edit with this version"
                       >
                         <GitMerge size={11} />
-                        <span>Merge to Main</span>
+                        <span>Replace Main</span>
                       </button>
                       <button
                         type="button"
                         className="pp-icon-btn is-danger"
                         onClick={() => onDeleteBranch(b.id)}
-                        aria-label="Discard branch"
+                        aria-label="Delete saved version"
+                        title="Delete"
                       >
                         <Trash2 size={11} />
                       </button>

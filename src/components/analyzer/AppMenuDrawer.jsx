@@ -54,6 +54,7 @@ export default function AppMenuDrawer({
   onOpenPricing,
   onExportWorkspace,
   onClearHistory,
+  onOpenDeleteAccount,
   onClose,
 }) {
   const [clearedNote, setClearedNote] = useState(false);
@@ -391,6 +392,23 @@ export default function AppMenuDrawer({
               </span>
               <span className="pp-drawer-link-meta">{historyCount} saved</span>
             </button>
+
+            {authUser && (
+              <button
+                type="button"
+                className="pp-drawer-link-row is-danger"
+                onClick={() => {
+                  onClose();
+                  onOpenDeleteAccount?.();
+                }}
+              >
+                <span className="pp-drawer-link-left">
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Delete My Account</span>
+                </span>
+                <span className="pp-drawer-link-meta">Erase data</span>
+              </button>
+            )}
           </div>
 
           {/* Legal & Policies (ascending reverse stagger: Cookie Settings -> Grievance -> Refund -> Terms -> Privacy -> Legal heading) */}

@@ -24,8 +24,8 @@ export const LEGAL = {
     phone: "[+91 XXXXX XXXXX]",
     hours: "Monday to Friday, 10:00 to 18:00 IST",
   },
-  lastUpdated: "24 December 2026",
-  policyVersion: "2026-12-24",
+  lastUpdated: "27 December 2026",
+  policyVersion: "2026-12-27",
 };
 
 /** True if a legal value is still an unfilled [placeholder]. */

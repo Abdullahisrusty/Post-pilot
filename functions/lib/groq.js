@@ -60,10 +60,12 @@ export async function callGroqJson(
 
       if (res.status === 429 || (res.status >= 500 && res.status <= 504)) {
         const retryAfterHeader = Number(res.headers.get("Retry-After") || 0);
+        const jitterBytes = new Uint8Array(1);
+        crypto.getRandomValues(jitterBytes);
         const backoffMs =
           retryAfterHeader > 0
             ? Math.min(3500, retryAfterHeader * 1000)
-            : Math.min(2500, 350 * 2 ** attempt + Math.floor(Math.random() * 180));
+            : Math.min(2500, 350 * 2 ** attempt + Math.round((jitterBytes[0] / 255) * 180));
         if (attempt < maxRetries && Date.now() - startedAt + backoffMs < timeoutMs - 1500) {
           await sleep(backoffMs);
           continue;

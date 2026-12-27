@@ -1,7 +1,8 @@
 import { ensureD1Schema } from "../../lib/db.js";
 import { getSessionUser } from "../../lib/auth.js";
 import { checkPlatformConnectionQuota } from "../../lib/entitlements.js";
-import { checkRateLimit, cleanupExpiredRows, getClientIp, jsonResponse } from "../../lib/http.js";
+import { checkBurstAndRateLimit, cleanupExpiredRows, getClientIp, jsonResponse } from "../../lib/http.js";
+import { logSecurityEvent } from "../../lib/logger.js";
 
 const GOOGLE_AUTH_SENTINEL_USER = "__google_auth__";
 
@@ -30,20 +31,31 @@ const PLATFORM_OAUTH_CONFIG = {
   },
 };
 
-function resolvePublicOrigin(request, url) {
-  const fwdHost = request.headers.get("X-Forwarded-Host");
-  const fwdProto = request.headers.get("X-Forwarded-Proto") || url.protocol.replace(":", "");
-  if (fwdHost) {
-    return `${fwdProto}://${fwdHost.split(",")[0].trim()}`;
+function resolvePublicOrigin(request, url, env) {
+  const allowed = new Set([url.origin]);
+  if (env?.CF_PAGES_URL) {
+    try {
+      allowed.add(new URL(env.CF_PAGES_URL).origin);
+    } catch {
+      // Ignore malformed env origin
+    }
   }
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+    allowed.add("http://localhost:5173");
+    allowed.add("http://127.0.0.1:5173");
+    allowed.add("http://localhost:8788");
+    allowed.add("http://127.0.0.1:8788");
+  }
+
   const originHdr = request.headers.get("Origin");
-  if (originHdr && /^https?:\/\//i.test(originHdr)) {
+  if (originHdr && allowed.has(originHdr)) {
     return originHdr;
   }
   const referer = request.headers.get("Referer");
   if (referer) {
     try {
-      return new URL(referer).origin;
+      const refOrigin = new URL(referer).origin;
+      if (allowed.has(refOrigin)) return refOrigin;
     } catch {
       // Ignore malformed Referer header.
     }
@@ -60,7 +72,7 @@ export async function onRequestGet({ request, env }) {
     return jsonResponse({ error: "Unsupported platform." }, 400);
   }
 
-  const origin = resolvePublicOrigin(request, url);
+  const origin = resolvePublicOrigin(request, url, env);
   const callbackUri = `${origin}/api/oauth/callback`;
   await ensureD1Schema(env);
   await cleanupExpiredRows(env);
@@ -72,8 +84,21 @@ export async function onRequestGet({ request, env }) {
 
   // Direct browser redirect flow for "Continue with Google" sign-in (no existing session required)
   if (platform === "google_auth") {
-    const rl = await checkRateLimit(env, `google_auth:${getClientIp(request)}`, 30, 60);
+    const ip = getClientIp(request, env);
+    const rl = await checkBurstAndRateLimit(env, `google_auth:${ip}`, {
+      maxRequests: 30,
+      windowSeconds: 60,
+      burstMax: 8,
+      burstSeconds: 10,
+    });
     if (!rl.allowed) {
+      await logSecurityEvent(env, {
+        request,
+        eventType: "rate_limit_hit",
+        ip,
+        route: "/api/oauth/connect",
+        outcome: "blocked",
+      });
       return Response.redirect(
         `${origin}/?auth_error=${encodeURIComponent("Too many sign-in attempts. Wait a minute.")}`,
         302

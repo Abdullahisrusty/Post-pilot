@@ -2,7 +2,8 @@ import { ensureD1Schema } from "../../lib/db.js";
 import { getSessionUser } from "../../lib/auth.js";
 import { encryptSecret } from "../../lib/crypto.js";
 import { checkPlatformConnectionQuota } from "../../lib/entitlements.js";
-import { jsonResponse, parseJsonBody } from "../../lib/http.js";
+import { getClientIp, jsonResponse, normalizeText, parseJsonBody, sanitizeUrl } from "../../lib/http.js";
+import { logSecurityEvent } from "../../lib/logger.js";
 
 const ALLOWED_PLATFORMS = new Set(["instagram", "youtube", "facebook"]);
 
@@ -77,14 +78,14 @@ export async function onRequestPost({ request, env }) {
   const connQuota = await checkPlatformConnectionQuota(env, user, platform);
   if (!connQuota.ok) return connQuota.response;
 
-  const handle = String(body?.handle || "").trim().replace(/^@+/, "");
+  const handle = normalizeText(body?.handle || "", 60).replace(/^@+/, "");
   const formattedHandle = handle ? `@${handle}` : "";
-  const displayName = String(body?.displayName || formattedHandle || platform).trim().slice(0, 80);
-  const accountUrl = String(body?.accountUrl || "").trim().slice(0, 240);
-  const accessToken = String(body?.accessToken || "").trim();
+  const displayName = normalizeText(body?.displayName || formattedHandle || platform, 80);
+  const accountUrl = sanitizeUrl(body?.accountUrl || "", 240);
+  const accessToken = String(body?.accessToken || "").trim().slice(0, 2048);
   const encryptedToken = await encryptSecret(env, accessToken);
-  const pageId = String(body?.pageId || "").trim();
-  const igUserId = String(body?.igUserId || "").trim();
+  const pageId = normalizeText(body?.pageId || "", 80);
+  const igUserId = normalizeText(body?.igUserId || "", 80);
   const mode = accessToken ? "token" : "manual";
 
   const now = new Date().toISOString();
@@ -138,12 +139,19 @@ export async function onRequestDelete({ request, env }) {
     return jsonResponse({ error: "Invalid platform." }, 400);
   }
 
-  const connQuota = await checkPlatformConnectionQuota(env, user, platform);
-  if (!connQuota.ok) return connQuota.response;
-
   await env.DB.prepare("DELETE FROM platform_connections WHERE user_id = ? AND platform = ?")
     .bind(user.id, platform)
     .run();
+
+  await logSecurityEvent(env, {
+    request,
+    eventType: "oauth_disconnect",
+    userId: user.id,
+    ip: getClientIp(request, env),
+    route: "/api/oauth/connections",
+    outcome: "success",
+    meta: { platform },
+  });
 
   return jsonResponse({ ok: true });
 }

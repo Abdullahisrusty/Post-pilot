@@ -818,14 +818,16 @@ export async function onRequestPost({ request, env }) {
     })
   );
 
-  const results = {};
+  const resultsMap = new Map();
   let anySuccess = false;
   let anyPending = false;
   let allReconnectRequired = platforms.length > 0;
   for (const item of settled) {
     if (item.status === "fulfilled") {
       const [plat, outcome] = item.value;
-      results[plat] = outcome;
+      if (plat === "youtube" || plat === "instagram" || plat === "facebook") {
+        resultsMap.set(plat, outcome);
+      }
       if (outcome.ok) {
         anySuccess = true;
         allReconnectRequired = false;
@@ -840,6 +842,7 @@ export async function onRequestPost({ request, env }) {
       allReconnectRequired = false;
     }
   }
+  const results = Object.fromEntries(resultsMap);
 
   // Clean up temporary R2 objects immediately unless Instagram container is still asynchronously processing
   if (!anyPending && (mediaKey || coverKey)) {

@@ -1,8 +1,28 @@
 import { ensureD1Schema } from "../../lib/db.js";
 import { createUserSession } from "../../lib/auth.js";
-import { encryptSecret } from "../../lib/crypto.js";
-import { cleanupExpiredRows } from "../../lib/http.js";
+import { encryptSecret, timingSafeEqualStr } from "../../lib/crypto.js";
+import { cleanupExpiredRows, getClientIp } from "../../lib/http.js";
+import { logSecurityEvent } from "../../lib/logger.js";
 import { translatePlatformError } from "../../lib/oauthTokens.js";
+
+function sanitizeRedirectOrigin(candidate, fallbackUrl, env) {
+  const allowed = new Set([fallbackUrl.origin]);
+  if (env?.CF_PAGES_URL) {
+    try {
+      allowed.add(new URL(env.CF_PAGES_URL).origin);
+    } catch {
+      // Ignore malformed CF_PAGES_URL
+    }
+  }
+  if (fallbackUrl.hostname === "localhost" || fallbackUrl.hostname === "127.0.0.1") {
+    allowed.add("http://localhost:5173");
+    allowed.add("http://127.0.0.1:5173");
+    allowed.add("http://localhost:8788");
+    allowed.add("http://127.0.0.1:8788");
+  }
+  if (candidate && allowed.has(candidate)) return candidate;
+  return fallbackUrl.origin;
+}
 
 function redirectTo(origin, path, paramsObj, extraHeaders = {}) {
   const sp = new URLSearchParams(paramsObj);
@@ -36,9 +56,7 @@ export async function onRequestGet({ request, env }) {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const errParam = url.searchParams.get("error");
-  const fwdHost = request.headers.get("X-Forwarded-Host");
-  const fwdProto = request.headers.get("X-Forwarded-Proto") || url.protocol.replace(":", "");
-  const origin = fwdHost ? `${fwdProto}://${fwdHost.split(",")[0].trim()}` : url.origin;
+  const origin = url.origin;
 
   if (!env?.DB) {
     return redirectHome(origin, { oauth_error: errParam || "database_unbound" });
@@ -56,7 +74,7 @@ export async function onRequestGet({ request, env }) {
     await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
   }
 
-  const targetOrigin = stateRow?.redirect_origin || origin;
+  const targetOrigin = sanitizeRedirectOrigin(stateRow?.redirect_origin, url, env);
   const isGoogleSignIn = stateRow?.platform === "google_auth";
 
   if (errParam) {
@@ -79,7 +97,8 @@ export async function onRequestGet({ request, env }) {
     );
   }
 
-  if (!stateRow || stateRow.expires_at < Math.floor(Date.now() / 1000)) {
+  const stateMatches = stateRow ? await timingSafeEqualStr(stateRow.state, state) : false;
+  if (!stateRow || !stateMatches || stateRow.expires_at < Math.floor(Date.now() / 1000)) {
     return redirectHome(
       targetOrigin,
       isGoogleSignIn
@@ -157,6 +176,16 @@ export async function onRequestGet({ request, env }) {
           ).bind(userId, now),
         ]);
       }
+
+      await logSecurityEvent(env, {
+        request,
+        eventType: "login_success",
+        userId,
+        ip: getClientIp(request, env),
+        route: "/api/oauth/callback",
+        outcome: "success",
+        meta: { method: "google_oauth" },
+      });
 
       const cookie = await createUserSession(env, userId, request);
       return redirectStudio(targetOrigin, { oauth_success: "google" }, { "Set-Cookie": cookie });
@@ -336,6 +365,16 @@ export async function onRequestGet({ request, env }) {
         .bind(JSON.stringify(list), now, userId)
         .run();
     }
+
+    await logSecurityEvent(env, {
+      request,
+      eventType: "oauth_connect",
+      userId,
+      ip: getClientIp(request, env),
+      route: "/api/oauth/callback",
+      outcome: "success",
+      meta: { platform },
+    });
 
     return redirectStudio(targetOrigin, { oauth_connected: platform });
   } catch {

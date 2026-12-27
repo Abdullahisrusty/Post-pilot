@@ -1,9 +1,10 @@
 import { ensureD1Schema } from "../lib/db.js";
 import { getSessionUser } from "../lib/auth.js";
 import {
-  checkRateLimit,
+  checkBurstAndRateLimit,
   getClientIp,
   jsonResponse,
+  normalizeText,
   parseJsonBody,
   rateLimitHeaders,
 } from "../lib/http.js";
@@ -75,7 +76,12 @@ export async function onRequestPut({ request, env }) {
     return jsonResponse({ error: "Unauthorized" }, 401);
   }
 
-  const rl = await checkRateLimit(env, `ws:${user.id}:${getClientIp(request)}`, 90, 60);
+  const rl = await checkBurstAndRateLimit(env, `ws:${user.id}:${getClientIp(request, env)}`, {
+    maxRequests: 90,
+    windowSeconds: 60,
+    burstMax: 20,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
     return jsonResponse(
       { error: "Workspace sync rate limit exceeded. Wait a moment." },
@@ -133,14 +139,14 @@ export async function onRequestPut({ request, env }) {
           `INSERT OR REPLACE INTO projects (id, user_id, title, status, scheduled_date, data_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
-          String(p.id),
+          normalizeText(p.id, 80),
           user.id,
-          String(p.title || "Untitled").slice(0, 160),
-          String(p.status || "idea").slice(0, 32),
-          String(p.scheduledDate || "").slice(0, 32),
+          normalizeText(p.title || "Untitled", 160) || "Untitled",
+          normalizeText(p.status || "idea", 32) || "idea",
+          normalizeText(p.scheduledDate || "", 32),
           JSON.stringify(p),
-          String(p.createdAt || now),
-          String(p.updatedAt || now)
+          String(p.createdAt || now).slice(0, 40),
+          String(p.updatedAt || now).slice(0, 40)
         )
       );
     }

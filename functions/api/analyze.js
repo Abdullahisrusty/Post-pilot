@@ -1,7 +1,15 @@
 import { callGroqJson } from "../lib/groq.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
 import { analyzeIdeaMarket } from "../lib/youtubeMarket.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
+import {
+  checkBurstAndRateLimit,
+  getClientIp,
+  jsonResponse,
+  normalizeText,
+  parseJsonBody,
+  rateLimitHeaders,
+} from "../lib/http.js";
+import { logSecurityEvent } from "../lib/logger.js";
 
 function normalizeVerdictAction(rawAction, rawVerdict) {
   const candidate = String(rawAction || "").trim().toLowerCase();
@@ -31,12 +39,25 @@ function normalizePivots(rawPivots) {
 }
 
 export async function onRequestPost({ request, env }) {
-  const rl = await checkRateLimit(env, `analyze:${getClientIp(request)}`, 45, 60);
+  const ip = getClientIp(request, env);
+  const rl = await checkBurstAndRateLimit(env, `analyze:${ip}`, {
+    maxRequests: 45,
+    windowSeconds: 60,
+    burstMax: 6,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
+    await logSecurityEvent(env, {
+      request,
+      eventType: "rate_limit_hit",
+      ip,
+      route: "/api/analyze",
+      outcome: "blocked",
+    });
     return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429, rateLimitHeaders(rl));
   }
 
-  const body = await parseJsonBody(request);
+  const body = await parseJsonBody(request, 64 * 1024);
   if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
 
   const { idea, usual_views, niche } = body;
@@ -47,8 +68,8 @@ export async function onRequestPost({ request, env }) {
   const ent = await checkAiEntitlement(request, env, { feature: "analyze", requireAuth: false });
   if (!ent.ok) return ent.response;
 
-  const trimmedIdea = String(idea).slice(0, 2400);
-  const trimmedNiche = niche ? String(niche).slice(0, 120) : null;
+  const trimmedIdea = normalizeText(idea, 2400);
+  const trimmedNiche = niche ? normalizeText(niche, 120) : null;
 
   let marketCtx = {
     marketDataAvailable: false,

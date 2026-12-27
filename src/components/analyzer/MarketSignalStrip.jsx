@@ -1,5 +1,6 @@
 import { ExternalLink, Info, TrendingUp } from "lucide-react";
 import ResultCard from "./ResultCard.jsx";
+import CountUpNumber from "../ui/CountUpNumber.jsx";
 
 function formatCompact(value) {
   const num = Number(value || 0);
@@ -78,7 +79,11 @@ export default function MarketSignalStrip({ result }) {
           <div className="pp-market-stat">
             <span className="pp-market-stat-label">Median Views</span>
             <strong className="pp-market-stat-value">
-              {ms.sampleSize > 0 ? formatCompact(ms.medianViews) : "—"}
+              {ms.sampleSize > 0 ? (
+                <CountUpNumber value={ms.medianViews} compact formatFn={formatCompact} />
+              ) : (
+                "—"
+              )}
             </strong>
           </div>
         )}
@@ -149,7 +154,11 @@ export default function MarketSignalStrip({ result }) {
                     }`}
                     title={`${item.outlierMultiplier}x channel subscriber size`}
                   >
-                    {item.outlierMultiplier}x
+                    <CountUpNumber
+                      value={item.outlierMultiplier}
+                      decimals={Number(item.outlierMultiplier) % 1 === 0 ? 0 : 1}
+                      suffix="x"
+                    />
                   </span>
                 ) : (
                   <span className="pp-market-mult">{formatCompact(item.views)}</span>

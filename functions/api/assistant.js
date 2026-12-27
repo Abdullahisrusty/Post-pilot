@@ -1,6 +1,14 @@
 import { callGroqJson } from "../lib/groq.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
+import {
+  checkBurstAndRateLimit,
+  getClientIp,
+  jsonResponse,
+  normalizeText,
+  parseJsonBody,
+  rateLimitHeaders,
+} from "../lib/http.js";
+import { logSecurityEvent } from "../lib/logger.js";
 
 const SYSTEM_PROMPT = `You are the Post Pilot Creator Assistant — a concise, practical AI guide built directly inside the Post Pilot web app.
 
@@ -24,8 +32,21 @@ If the user asks about something unrelated to Post Pilot or creating/growing vid
 Always return strict JSON with exactly one key: {"reply": "your helpful answer here"}`;
 
 export async function onRequestPost({ request, env }) {
-  const rl = await checkRateLimit(env, `assistant:${getClientIp(request)}`, 30, 60);
+  const ip = getClientIp(request, env);
+  const rl = await checkBurstAndRateLimit(env, `assistant:${ip}`, {
+    maxRequests: 30,
+    windowSeconds: 60,
+    burstMax: 6,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
+    await logSecurityEvent(env, {
+      request,
+      eventType: "rate_limit_hit",
+      ip,
+      route: "/api/assistant",
+      outcome: "blocked",
+    });
     return jsonResponse(
       { error: "Too many messages right now. Please wait a few seconds." },
       429,
@@ -45,7 +66,7 @@ export async function onRequestPost({ request, env }) {
     .slice(-10)
     .map((m) => ({
       role: m.role,
-      content: m.content.trim().slice(0, 1200),
+      content: normalizeText(m.content, 1200),
     }))
     .filter((m) => m.content.length > 0);
 

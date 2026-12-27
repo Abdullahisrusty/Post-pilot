@@ -1,6 +1,15 @@
 import { callGroqJson } from "../lib/groq.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
-import { checkRateLimit, getClientIp, jsonResponse, parseJsonBody, rateLimitHeaders } from "../lib/http.js";
+import {
+  checkBurstAndRateLimit,
+  getClientIp,
+  jsonResponse,
+  normalizeText,
+  parseJsonBody,
+  rateLimitHeaders,
+  sanitizeUrl,
+} from "../lib/http.js";
+import { logSecurityEvent } from "../lib/logger.js";
 
 function extractYouTubeVideoId(rawUrl) {
   try {
@@ -141,15 +150,28 @@ function clampClips(clips, durationSeconds) {
 }
 
 export async function onRequestPost({ request, env }) {
-  const rl = await checkRateLimit(env, `clip:${getClientIp(request)}`, 40, 60);
+  const ip = getClientIp(request, env);
+  const rl = await checkBurstAndRateLimit(env, `clip:${ip}`, {
+    maxRequests: 40,
+    windowSeconds: 60,
+    burstMax: 6,
+    burstSeconds: 10,
+  });
   if (!rl.allowed) {
-    return jsonResponse({ error: "Rate limit exceeded." }, 429, rateLimitHeaders(rl));
+    await logSecurityEvent(env, {
+      request,
+      eventType: "rate_limit_hit",
+      ip,
+      route: "/api/clip-moments",
+      outcome: "blocked",
+    });
+    return jsonResponse({ error: "Rate limit exceeded. Try again shortly." }, 429, rateLimitHeaders(rl));
   }
 
   const ent = await checkAiEntitlement(request, env, { feature: "clip_moments", requireAuth: true });
   if (!ent.ok) return ent.response;
 
-  const body = await parseJsonBody(request);
+  const body = await parseJsonBody(request, 128 * 1024);
   if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
 
   const {
@@ -162,10 +184,10 @@ export async function onRequestPost({ request, env }) {
     telemetryPeaks = [],
   } = body || {};
 
-  const trimmedUrl = String(url).trim();
-  let trimmedTranscript = String(transcript).trim();
-  const trimmedNotes = String(notes).trim();
-  const trimmedTitle = String(title).trim();
+  const trimmedUrl = sanitizeUrl(url, 400);
+  let trimmedTranscript = normalizeText(transcript, 9000);
+  const trimmedNotes = normalizeText(notes, 2000);
+  const trimmedTitle = normalizeText(title, 200);
 
   if (!trimmedUrl && !trimmedTranscript && !trimmedNotes && !trimmedTitle && !durationSeconds) {
     return jsonResponse(

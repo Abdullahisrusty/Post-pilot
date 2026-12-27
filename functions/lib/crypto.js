@@ -144,6 +144,27 @@ export async function signMediaToken(env, key, expSec) {
 }
 
 /**
+ * Constant-time string comparison using fixed-length SHA-256 digests + byte XOR
+ * so neither content nor length differences leak timing side-channels.
+ */
+export async function timingSafeEqualStr(a, b) {
+  const enc = new TextEncoder();
+  const aBytes = enc.encode(String(a ?? ""));
+  const bBytes = enc.encode(String(b ?? ""));
+  const [aDigest, bDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", aBytes),
+    crypto.subtle.digest("SHA-256", bBytes),
+  ]);
+  const aView = new Uint8Array(aDigest);
+  const bView = new Uint8Array(bDigest);
+  let diff = aBytes.length ^ bBytes.length;
+  for (let i = 0; i < aView.length; i += 1) {
+    diff |= aView[i] ^ bView[i];
+  }
+  return diff === 0;
+}
+
+/**
  * Constant-time verification of a signed R2 media URL token and expiration timestamp.
  */
 export async function verifyMediaToken(env, key, expSec, sig) {
@@ -153,10 +174,5 @@ export async function verifyMediaToken(env, key, expSec, sig) {
 
   const expected = await signMediaToken(env, key, expNum);
   const actual = String(sig).trim().toLowerCase();
-  if (actual.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i += 1) {
-    diff |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
-  }
-  return diff === 0;
+  return timingSafeEqualStr(actual, expected);
 }

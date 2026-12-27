@@ -4,7 +4,6 @@ import {
   ArrowLeftRight,
   Clapperboard,
   Crop,
-  Disc3,
   FileText,
   Film,
   Image as ImageIcon,
@@ -26,11 +25,11 @@ import {
   VIBE_PRESETS,
 } from "./videoEditorEngine.js";
 import { SILENCE_SENSITIVITIES } from "./silenceDetector.js";
+import { BEAT_CD_DISCS, renderBeatDiscToFile } from "./sfxSynthesizer.js";
 import { formatDuration } from "./videoUtils.js";
-import EditorGadgetsDeck from "./EditorGadgetsDeck.jsx";
-import { playCdTrayServo } from "./sfxSynthesizer.js";
+import CountUpNumber from "../ui/CountUpNumber.jsx";
 
-const VALID_TABS = ["media", "ai", "transitions", "looks", "deck"];
+const VALID_TABS = ["media", "ai", "looks"];
 
 export default function EditorLeftPanel({
   mediaBin = [],
@@ -38,6 +37,7 @@ export default function EditorLeftPanel({
   aiBusy = "",
   proMode = false,
   hasMusic = false,
+  musicName = "",
   clipsCount = 0,
   selectedClip = null,
   activeSeamClip = null,
@@ -45,6 +45,7 @@ export default function EditorLeftPanel({
   onUploadImageClick,
   onUploadBgImageClick,
   onRequestUploadMusic,
+  onLoadMusicFile,
   onAppendFromBin,
   onRemoveFromBin,
   onSemanticAiSearch,
@@ -67,10 +68,7 @@ export default function EditorLeftPanel({
   onOpenEditByText,
   onMakeItShort,
   onBoostSlowZones,
-  playing = false,
-  musicName = "",
   onOpenMusicWindow,
-  onLoadMusicFile,
   externalTab = "",
 }) {
   const [leftTab, setLeftTab] = useState("media");
@@ -78,9 +76,15 @@ export default function EditorLeftPanel({
   const [shortTargetSec, setShortTargetSec] = useState(30);
   const [trDuration, setTrDuration] = useState(0.45);
   const [trEasing, setTrEasing] = useState("smooth");
+  const [loadingBeatId, setLoadingBeatId] = useState("");
 
   useEffect(() => {
-    const mapped = externalTab === "vibes" ? "looks" : externalTab;
+    const mapped =
+      externalTab === "vibes"
+        ? "looks"
+        : externalTab === "transitions"
+          ? "ai"
+          : externalTab;
     if (mapped && VALID_TABS.includes(mapped)) {
       setLeftTab(mapped);
     }
@@ -122,31 +126,23 @@ export default function EditorLeftPanel({
       });
   }, [mediaBin, query, semanticMatches]);
 
+  async function handlePickBeat(disc) {
+    setLoadingBeatId(disc.id);
+    try {
+      const wavFile = await renderBeatDiscToFile(disc.id);
+      await onLoadMusicFile?.(wavFile);
+      onOpenMusicWindow?.();
+    } finally {
+      setLoadingBeatId("");
+    }
+  }
+
   return (
     <div className="pp-editor-left-inner">
-      <button
-        type="button"
-        className={`pp-quick-cd-slot${hasMusic ? " has-disc" : ""}`}
-        onClick={() => {
-          playCdTrayServo(true);
-          setLeftTab("deck");
-          onOpenMusicWindow?.();
-        }}
-        title="Slide out CD tray to load beats or jump to Music mixer"
-      >
-        <span className={`pp-quick-cd-icon${playing && hasMusic ? " is-spinning" : ""}`}>
-          <Disc3 size={13} strokeWidth={1.5} />
-        </span>
-        <span className="pp-quick-cd-text">
-          {hasMusic ? `CD: ${musicName || "Audio Loaded"}` : "CD Tray · Beats & Music"}
-        </span>
-        <span className="pp-quick-cd-eject">⏏</span>
-      </button>
-
       <div
-        className="pp-editor-tabs-wrap is-5"
+        className="pp-editor-tabs-wrap is-3"
         role="tablist"
-        aria-label="Media, AI cuts, Transitions, Color Looks, and Deck"
+        aria-label="Media, AI Cut, and Color Looks"
       >
         <button
           type="button"
@@ -166,17 +162,7 @@ export default function EditorLeftPanel({
           onClick={() => setLeftTab("ai")}
         >
           <Wand2 size={12} strokeWidth={1.5} />
-          <span>AI Cuts</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={leftTab === "transitions"}
-          className={`pp-seg-tab${leftTab === "transitions" ? " is-active" : ""}`}
-          onClick={() => setLeftTab("transitions")}
-        >
-          <ArrowLeftRight size={12} strokeWidth={1.5} />
-          <span>Cuts</span>
+          <span>AI Cut</span>
         </button>
         <button
           type="button"
@@ -187,17 +173,6 @@ export default function EditorLeftPanel({
         >
           <Sparkles size={12} strokeWidth={1.5} />
           <span>Looks</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={leftTab === "deck"}
-          className={`pp-seg-tab${leftTab === "deck" ? " is-active" : ""}`}
-          onClick={() => setLeftTab("deck")}
-          title="CD-ROM Music Tray"
-        >
-          <Disc3 size={12} strokeWidth={1.5} />
-          <span>Deck</span>
         </button>
       </div>
 
@@ -225,7 +200,7 @@ export default function EditorLeftPanel({
                 onClick={onRequestUploadMusic}
               >
                 <Music size={14} strokeWidth={1.7} />
-                <span>{hasMusic ? "Replace MP3 / Audio" : "Upload MP3 / Audio"}</span>
+                <span>{hasMusic ? `Replace (${musicName || "MP3"})` : "Upload MP3 / WAV"}</span>
               </button>
 
               <div className="pp-project-row-2">
@@ -247,6 +222,25 @@ export default function EditorLeftPanel({
                   <ImageIcon size={12} strokeWidth={1.6} />
                   <span>+ Behind Video</span>
                 </button>
+              </div>
+            </div>
+
+            <div className="pp-field">
+              <span className="pp-label">Built-In Creator Beats</span>
+              <div className="pp-beats-list">
+                {BEAT_CD_DISCS.map((disc) => (
+                  <button
+                    key={disc.id}
+                    type="button"
+                    className="pp-beat-row-btn"
+                    onClick={() => handlePickBeat(disc)}
+                    disabled={Boolean(loadingBeatId)}
+                  >
+                    <Music size={12} strokeWidth={1.6} />
+                    <span>{loadingBeatId === disc.id ? "Generating..." : disc.title}</span>
+                    <small>{disc.bpm} BPM</small>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -277,13 +271,6 @@ export default function EditorLeftPanel({
                 </button>
               )}
             </div>
-
-            {loadingFiles && (
-              <div className="pp-media-skeletons" aria-hidden="true">
-                <div className="pp-skel-thumb" />
-                <div className="pp-skel-thumb" />
-              </div>
-            )}
 
             {filteredMedia.length === 0 && !loadingFiles ? (
               <p className="pp-setting-sub">
@@ -361,7 +348,7 @@ export default function EditorLeftPanel({
             )}
 
             <div className="pp-ai-tool-group">
-              <span className="pp-label">One-Tap Highlight Short</span>
+              <span className="pp-label">Find Best Moments</span>
               <div className="pp-pill-group">
                 {[15, 30, 60].map((sec) => (
                   <button
@@ -381,7 +368,7 @@ export default function EditorLeftPanel({
                 disabled={Boolean(aiBusy)}
               >
                 <Zap size={13} strokeWidth={1.6} />
-                <span>Make It Short ({shortTargetSec}s)</span>
+                <span>Create {shortTargetSec}s Highlight</span>
               </button>
             </div>
 
@@ -415,11 +402,19 @@ export default function EditorLeftPanel({
               {silencePreview && (
                 <div className="pp-silence-preview-box">
                   <span className="pp-silence-preview-msg">
-                    {silencePreview.pauseCount > 0
-                      ? `Found ${silencePreview.pauseCount} quiet pause${
-                          silencePreview.pauseCount > 1 ? "s" : ""
-                        } · Saves ${silencePreview.savedSec.toFixed(1)}s`
-                      : "No long pauses found with this setting."}
+                    {silencePreview.pauseCount > 0 ? (
+                      <>
+                        Found {silencePreview.pauseCount} quiet pause
+                        {silencePreview.pauseCount > 1 ? "s" : ""} · Saves{" "}
+                        <CountUpNumber
+                          value={silencePreview.savedSec}
+                          decimals={1}
+                          suffix="s"
+                        />
+                      </>
+                    ) : (
+                      "No long pauses found with this setting."
+                    )}
                   </span>
                   {silencePreview.pauseCount > 0 && (
                     <div className="pp-silence-preview-actions">
@@ -444,11 +439,7 @@ export default function EditorLeftPanel({
             </div>
 
             <div className="pp-ai-tool-list">
-              <button
-                type="button"
-                className="pp-ai-action-card"
-                onClick={onOpenEditByText}
-              >
+              <button type="button" className="pp-ai-action-card" onClick={onOpenEditByText}>
                 <FileText size={14} strokeWidth={1.5} />
                 <div>
                   <strong>Edit by Text</strong>
@@ -478,7 +469,7 @@ export default function EditorLeftPanel({
                 <Crop size={14} strokeWidth={1.5} />
                 <div>
                   <strong>Follow Subject (9:16)</strong>
-                  <span>Keeps speaker centered automatically</span>
+                  <span>Keeps speaker centered</span>
                 </div>
               </button>
 
@@ -500,7 +491,7 @@ export default function EditorLeftPanel({
                 className="pp-ai-action-card"
                 onClick={onBeatSyncCuts}
                 disabled={Boolean(aiBusy) || !hasMusic}
-                title={hasMusic ? "Sync clip cuts to music beats" : "Upload MP3 / Audio first"}
+                title={hasMusic ? "Sync clip cuts to music beats" : "Upload MP3 / WAV first"}
               >
                 <Music size={14} strokeWidth={1.5} />
                 <div>
@@ -522,25 +513,16 @@ export default function EditorLeftPanel({
                 </div>
               </button>
             </div>
-          </div>
-        )}
 
-        {leftTab === "transitions" && (
-          <div className="pp-left-body">
-            <div className="pp-field-header">
-              <span className="pp-label">Cut Transitions</span>
-              <span className="pp-optional-badge">
-                {clipsCount > 1 ? "Select seam" : "Need 2+ clips"}
-              </span>
-            </div>
-            <p className="pp-setting-sub">
-              Smoothly blends the end of Clip A into the start of Clip B with no black flash.
-            </p>
-
-            <div className="pp-field">
+            <div className="pp-ai-tool-group">
               <div className="pp-field-header">
-                <span className="pp-label">Duration</span>
-                <span className="pp-optional-badge">{trDuration.toFixed(2)}s</span>
+                <span className="pp-label">
+                  <ArrowLeftRight size={11} style={{ verticalAlign: "-1px", marginRight: 4 }} />
+                  Cut Transitions
+                </span>
+                <span className="pp-optional-badge">
+                  {clipsCount > 1 ? `${trDuration.toFixed(2)}s` : "2+ clips"}
+                </span>
               </div>
               <input
                 type="range"
@@ -561,83 +543,62 @@ export default function EditorLeftPanel({
                   }
                 }}
               />
-            </div>
-
-            <div className="pp-field">
-              <span className="pp-label">Motion Feel</span>
               <div className="pp-pill-group">
                 {TRANSITION_EASINGS.map((ez) => (
                   <button
                     key={ez.id}
                     type="button"
                     className={`pp-view-pill${trEasing === ez.id ? " is-active" : ""}`}
-                    onClick={() => {
-                      setTrEasing(ez.id);
-                      if (seamTarget && activeSeamTr.type !== "none") {
-                        onApplyTransitionToSeam?.(seamTarget.id, {
-                          type: activeSeamTr.type,
-                          durationSec: trDuration,
-                          easing: ez.id,
-                          audioCrossfade: true,
-                        });
-                      }
-                    }}
+                    onClick={() => setTrEasing(ez.id)}
                   >
                     {ez.label}
                   </button>
                 ))}
               </div>
+              <div className="pp-tr-swatch-grid">
+                {TRANSITION_TYPES.map((tr) => {
+                  const isActive = activeSeamTr.type === tr.id;
+                  return (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      className={`pp-tr-swatch-card${isActive ? " is-active" : ""}`}
+                      disabled={clipsCount < 2}
+                      onClick={() =>
+                        onApplyTransitionToSeam?.(seamTarget?.id, {
+                          type: tr.id,
+                          durationSec: trDuration,
+                          easing: trEasing,
+                          audioCrossfade: true,
+                        })
+                      }
+                    >
+                      <div className={`pp-tr-mini-stage is-${tr.id}`} aria-hidden="true">
+                        <span className="pp-tr-card-a">A</span>
+                        <span className="pp-tr-card-b">B</span>
+                      </div>
+                      <strong>{tr.label}</strong>
+                    </button>
+                  );
+                })}
+              </div>
+              {clipsCount > 1 && activeSeamTr.type !== "none" && (
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-xs pp-btn-full"
+                  onClick={() =>
+                    onApplyTransitionAll?.({
+                      type: activeSeamTr.type,
+                      durationSec: trDuration,
+                      easing: trEasing,
+                      audioCrossfade: true,
+                    })
+                  }
+                >
+                  Apply to All Cuts
+                </button>
+              )}
             </div>
-
-            <div className="pp-tr-swatch-grid">
-              {TRANSITION_TYPES.map((tr) => {
-                const isActive = activeSeamTr.type === tr.id;
-                return (
-                  <button
-                    key={tr.id}
-                    type="button"
-                    className={`pp-tr-swatch-card${isActive ? " is-active" : ""}`}
-                    disabled={clipsCount < 2}
-                    onClick={() =>
-                      onApplyTransitionToSeam?.(seamTarget?.id, {
-                        type: tr.id,
-                        durationSec: trDuration,
-                        easing: trEasing,
-                        audioCrossfade: true,
-                      })
-                    }
-                    title={
-                      clipsCount < 2
-                        ? "Add 2 clips or Split a clip to apply cut transitions"
-                        : `Apply ${tr.label} to selected cut`
-                    }
-                  >
-                    <div className={`pp-tr-mini-stage is-${tr.id}`} aria-hidden="true">
-                      <span className="pp-tr-card-a">A</span>
-                      <span className="pp-tr-card-b">B</span>
-                    </div>
-                    <strong>{tr.label}</strong>
-                  </button>
-                );
-              })}
-            </div>
-
-            {clipsCount > 1 && activeSeamTr.type !== "none" && (
-              <button
-                type="button"
-                className="pp-btn-ghost pp-btn-sm pp-btn-full"
-                onClick={() =>
-                  onApplyTransitionAll?.({
-                    type: activeSeamTr.type,
-                    durationSec: trDuration,
-                    easing: trEasing,
-                    audioCrossfade: true,
-                  })
-                }
-              >
-                Apply &ldquo;{TRANSITION_TYPES.find((t) => t.id === activeSeamTr.type)?.label}&rdquo; to All Cuts
-              </button>
-            )}
           </div>
         )}
 
@@ -646,7 +607,7 @@ export default function EditorLeftPanel({
             <div className="pp-field">
               <span className="pp-label">Color Looks (Live Preview)</span>
               <p className="pp-setting-sub">
-                Click any look to compare Original vs Preview on stage before applying.
+                Click any look to compare Original vs Preview before applying.
               </p>
               <div className="pp-look-grid">
                 {FILTER_PRESETS.map((fp) => {
@@ -688,7 +649,7 @@ export default function EditorLeftPanel({
             </div>
 
             <div className="pp-field">
-              <span className="pp-label">One-Click Creator Vibes</span>
+              <span className="pp-label">Creator Vibes</span>
               <div className="pp-vibe-list">
                 {VIBE_PRESETS.map((vb) => (
                   <button
@@ -715,24 +676,11 @@ export default function EditorLeftPanel({
                   >
                     <strong>{vb.label}</strong>
                     <span>{vb.desc}</span>
-                    <small>Music feel: {vb.musicMood}</small>
+                    <small>Mood: {vb.musicMood}</small>
                   </button>
                 ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {leftTab === "deck" && (
-          <div className="pp-left-body">
-            <EditorGadgetsDeck
-              playing={playing}
-              hasMusic={hasMusic}
-              musicName={musicName}
-              onOpenMusicWindow={onOpenMusicWindow}
-              onLoadMusicFile={onLoadMusicFile}
-              onRequestUploadMusic={onRequestUploadMusic}
-            />
           </div>
         )}
       </div>

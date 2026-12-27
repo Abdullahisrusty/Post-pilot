@@ -751,6 +751,10 @@ const EditorTimeline = memo(function EditorTimeline({
   );
 
   const selectedClipObj = timeline.segments.find((s) => s.clip.id === selectedClipId)?.clip;
+  const showImagesRow = proMode || mediaLayers.length > 0;
+  const showTextRow = proMode || overlays.length > 0;
+  const showStickersRow = proMode || stickers.length > 0;
+  const showMusicRow = proMode || Boolean(musicTrack);
 
   return (
     <div
@@ -801,30 +805,32 @@ const EditorTimeline = memo(function EditorTimeline({
             type="button"
             className="pp-btn-ghost pp-btn-xs"
             onClick={() => onAddMarkerAt?.(playhead)}
-            title="Add timeline marker at playhead (M)"
+            title="Add marker at playhead (M)"
           >
             <Flag size={12} strokeWidth={1.5} />
             <span>Marker</span>
           </button>
-          <button
-            type="button"
-            className={`pp-btn-ghost pp-btn-xs${showEnergyHeatmap ? " is-active" : ""}`}
-            onClick={onToggleHeatmap}
-            title="Shows energetic parts vs quiet pauses"
-          >
-            <Flame size={12} strokeWidth={1.5} />
-            <span>Energy</span>
-          </button>
           {proMode && (
-            <button
-              type="button"
-              className={`pp-btn-ghost pp-btn-xs${timeBrushActive ? " is-active" : ""}`}
-              onClick={onToggleTimeBrush}
-              title="Speed Paint: drag across any clip to make a section faster or slow-motion"
-            >
-              <Gauge size={12} strokeWidth={1.5} />
-              <span>{timeBrushActive ? `Speed Paint (${timeBrushSpeed}×)` : "Speed Paint"}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`pp-btn-ghost pp-btn-xs${showEnergyHeatmap ? " is-active" : ""}`}
+                onClick={onToggleHeatmap}
+                title="Highlight active vs quiet audio zones"
+              >
+                <Flame size={12} strokeWidth={1.5} />
+                <span>Pacing</span>
+              </button>
+              <button
+                type="button"
+                className={`pp-btn-ghost pp-btn-xs${timeBrushActive ? " is-active" : ""}`}
+                onClick={onToggleTimeBrush}
+                title="Variable speed: drag across any clip to make a section faster or slower"
+              >
+                <Gauge size={12} strokeWidth={1.5} />
+                <span>{timeBrushActive ? `Speed (${timeBrushSpeed}×)` : "Variable Speed"}</span>
+              </button>
+            </>
           )}
           {(selectedClipIds.length > 0 || selectedClipId) && (
             <button
@@ -884,70 +890,78 @@ const EditorTimeline = memo(function EditorTimeline({
 
       {/* Multi-Track Canvas */}
       <div className="pp-tl-body">
-        <div className="pp-tl-labels" aria-hidden="true">
-          <div className="pp-tl-label-ruler">Time</div>
-          <div className="pp-tl-label-row is-video">
-            <Film size={12} strokeWidth={1.5} />
-            <span>Video</span>
-          </div>
-          {proMode && (
-            <div className="pp-tl-label-row is-fx">
-              <Sparkles size={12} strokeWidth={1.5} />
-              <span>FX / KF</span>
-            </div>
-          )}
-          <div className="pp-tl-label-row is-images">
-            <ImageIcon size={12} strokeWidth={1.5} />
-            <span>Images</span>
-            <button
-              type="button"
-              className="pp-tl-lane-add"
-              onClick={() => onAddImageLayerAt?.("overlay")}
-              title="Add image over or behind video"
-              aria-label="Add image layer"
-            >
-              <Plus size={11} strokeWidth={1.5} />
-            </button>
-          </div>
-          <div className="pp-tl-label-row is-text">
-            <Captions size={12} strokeWidth={1.5} />
-            <span>Captions</span>
-            <button
-              type="button"
-              className="pp-tl-lane-add"
-              onClick={() => onAddOverlayAt?.(playhead)}
-              title="Add caption at playhead"
-              aria-label="Add caption at playhead"
-            >
-              <Plus size={11} strokeWidth={1.5} />
-            </button>
-          </div>
-          <div className="pp-tl-label-row is-sticker">
-            <Sticker size={12} strokeWidth={1.5} />
-            <span>Stickers</span>
-            <button
-              type="button"
-              className="pp-tl-lane-add"
-              onClick={() => onAddStickerAt?.(playhead)}
-              title="Add sticker at playhead"
-              aria-label="Add sticker at playhead"
-            >
-              <Plus size={11} strokeWidth={1.5} />
-            </button>
-          </div>
-          <div className="pp-tl-label-row is-music">
-            <Music size={12} strokeWidth={1.5} />
-            <span>Audio</span>
-            <button
-              type="button"
-              className="pp-tl-lane-mp3-btn"
-              onClick={onRequestAddMusic}
-              title="Upload MP3 / Audio track"
-            >
-              + MP3
-            </button>
-          </div>
-        </div>
+              <div className="pp-tl-labels" aria-hidden="true">
+                <div className="pp-tl-label-ruler">Time</div>
+                <div className="pp-tl-label-row is-video">
+                  <Film size={12} strokeWidth={1.5} />
+                  <span>Video</span>
+                </div>
+                {proMode && (
+                  <div className="pp-tl-label-row is-fx">
+                    <Sparkles size={12} strokeWidth={1.5} />
+                    <span>FX / KF</span>
+                  </div>
+                )}
+                {showImagesRow && (
+                  <div className="pp-tl-label-row is-images">
+                    <ImageIcon size={12} strokeWidth={1.5} />
+                    <span>Overlays</span>
+                    <button
+                      type="button"
+                      className="pp-tl-lane-add"
+                      onClick={() => onAddImageLayerAt?.("overlay")}
+                      title="Add image over or behind video"
+                      aria-label="Add image overlay"
+                    >
+                      <Plus size={11} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                )}
+                {showTextRow && (
+                  <div className="pp-tl-label-row is-text">
+                    <Captions size={12} strokeWidth={1.5} />
+                    <span>Text</span>
+                    <button
+                      type="button"
+                      className="pp-tl-lane-add"
+                      onClick={() => onAddOverlayAt?.(playhead)}
+                      title="Add text at playhead"
+                      aria-label="Add text at playhead"
+                    >
+                      <Plus size={11} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                )}
+                {showStickersRow && (
+                  <div className="pp-tl-label-row is-sticker">
+                    <Sticker size={12} strokeWidth={1.5} />
+                    <span>Stickers</span>
+                    <button
+                      type="button"
+                      className="pp-tl-lane-add"
+                      onClick={() => onAddStickerAt?.(playhead)}
+                      title="Add sticker at playhead"
+                      aria-label="Add sticker at playhead"
+                    >
+                      <Plus size={11} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                )}
+                {showMusicRow && (
+                  <div className="pp-tl-label-row is-music">
+                    <Music size={12} strokeWidth={1.5} />
+                    <span>Audio</span>
+                    <button
+                      type="button"
+                      className="pp-tl-lane-mp3-btn"
+                      onClick={onRequestAddMusic}
+                      title="Upload MP3 / WAV audio track"
+                    >
+                      + MP3
+                    </button>
+                  </div>
+                )}
+              </div>
 
         <div ref={scrollWrapRef} className="pp-tl-scroll" onScroll={syncScrollMetrics}>
           <div className="pp-tl-canvas" style={{ width: `${trackWidthPx}px` }}>
@@ -1107,6 +1121,7 @@ const EditorTimeline = memo(function EditorTimeline({
             )}
 
             {/* Images / Backgrounds Lane */}
+            {(proMode || mediaLayers.length > 0) && (
             <div className="pp-tl-lane is-images">
               {mediaLayers.length === 0 ? (
                 <button
@@ -1187,8 +1202,10 @@ const EditorTimeline = memo(function EditorTimeline({
                 })
               )}
             </div>
+            )}
 
             {/* Text / Captions Lane */}
+            {(proMode || overlays.length > 0) && (
             <div
               className="pp-tl-lane is-text"
               onDoubleClick={(e) => {
@@ -1263,8 +1280,10 @@ const EditorTimeline = memo(function EditorTimeline({
                 );
               })}
             </div>
+            )}
 
             {/* Stickers Lane */}
+            {(proMode || stickers.length > 0) && (
             <div
               className="pp-tl-lane is-sticker"
               onDoubleClick={(e) => {
@@ -1340,8 +1359,10 @@ const EditorTimeline = memo(function EditorTimeline({
                 );
               })}
             </div>
+            )}
 
             {/* Audio / Music / Voiceover Lane */}
+            {(proMode || Boolean(musicTrack)) && (
             <div className="pp-tl-lane is-music">
               {musicTrack ? (
                 <div
@@ -1427,10 +1448,11 @@ const EditorTimeline = memo(function EditorTimeline({
                   onClick={onRequestAddMusic}
                 >
                   <Upload size={12} strokeWidth={1.7} aria-hidden="true" />
-                  <span>Upload MP3 / Audio Track</span>
+                  <span>Upload MP3 / WAV Track</span>
                 </button>
               )}
             </div>
+            )}
 
             {snapTime !== null && (
               <div

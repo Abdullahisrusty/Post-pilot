@@ -1,19 +1,34 @@
+import { isTrustedOrigin } from "./lib/http.js";
+import { createRequestLogger } from "./lib/logger.js";
+
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function applyBaselineSecurityHeaders(headers, isApi, isMedia = false) {
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(), microphone=(self), geolocation=()");
+  if (isApi && !isMedia) {
+    headers.set("Cache-Control", "private, no-store");
+  }
+}
+
 /**
  * Global Cloudflare Pages Functions middleware.
- * Adds baseline security headers on all responses (without a restrictive CSP that blocks
- * blob/media URLs or worker scripts in VideoEditorView), correlation IDs on API routes,
- * and catches unhandled API exceptions cleanly so raw SQLite/stack traces never leak.
+ * - Enforces Origin / Sec-Fetch-Site CSRF protection on state-changing /api/* requests
+ * - Sets non-breaking security headers + Cache-Control: private, no-store on personalized APIs
+ * - Emits redacted structured JSON request logs & masks raw internal exceptions
  */
 export async function onRequest(context) {
-  const url = new URL(context.request.url);
+  const { request, env } = context;
+  const url = new URL(request.url);
   const isApi = url.pathname.startsWith("/api/");
+  const isMedia = url.pathname === "/api/media";
 
   if (!isApi) {
     const response = await context.next();
     const headers = new Headers(response.headers);
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("X-Frame-Options", "DENY");
-    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    applyBaselineSecurityHeaders(headers, false);
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
@@ -21,19 +36,31 @@ export async function onRequest(context) {
     });
   }
 
-  const requestId =
-    context.request.headers.get("CF-Ray") || crypto.randomUUID().slice(0, 12);
+  const logger = createRequestLogger(request, url.pathname);
+
+  if (STATE_CHANGING_METHODS.has(request.method.toUpperCase()) && !isTrustedOrigin(request, env)) {
+    logger.done(403, "csrf_origin_rejected");
+    const headers = new Headers({
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Request-Id": logger.requestId,
+    });
+    applyBaselineSecurityHeaders(headers, true, false);
+    return new Response(
+      JSON.stringify({
+        error: "Cross-origin state-changing request rejected.",
+        code: "csrf_rejected",
+        requestId: logger.requestId,
+      }),
+      { status: 403, headers }
+    );
+  }
 
   try {
     const response = await context.next();
     const headers = new Headers(response.headers);
-    headers.set("X-Request-Id", requestId);
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("X-Frame-Options", "DENY");
-    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    if (!headers.has("Cache-Control")) {
-      headers.set("Cache-Control", "no-store");
-    }
+    headers.set("X-Request-Id", logger.requestId);
+    applyBaselineSecurityHeaders(headers, true, isMedia);
+    logger.done(response.status, "api_response");
 
     return new Response(response.body, {
       status: response.status,
@@ -41,22 +68,18 @@ export async function onRequest(context) {
       headers,
     });
   } catch {
+    logger.done(500, "api_unhandled_error");
+    const headers = new Headers({
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Request-Id": logger.requestId,
+    });
+    applyBaselineSecurityHeaders(headers, true, false);
     return new Response(
       JSON.stringify({
         error: "Internal server error. Please try again.",
-        requestId,
+        requestId: logger.requestId,
       }),
-      {
-        status: 500,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "X-Request-Id": requestId,
-          "X-Content-Type-Options": "nosniff",
-          "X-Frame-Options": "DENY",
-          "Referrer-Policy": "strict-origin-when-cross-origin",
-          "Cache-Control": "no-store",
-        },
-      }
+      { status: 500, headers }
     );
   }
 }

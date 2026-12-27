@@ -1,4 +1,4 @@
-import { CAPTION_POSITIONS, getCaptionPreset } from "./captionPresets.js";
+import { CAPTION_POSITIONS, getCaptionPreset, normalizeCaptionTokenText } from "./captionPresets.js";
 
 function drawRoundedRectPath(ctx, x, y, w, h, r) {
   const rad = Math.min(r, w / 2, h / 2);
@@ -58,7 +58,9 @@ function wrapChunkWords(ctx, words, uppercase, maxLineWidth, gapPx) {
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
-    const display = uppercase ? w.word.toUpperCase() : w.word;
+    const cleanText = normalizeCaptionTokenText(w.word);
+    if (!cleanText) continue;
+    const display = uppercase ? cleanText.toUpperCase() : cleanText;
     const width = ctx.measureText(display).width;
     const needed = curr.length === 0 ? width : currWidth + gapPx + width;
     if (curr.length > 0 && needed > maxLineWidth) {
