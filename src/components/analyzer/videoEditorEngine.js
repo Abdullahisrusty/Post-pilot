@@ -3,38 +3,60 @@ import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { buildCaptionChunks, getCaptionPreset } from "./captionPresets.js";
 import { renderCaptionFrame } from "./captionRenderer.js";
 import { extractAudioAndTranscribe } from "./transcribeClient.js";
+import {
+  SEAM_TRANSITIONS,
+  TRANSITION_EASINGS,
+  blendDualSeamFrames,
+  computeEqualPowerCrossfadeGains,
+  getEffectiveTransitionDuration,
+  normalizeTransitionIn,
+} from "./transitions.js";
+import {
+  ASPECT_RATIOS,
+  VIDEO_LAYOUT_PRESETS,
+  computeCanvasDimensions,
+  computeClipSourceCropRect,
+  drawSafeZoneOverlay,
+  normalizeFramingMode,
+  renderMediaLayers,
+  renderTransformedVideoFrame,
+} from "./videoTransform.js";
 import { formatDuration, formatFileSize } from "./videoUtils.js";
 
-export const CANVAS_PRESETS = [
-  { id: "9:16", label: "9:16 Vertical (Reels / Shorts)", short: "9:16 Vertical", width: 720, height: 1280 },
-  { id: "16:9", label: "16:9 Landscape (YouTube)", short: "16:9 Landscape", width: 1280, height: 720 },
-  { id: "4:5", label: "4:5 Portrait (Instagram)", short: "4:5 Portrait", width: 720, height: 900 },
-  { id: "1:1", label: "1:1 Square (Feed)", short: "1:1 Square", width: 720, height: 720 },
-];
+export { TRANSITION_EASINGS, VIDEO_LAYOUT_PRESETS };
+
+export const CANVAS_PRESETS = ASPECT_RATIOS.map((r) => {
+  const previewDims =
+    r.id === "original"
+      ? { width: 1280, height: 720 }
+      : computeCanvasDimensions(r.id, "720p");
+  return {
+    id: r.id,
+    label: r.label,
+    short: r.short,
+    width: previewDims.width,
+    height: previewDims.height,
+  };
+});
 
 export const EXPORT_RESOLUTIONS = [
-  { id: "480p", label: "480p Fast", longEdge: 854 },
-  { id: "720p", label: "720p HD", longEdge: 1280 },
-  { id: "1080p", label: "1080p Full HD", longEdge: 1920 },
+  { id: "720p", label: "720p Fast · Smaller file", longEdge: 1280 },
+  { id: "1080p", label: "1080p HD · Free · No Watermark", longEdge: 1920 },
   { id: "4k", label: "4K Ultra HD", longEdge: 3840 },
 ];
 
-export function resolveExportDimensions(aspectId, resolutionId = "1080p") {
-  const preset = CANVAS_PRESETS.find((p) => p.id === aspectId) || CANVAS_PRESETS[0];
-  const res = EXPORT_RESOLUTIONS.find((r) => r.id === resolutionId) || EXPORT_RESOLUTIONS[2];
-  const baseLong = Math.max(preset.width, preset.height);
-  const ratio = res.longEdge / baseLong;
-  // H.264 / VideoEncoder requires even pixel dimensions
-  const w = Math.max(64, Math.round((preset.width * ratio) / 2) * 2);
-  const h = Math.max(64, Math.round((preset.height * ratio) / 2) * 2);
-  return { width: w, height: h };
+export function resolveExportDimensions(aspectId, resolutionId = "1080p", clips = []) {
+  const firstClip = Array.isArray(clips) ? clips[0] : null;
+  const srcW = firstClip?.width || 1280;
+  const srcH = firstClip?.height || 720;
+  return computeCanvasDimensions(aspectId, resolutionId, srcW, srcH);
 }
 
 export const FILTER_PRESETS = [
   { id: "original", label: "Original", brightness: 100, contrast: 100, saturate: 100, sepia: 0, hue: 0, warmth: 0 },
   { id: "crisp", label: "Crisp Pop", brightness: 104, contrast: 114, saturate: 116, sepia: 0, hue: 0, warmth: 4 },
-  { id: "teal_orange", label: "Teal & Orange LUT", brightness: 102, contrast: 118, saturate: 122, sepia: 10, hue: -6, warmth: 16 },
-  { id: "kodak", label: "Kodak 2383 LUT", brightness: 104, contrast: 120, saturate: 112, sepia: 18, hue: -3, warmth: 12 },
+  { id: "teal_orange", label: "Teal & Orange", brightness: 102, contrast: 118, saturate: 122, sepia: 10, hue: -6, warmth: 16 },
+  { id: "kodak", label: "Kodak 2383 Film", brightness: 104, contrast: 120, saturate: 112, sepia: 18, hue: -3, warmth: 12 },
   { id: "warm", label: "Warm Film", brightness: 103, contrast: 106, saturate: 112, sepia: 22, hue: -4, warmth: 18 },
   { id: "cool", label: "Cool Studio", brightness: 102, contrast: 110, saturate: 95, sepia: 0, hue: 12, warmth: -14 },
   { id: "moody", label: "Moody Dark", brightness: 90, contrast: 128, saturate: 84, sepia: 8, hue: 0, warmth: -6 },
@@ -90,16 +112,7 @@ export const MASK_TYPES = [
   { id: "cinema", label: "2.39:1 Frame" },
 ];
 
-export const TRANSITION_TYPES = [
-  { id: "none", label: "Hard Cut" },
-  { id: "crossfade", label: "Crossfade" },
-  { id: "dip-black", label: "Dip to Black" },
-  { id: "slide-left", label: "Slide Left" },
-  { id: "slide-right", label: "Slide Right" },
-  { id: "zoom-in", label: "Whip Zoom" },
-  { id: "wipe-right", label: "Linear Wipe" },
-  { id: "flash", label: "White Flash" },
-];
+export const TRANSITION_TYPES = SEAM_TRANSITIONS;
 
 export const EFFECT_TYPES = [
   { id: "vignette", label: "Vignette" },
@@ -134,7 +147,7 @@ export const VIBE_PRESETS = [
   {
     id: "cinematic",
     label: "Cinematic Vlog",
-    desc: "Kodak LUT · Cinema bars · Vignette · Crossfades",
+    desc: "Film warmth · Cinema bars · Vignette · Cross dissolve",
     filterPreset: "kodak",
     transitionType: "crossfade",
     effects: [{ id: "vignette", intensity: 0.45 }, { id: "cinema_bars", intensity: 0.7 }],
@@ -596,9 +609,12 @@ export function probeVideoFile(file) {
         cropRight: 0,
         cropTop: 0,
         cropBottom: 0,
+        videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
+        videoLayout: "full",
+        videoCornerRadius: 0,
         fadeIn: false,
         fadeOut: false,
-        transitionIn: { type: "none", duration: 0.45 },
+        transitionIn: { type: "none", duration: 0.45, durationSec: 0.45, easing: "smooth", audioCrossfade: true },
         filterPreset: "original",
         brightness: 100,
         contrast: 100,
@@ -902,6 +918,126 @@ export function findSegmentAtTime(segments, globalTime) {
     }
   }
   return null;
+}
+
+export function findActiveTransitionAtTime(segments, globalTime) {
+  if (!Array.isArray(segments) || segments.length < 2) return null;
+  for (let i = 1; i < segments.length; i++) {
+    const segA = segments[i - 1];
+    const segB = segments[i];
+    const tr = normalizeTransitionIn(segB.clip?.transitionIn);
+    if (!tr.type || tr.type === "none") continue;
+    const effDur = getEffectiveTransitionDuration(
+      segA.playDuration,
+      segB.playDuration,
+      tr.durationSec
+    );
+    if (effDur <= 0) continue;
+    const seamAt = segB.startAt;
+    const half = effDur / 2;
+    if (globalTime >= seamAt - half && globalTime <= seamAt + half) {
+      const localPlayTimeA = Math.max(0, Math.min(segA.playDuration, globalTime - segA.startAt));
+      const localPlayTimeB = Math.max(0, Math.min(segB.playDuration, globalTime - segB.startAt));
+      const sourceTimeA = segA.mapLocalToSource
+        ? segA.mapLocalToSource(localPlayTimeA)
+        : (segA.clip.trimStart ?? 0) + localPlayTimeA * Math.max(0.25, segA.clip.speed || 1);
+      const sourceTimeB = segB.mapLocalToSource
+        ? segB.mapLocalToSource(localPlayTimeB)
+        : (segB.clip.trimStart ?? 0) + localPlayTimeB * Math.max(0.25, segB.clip.speed || 1);
+      return {
+        seamIndex: i,
+        seamAt,
+        durationSec: effDur,
+        progress: Math.max(0, Math.min(1, (globalTime - (seamAt - half)) / effDur)),
+        type: tr.type,
+        easing: tr.easing,
+        audioCrossfade: tr.audioCrossfade,
+        indexA: i - 1,
+        segA,
+        clipA: segA.clip,
+        localPlayTimeA,
+        sourceTimeA: Math.min(segA.clip.duration || sourceTimeA, Math.max(0, sourceTimeA)),
+        indexB: i,
+        segB,
+        clipB: segB.clip,
+        localPlayTimeB,
+        sourceTimeB: Math.min(segB.clip.duration || sourceTimeB, Math.max(0, sourceTimeB)),
+      };
+    }
+  }
+  return null;
+}
+
+export async function probeImageLayerFile(file, role = "overlay") {
+  if (!file || !file.type?.startsWith("image/")) {
+    throw new Error("Select a PNG, JPG, or WEBP image file.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = objectUrl;
+  try {
+    if (typeof img.decode === "function") {
+      await img.decode();
+    } else {
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("Failed to decode image"));
+      });
+    }
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+  imageCache.set(objectUrl, img);
+  return {
+    id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: file.name || "Image Layer",
+    file,
+    objectUrl,
+    naturalWidth: img.naturalWidth || 720,
+    naturalHeight: img.naturalHeight || 720,
+    role: role === "background" ? "background" : "overlay",
+    startSec: 0,
+    endSec: 5,
+    xPct: 50,
+    yPct: 50,
+    widthPct: role === "background" ? 100 : 34,
+    scale: 1,
+    rotation: 0,
+    opacity: 1,
+    borderRadius: role === "background" ? 0 : 8,
+    blendMode: "source-over",
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    zIndex: role === "background" ? 1 : 10,
+  };
+}
+
+export async function preloadImagesForExport(mediaLayers = []) {
+  const uniqueUrls = Array.from(
+    new Set((mediaLayers || []).map((l) => l?.objectUrl).filter(Boolean))
+  );
+  await Promise.all(
+    uniqueUrls.map(async (src) => {
+      let img = imageCache.get(src);
+      if (!img) {
+        img = new Image();
+        img.src = src;
+        imageCache.set(src, img);
+      }
+      try {
+        if (typeof img.decode === "function") {
+          await img.decode();
+        } else if (!img.complete) {
+          await new Promise((resolve) => {
+            img.onload = resolve;
+            img.onerror = resolve;
+          });
+        }
+      } catch {
+        // Ignore broken image URL during export
+      }
+    })
+  );
 }
 
 /**
@@ -1442,10 +1578,7 @@ function drawStickers(ctx, outW, outH, stickers, globalTime, clipEnergy = 0) {
   }
 }
 
-/**
- * Shared Canvas2D frame renderer for live preview and high-speed / real-time export.
- */
-export function renderEditorFrame({
+function renderSingleClipVideo({
   ctx,
   outW,
   outH,
@@ -1453,6 +1586,140 @@ export function renderEditorFrame({
   clip,
   localPlayTime,
   playDuration,
+  globalTime,
+  sourceTime,
+  hasBackgroundLayers = false,
+  filterOverride = null,
+}) {
+  let reactiveBoost = 0;
+  if (!clip) return reactiveBoost;
+
+  const effClip = filterOverride ? { ...clip, ...filterOverride } : clip;
+  const props = interpolateClipProps(effClip, localPlayTime, playDuration);
+  const preset = FILTER_PRESETS.find((f) => f.id === effClip.filterPreset) || FILTER_PRESETS[0];
+
+  if (effClip.audioReactive?.band && effClip.audioReactive.band !== "none") {
+    reactiveBoost =
+      getClipAudioEnergy(effClip, sourceTime, effClip.audioReactive.band) *
+      (effClip.audioReactive.amount ?? 0.45);
+  }
+
+  const boostZoom = effClip.audioReactive?.target === "zoom" ? 1 + reactiveBoost * 0.16 : 1;
+  const boostBright = effClip.audioReactive?.target === "brightness" ? reactiveBoost * 28 : 0;
+
+  let sourceEl = null;
+  let srcW = effClip.width || outW;
+  let srcH = effClip.height || outH;
+
+  if (effClip.isStillFrame && effClip.stillDataUrl) {
+    sourceEl = getCachedImage(effClip.stillDataUrl);
+    if (sourceEl) {
+      srcW = sourceEl.naturalWidth || srcW;
+      srcH = sourceEl.naturalHeight || srcH;
+    }
+  } else if (videoEl && videoEl.readyState >= 2) {
+    sourceEl = videoEl;
+    srcW = videoEl.videoWidth || srcW;
+    srcH = videoEl.videoHeight || srcH;
+  }
+
+  if (sourceEl) {
+    const keyedEl =
+      effClip.chromaKey?.enabled || effClip.bgRemove?.enabled
+        ? applyPixelKeying(sourceEl, srcW, srcH, effClip.chromaKey, effClip.bgRemove)
+        : sourceEl;
+
+    const kW = keyedEl === sourceEl ? srcW : keyedEl.width;
+    const kH = keyedEl === sourceEl ? srcH : keyedEl.height;
+    const { sx, sy, sw, sh } = computeClipSourceCropRect(effClip, kW, kH);
+
+    const hueVal = (effClip.hue ?? preset.hue ?? 0) + (effClip.warmth ?? preset.warmth ?? 0) * 0.35;
+    const filterParts = [
+      `brightness(${Math.round(props.brightness + boostBright)}%)`,
+      `contrast(${Math.round(props.contrast)}%)`,
+      `saturate(${Math.round(props.saturate)}%)`,
+    ];
+    if ((preset.sepia || 0) > 0 || (effClip.warmth || 0) > 8) {
+      const sep = Math.min(65, (preset.sepia || 0) + Math.max(0, (effClip.warmth || 0) * 0.5));
+      filterParts.push(`sepia(${Math.round(sep)}%)`);
+    }
+    if (Math.abs(hueVal) > 1) filterParts.push(`hue-rotate(${Math.round(hueVal)}deg)`);
+    const filterCss = filterParts.join(" ");
+
+    let alpha = props.opacity;
+    const fadeWindow = Math.min(0.45, playDuration * 0.25);
+    if (effClip.fadeIn && localPlayTime < fadeWindow) {
+      alpha *= Math.max(0, localPlayTime / fadeWindow);
+    }
+    if (effClip.fadeOut && playDuration - localPlayTime < fadeWindow) {
+      alpha *= Math.max(0, (playDuration - localPlayTime) / fadeWindow);
+    }
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.globalCompositeOperation = effClip.blendMode || "source-over";
+    applyMaskClipPath(ctx, effClip.maskType, outW, outH);
+
+    let reframeOffsetPx = 0;
+    if (Array.isArray(effClip.autoReframeTrack) && effClip.autoReframeTrack.length > 0) {
+      const rt = sampleTrackAtSourceTime(effClip.autoReframeTrack, sourceTime);
+      if (rt && typeof rt.xFrac === "number") {
+        reframeOffsetPx = (0.5 - rt.xFrac) * outW * 0.65;
+      }
+    }
+
+    const framingMode = normalizeFramingMode(effClip.framingMode || effClip.fitMode);
+    const focusBiasY =
+      framingMode === "fill-focus" && effClip.panY === undefined ? -0.18 : (effClip.panY ?? 0);
+
+    renderTransformedVideoFrame(ctx, keyedEl, {
+      width: outW,
+      height: outH,
+      mode: framingMode,
+      zoom: props.zoom,
+      panX: effClip.panX ?? 0,
+      panY: focusBiasY,
+      matteColor: effClip.matteColor || "#0F0F10",
+      skipBackgroundFill: hasBackgroundLayers,
+      videoLayout: effClip.videoLayout || (hasBackgroundLayers ? "card" : "full"),
+      videoCornerRadius: effClip.videoCornerRadius || 0,
+      sx,
+      sy,
+      sw,
+      sh,
+      filterCss,
+      rotation: props.rotation,
+      flipH: Boolean(effClip.flipH),
+      flipV: Boolean(effClip.flipV),
+      extraScale: boostZoom,
+      extraOffsetXPx: (props.offsetX / 100) * outW + reframeOffsetPx,
+      extraOffsetYPx: (props.offsetY / 100) * outH,
+    });
+    ctx.restore();
+  }
+
+  drawBlurredRegions(ctx, sourceEl, outW, outH, effClip, sourceTime);
+  applyPostEffects(ctx, outW, outH, effClip, globalTime, reactiveBoost);
+  return reactiveBoost;
+}
+
+/**
+ * Shared Canvas2D frame renderer for live preview and high-speed / real-time export.
+ * Strict draw order: Matte -> Background Images -> Video (with dual-source transitions) ->
+ * Overlay Images -> Text Overlays -> Stickers -> Auto Captions -> Preview Guides.
+ */
+export function renderEditorFrame({
+  ctx,
+  outW,
+  outH,
+  ratioId = "9:16",
+  videoEl,
+  prevVideoEl = null,
+  clip,
+  localPlayTime,
+  playDuration,
+  transitionInfo = null,
+  mediaLayers = [],
   overlays = [],
   stickers = [],
   captionChunks = [],
@@ -1461,179 +1728,114 @@ export function renderEditorFrame({
   sourceTime = 0,
   showSafeZones = false,
   onionSkinImg = null,
+  stylePreview = null,
+  compareSplitPct = 55,
 }) {
   ctx.clearRect(0, 0, outW, outH);
-  ctx.fillStyle = "#08090d";
+  ctx.fillStyle = clip?.matteColor || "#08090d";
   ctx.fillRect(0, 0, outW, outH);
 
-  let reactiveBoost = 0;
-
-  if (clip) {
-    const props = interpolateClipProps(clip, localPlayTime, playDuration);
-    const preset = FILTER_PRESETS.find((f) => f.id === clip.filterPreset) || FILTER_PRESETS[0];
-
-    if (clip.audioReactive?.band && clip.audioReactive.band !== "none") {
-      reactiveBoost =
-        getClipAudioEnergy(clip, sourceTime, clip.audioReactive.band) *
-        (clip.audioReactive.amount ?? 0.45);
-    }
-
-    const boostZoom = clip.audioReactive?.target === "zoom" ? 1 + reactiveBoost * 0.16 : 1;
-    const boostBright = clip.audioReactive?.target === "brightness" ? reactiveBoost * 28 : 0;
-
-    let sourceEl = null;
-    let srcW = clip.width || outW;
-    let srcH = clip.height || outH;
-
-    if (clip.isStillFrame && clip.stillDataUrl) {
-      sourceEl = getCachedImage(clip.stillDataUrl);
-      if (sourceEl) {
-        srcW = sourceEl.naturalWidth || srcW;
-        srcH = sourceEl.naturalHeight || srcH;
-      }
-    } else if (videoEl && videoEl.readyState >= 2) {
-      sourceEl = videoEl;
-      srcW = videoEl.videoWidth || srcW;
-      srcH = videoEl.videoHeight || srcH;
-    }
-
-    if (sourceEl) {
-      const keyedEl =
-        clip.chromaKey?.enabled || clip.bgRemove?.enabled
-          ? applyPixelKeying(sourceEl, srcW, srcH, clip.chromaKey, clip.bgRemove)
-          : sourceEl;
-
-      const kW = keyedEl === sourceEl ? srcW : keyedEl.width;
-      const kH = keyedEl === sourceEl ? srcH : keyedEl.height;
-
-      const cropL = Math.max(0, Math.min(0.42, (clip.cropLeft || 0) / 100));
-      const cropR = Math.max(0, Math.min(0.42, (clip.cropRight || 0) / 100));
-      const cropT = Math.max(0, Math.min(0.42, (clip.cropTop || 0) / 100));
-      const cropB = Math.max(0, Math.min(0.42, (clip.cropBottom || 0) / 100));
-
-      const sx = kW * cropL;
-      const sy = kH * cropT;
-      const sw = Math.max(16, kW * (1 - cropL - cropR));
-      const sh = Math.max(16, kH * (1 - cropT - cropB));
-
-      const hueVal = (clip.hue ?? preset.hue ?? 0) + (clip.warmth ?? preset.warmth ?? 0) * 0.35;
-      const filterParts = [
-        `brightness(${Math.round(props.brightness + boostBright)}%)`,
-        `contrast(${Math.round(props.contrast)}%)`,
-        `saturate(${Math.round(props.saturate)}%)`,
-      ];
-      if ((preset.sepia || 0) > 0 || (clip.warmth || 0) > 8) {
-        const sep = Math.min(65, (preset.sepia || 0) + Math.max(0, (clip.warmth || 0) * 0.5));
-        filterParts.push(`sepia(${Math.round(sep)}%)`);
-      }
-      if (Math.abs(hueVal) > 1) filterParts.push(`hue-rotate(${Math.round(hueVal)}deg)`);
-      const filterCss = filterParts.join(" ");
-
-      let alpha = props.opacity;
-      const fadeWindow = Math.min(0.45, playDuration * 0.25);
-      if (clip.fadeIn && localPlayTime < fadeWindow) {
-        alpha *= Math.max(0, localPlayTime / fadeWindow);
-      }
-      if (clip.fadeOut && playDuration - localPlayTime < fadeWindow) {
-        alpha *= Math.max(0, (playDuration - localPlayTime) / fadeWindow);
-      }
-
-      // Transition In effects (slide / wipe / fade / dip / zoom / flash)
-      const tr = clip.transitionIn;
-      let trX = 0;
-      let trScale = 1;
-      if (tr && tr.type && tr.type !== "none") {
-        const trDur = Math.max(0.15, Math.min(playDuration * 0.5, tr.duration || 0.45));
-        if (localPlayTime < trDur) {
-          const tp = EASING_FUNCTIONS.easeOut(localPlayTime / trDur);
-          if (tr.type === "crossfade") alpha *= tp;
-          else if (tr.type === "dip-black") alpha *= tp;
-          else if (tr.type === "slide-left") trX = (1 - tp) * outW;
-          else if (tr.type === "slide-right") trX = -(1 - tp) * outW;
-          else if (tr.type === "zoom-in") trScale = 1 + (1 - tp) * 0.45;
-        }
-      }
-
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-      ctx.globalCompositeOperation = clip.blendMode || "source-over";
-      applyMaskClipPath(ctx, clip.maskType, outW, outH);
-
-      if (tr?.type === "wipe-right") {
-        const trDur = Math.max(0.15, Math.min(playDuration * 0.5, tr.duration || 0.45));
-        if (localPlayTime < trDur) {
-          ctx.beginPath();
-          ctx.rect(0, 0, outW * (localPlayTime / trDur), outH);
-          ctx.clip();
-        }
-      }
-
-      // Auto Reframe pan support
-      let reframeOffsetPx = 0;
-      if (Array.isArray(clip.autoReframeTrack) && clip.autoReframeTrack.length > 0) {
-        const rt = sampleTrackAtSourceTime(clip.autoReframeTrack, sourceTime);
-        if (rt && typeof rt.xFrac === "number") {
-          reframeOffsetPx = (0.5 - rt.xFrac) * outW * 0.65;
-        }
-      }
-
-      if (clip.fitMode === "blur") {
-        ctx.save();
-        ctx.filter = `blur(22px) brightness(0.42) ${filterCss}`;
-        const bgScale = Math.max(outW / sw, outH / sh);
-        ctx.drawImage(
-          keyedEl,
-          sx,
-          sy,
-          sw,
-          sh,
-          (outW - sw * bgScale) / 2,
-          (outH - sh * bgScale) / 2,
-          sw * bgScale,
-          sh * bgScale
-        );
-        ctx.restore();
-      }
-
-      const fitScale =
-        clip.fitMode === "blur" || clip.fitMode === "fit"
-          ? Math.min(outW / sw, outH / sh)
-          : Math.max(outW / sw, outH / sh);
-
-      const totalScale = fitScale * props.zoom * boostZoom * trScale;
-      const dw = sw * totalScale;
-      const dh = sh * totalScale;
-
-      ctx.save();
-      ctx.translate(
-        outW / 2 + (props.offsetX / 100) * outW + trX + reframeOffsetPx,
-        outH / 2 + (props.offsetY / 100) * outH
-      );
-      if (props.rotation) ctx.rotate((props.rotation * Math.PI) / 180);
-      ctx.scale(clip.flipH ? -1 : 1, clip.flipV ? -1 : 1);
-      ctx.filter = filterCss;
-      ctx.drawImage(keyedEl, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-      ctx.restore();
-      ctx.restore();
-
-      if (tr?.type === "flash") {
-        const trDur = Math.max(0.15, Math.min(playDuration * 0.5, tr.duration || 0.45));
-        if (localPlayTime < trDur) {
-          ctx.save();
-          ctx.fillStyle = `rgba(255,255,255,${((1 - localPlayTime / trDur) * 0.85).toFixed(2)})`;
-          ctx.fillRect(0, 0, outW, outH);
-          ctx.restore();
-        }
-      }
-    }
-
-    drawBlurredRegions(ctx, sourceEl, outW, outH, clip, sourceTime);
-    applyPostEffects(ctx, outW, outH, clip, globalTime, reactiveBoost);
+  // Layer 2: Background Image Layers (behind video)
+  const activeBgLayers = (mediaLayers || []).some(
+    (l) =>
+      (l.role || "overlay") === "background" &&
+      globalTime >= (l.startSec ?? 0) &&
+      globalTime <= (l.endSec ?? 9999)
+  );
+  if (activeBgLayers) {
+    renderMediaLayers(ctx, mediaLayers, "background", globalTime, outW, outH, getCachedImage);
   }
 
+  const drawVideoCore = (targetCtx, filterOverride = null) => {
+    let reactiveBoost = 0;
+    if (transitionInfo && transitionInfo.clipA && transitionInfo.clipB) {
+      blendDualSeamFrames({
+        targetCtx,
+        outW,
+        outH,
+        type: transitionInfo.type,
+        rawProgress: transitionInfo.progress,
+        easing: transitionInfo.easing,
+        drawA: (bufCtx) => {
+          renderSingleClipVideo({
+            ctx: bufCtx,
+            outW,
+            outH,
+            videoEl: prevVideoEl || videoEl,
+            clip: transitionInfo.clipA,
+            localPlayTime: transitionInfo.localPlayTimeA,
+            playDuration: transitionInfo.segA.playDuration,
+            globalTime,
+            sourceTime: transitionInfo.sourceTimeA,
+            hasBackgroundLayers: activeBgLayers,
+            filterOverride,
+          });
+        },
+        drawB: (bufCtx) => {
+          reactiveBoost = renderSingleClipVideo({
+            ctx: bufCtx,
+            outW,
+            outH,
+            videoEl,
+            clip: transitionInfo.clipB,
+            localPlayTime: transitionInfo.localPlayTimeB,
+            playDuration: transitionInfo.segB.playDuration,
+            globalTime,
+            sourceTime: transitionInfo.sourceTimeB,
+            hasBackgroundLayers: activeBgLayers,
+            filterOverride,
+          });
+        },
+      });
+    } else if (clip) {
+      reactiveBoost = renderSingleClipVideo({
+        ctx: targetCtx,
+        outW,
+        outH,
+        videoEl,
+        clip,
+        localPlayTime,
+        playDuration,
+        globalTime,
+        sourceTime,
+        hasBackgroundLayers: activeBgLayers,
+        filterOverride,
+      });
+    }
+    return reactiveBoost;
+  };
+
+  let reactiveBoost = 0;
+  if (stylePreview && stylePreview.patch) {
+    const splitX = Math.round((Math.max(0, Math.min(100, compareSplitPct)) / 100) * outW);
+    if (splitX > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, outH);
+      ctx.clip();
+      reactiveBoost = drawVideoCore(ctx, null);
+      ctx.restore();
+    }
+    if (splitX < outW) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(splitX, 0, outW - splitX, outH);
+      ctx.clip();
+      reactiveBoost = drawVideoCore(ctx, stylePreview.patch);
+      ctx.restore();
+    }
+  } else {
+    reactiveBoost = drawVideoCore(ctx, null);
+  }
+
+  // Layer 5: Foreground Overlay Images (over video)
+  renderMediaLayers(ctx, mediaLayers, "overlay", globalTime, outW, outH, getCachedImage);
+
+  // Layer 6 & 7: Text Overlays & Stickers
   drawTextOverlays(ctx, outW, outH, overlays, globalTime, reactiveBoost);
   drawStickers(ctx, outW, outH, stickers, globalTime, reactiveBoost);
 
+  // Layer 8: Animated Auto Captions
   if (autoCaptions?.enabled && Array.isArray(captionChunks) && captionChunks.length > 0) {
     renderCaptionFrame(ctx, {
       width: outW,
@@ -1645,7 +1847,7 @@ export function renderEditorFrame({
     });
   }
 
-  // Onion-skin match cut ghost frame
+  // Preview-only Onion Skin + Safe Zones (never passed true in export)
   if (onionSkinImg) {
     ctx.save();
     ctx.globalAlpha = 0.28;
@@ -1654,17 +1856,7 @@ export function renderEditorFrame({
   }
 
   if (showSafeZones) {
-    ctx.save();
-    ctx.fillStyle = "rgba(239, 68, 68, 0.14)";
-    ctx.fillRect(0, 0, outW, outH * 0.12);
-    ctx.fillRect(0, outH * 0.74, outW, outH * 0.26);
-    ctx.fillRect(outW * 0.84, outH * 0.42, outW * 0.16, outH * 0.32);
-
-    ctx.strokeStyle = "rgba(248, 113, 113, 0.55)";
-    ctx.setLineDash([6, 6]);
-    ctx.lineWidth = 2;
-    ctx.strokeRect(outW * 0.05, outH * 0.12, outW * 0.79, outH * 0.62);
-    ctx.restore();
+    drawSafeZoneOverlay(ctx, outW, outH, ratioId);
   }
 }
 
@@ -1744,18 +1936,18 @@ function loadExportAudio(musicTrack) {
 
 async function exportAsGif({
   clips,
+  mediaLayers = [],
   overlays,
   stickers,
   captionChunks,
   autoCaptions,
   aspectId,
-  resolution,
   totalDuration,
   segments,
   onProgress,
   abortSignal,
 }) {
-  const dims = resolveExportDimensions(aspectId, resolution === "4k" || resolution === "1080p" ? "720p" : resolution);
+  const dims = resolveExportDimensions(aspectId, "720p", clips);
   const scale = Math.min(1, 540 / Math.max(dims.width, dims.height));
   const outW = Math.round((dims.width * scale) / 2) * 2;
   const outH = Math.round((dims.height * scale) / 2) * 2;
@@ -1777,17 +1969,32 @@ async function exportAsGif({
       if (abortSignal?.aborted) throw new Error("Export cancelled.");
       const t = f * frameStep;
       const hit = findSegmentAtTime(segments, t);
+      const trInfo = findActiveTransitionAtTime(segments, t);
       if (hit) {
-        const vid = players[hit.index];
-        if (vid) await seekPlayerExact(vid, hit.sourceTime);
+        let vid = players[hit.index];
+        let prevVid = null;
+        if (trInfo) {
+          const pA = players[trInfo.indexA];
+          const pB = players[trInfo.indexB];
+          if (pA) await seekPlayerExact(pA, trInfo.sourceTimeA);
+          if (pB) await seekPlayerExact(pB, trInfo.sourceTimeB);
+          prevVid = pA;
+          vid = pB;
+        } else if (vid) {
+          await seekPlayerExact(vid, hit.sourceTime);
+        }
         renderEditorFrame({
           ctx,
           outW,
           outH,
+          ratioId: aspectId,
           videoEl: vid,
+          prevVideoEl: prevVid,
           clip: hit.segment.clip,
           localPlayTime: hit.localPlayTime,
           playDuration: hit.segment.playDuration,
+          transitionInfo: trInfo,
+          mediaLayers,
           overlays,
           stickers,
           captionChunks,
@@ -1906,6 +2113,48 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
       const gain = offline.createGain();
       const baseVol = Math.min(1.5, Math.max(0, clip.volume ?? 1)) * (clip.loudnessNorm ? 1.25 : 1);
       gain.gain.setValueAtTime(baseVol, seg.startAt);
+
+      // Equal-power audio crossfades across adjoining transition seams
+      if (seg.index > 0) {
+        const prevSeg = segments[seg.index - 1];
+        const trIn = normalizeTransitionIn(clip.transitionIn);
+        if (trIn.type !== "none" && trIn.audioCrossfade !== false) {
+          const effIn = getEffectiveTransitionDuration(
+            prevSeg.playDuration,
+            seg.playDuration,
+            trIn.durationSec
+          );
+          const fadeDur = Math.min(seg.playDuration * 0.45, Math.max(0.08, effIn * 0.6));
+          if (fadeDur > 0.05) {
+            const curveIn = new Float32Array(12);
+            for (let k = 0; k < 12; k++) {
+              curveIn[k] = baseVol * computeEqualPowerCrossfadeGains(k / 11).inGain;
+            }
+            gain.gain.setValueAtTime(0, seg.startAt);
+            gain.gain.setValueCurveAtTime(curveIn, seg.startAt, fadeDur);
+          }
+        }
+      }
+      if (seg.index < segments.length - 1) {
+        const nextSeg = segments[seg.index + 1];
+        const trNext = normalizeTransitionIn(nextSeg.clip?.transitionIn);
+        if (trNext.type !== "none" && trNext.audioCrossfade !== false) {
+          const effOut = getEffectiveTransitionDuration(
+            seg.playDuration,
+            nextSeg.playDuration,
+            trNext.durationSec
+          );
+          const fadeDur = Math.min(seg.playDuration * 0.45, Math.max(0.08, effOut * 0.6));
+          if (fadeDur > 0.05 && seg.endAt - fadeDur > seg.startAt) {
+            const curveOut = new Float32Array(12);
+            for (let k = 0; k < 12; k++) {
+              curveOut[k] = baseVol * computeEqualPowerCrossfadeGains(k / 11).outGain;
+            }
+            gain.gain.setValueCurveAtTime(curveOut, seg.endAt - fadeDur, fadeDur);
+          }
+        }
+      }
+
       chain.connect(gain);
       gain.connect(offline.destination);
 
@@ -1925,26 +2174,41 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
         const mGain = offline.createGain();
         const mStart = musicTrack.startSec ?? 0;
         const mEnd = Math.min(totalDuration, musicTrack.endSec ?? totalDuration);
+        const mSpan = Math.max(0.1, mEnd - mStart);
         const baseMVol = musicTrack.volume ?? 0.35;
-        mGain.gain.setValueAtTime(baseMVol, mStart);
+        const fadeInSec = Math.min(mSpan * 0.4, Math.max(0, musicTrack.fadeInSec || 0));
+        const fadeOutSec = Math.min(mSpan * 0.4, Math.max(0, musicTrack.fadeOutSec || 0));
+
+        if (fadeInSec > 0.04) {
+          mGain.gain.setValueAtTime(0.001, mStart);
+          mGain.gain.linearRampToValueAtTime(baseMVol, mStart + fadeInSec);
+        } else {
+          mGain.gain.setValueAtTime(baseMVol, mStart);
+        }
 
         if (autoDucking) {
           for (const seg of segments) {
             for (const slot of seg.clip.speechSlots || []) {
               const absStart = seg.startAt + Math.max(0, slot.startSec - (seg.clip.trimStart ?? 0)) / Math.max(0.25, seg.clip.speed || 1);
               const absEnd = seg.startAt + Math.max(0, slot.endSec - (seg.clip.trimStart ?? 0)) / Math.max(0.25, seg.clip.speed || 1);
-              if (absEnd > mStart && absStart < mEnd) {
-                mGain.gain.linearRampToValueAtTime(baseMVol * 0.28, Math.max(mStart, absStart));
-                mGain.gain.setValueAtTime(baseMVol * 0.28, Math.min(mEnd, absEnd));
-                mGain.gain.linearRampToValueAtTime(baseMVol, Math.min(mEnd, absEnd + 0.25));
+              if (absEnd > mStart + fadeInSec && absStart < mEnd - fadeOutSec) {
+                mGain.gain.linearRampToValueAtTime(baseMVol * 0.28, Math.max(mStart + fadeInSec, absStart));
+                mGain.gain.setValueAtTime(baseMVol * 0.28, Math.min(mEnd - fadeOutSec, absEnd));
+                mGain.gain.linearRampToValueAtTime(baseMVol, Math.min(mEnd - fadeOutSec, absEnd + 0.25));
               }
             }
           }
         }
 
+        if (fadeOutSec > 0.04 && mEnd - fadeOutSec > mStart + fadeInSec) {
+          mGain.gain.setValueAtTime(baseMVol, mEnd - fadeOutSec);
+          mGain.gain.linearRampToValueAtTime(0.001, mEnd);
+        }
+
         mSrc.connect(mGain);
         mGain.connect(offline.destination);
-        mSrc.start(mStart, 0, Math.max(0.1, mEnd - mStart));
+        const trimOff = Math.max(0, Math.min(mBuf.duration - 0.1, musicTrack.trimStart || 0));
+        mSrc.start(mStart, trimOff, mSpan);
       }
     }
 
@@ -1960,6 +2224,7 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
 
 async function exportAsWebCodecsMp4({
   clips,
+  mediaLayers = [],
   overlays,
   stickers,
   captionChunks,
@@ -1978,7 +2243,7 @@ async function exportAsWebCodecsMp4({
     throw new Error("WebCodecs unavailable");
   }
 
-  const { width: outW, height: outH } = resolveExportDimensions(aspectId, resolution);
+  const { width: outW, height: outH } = resolveExportDimensions(aspectId, resolution, clips);
   const candidateCodecs =
     outW >= 2500
       ? ["avc1.640033", "avc1.64002a", "avc1.4d0032", "avc1.42001f"]
@@ -2077,17 +2342,32 @@ async function exportAsWebCodecsMp4({
 
       const t = i / fps;
       const hit = findSegmentAtTime(segments, t);
+      const trInfo = findActiveTransitionAtTime(segments, t);
       if (hit) {
-        const vid = players[hit.index];
-        if (vid) await seekPlayerExact(vid, hit.sourceTime);
+        let vid = players[hit.index];
+        let prevVid = null;
+        if (trInfo) {
+          const pA = players[trInfo.indexA];
+          const pB = players[trInfo.indexB];
+          if (pA) await seekPlayerExact(pA, trInfo.sourceTimeA);
+          if (pB) await seekPlayerExact(pB, trInfo.sourceTimeB);
+          prevVid = pA;
+          vid = pB;
+        } else if (vid) {
+          await seekPlayerExact(vid, hit.sourceTime);
+        }
         renderEditorFrame({
           ctx,
           outW,
           outH,
+          ratioId: aspectId,
           videoEl: vid,
+          prevVideoEl: prevVid,
           clip: hit.segment.clip,
           localPlayTime: hit.localPlayTime,
           playDuration: hit.segment.playDuration,
+          transitionInfo: trInfo,
+          mediaLayers,
           overlays,
           stickers,
           captionChunks,
@@ -2203,6 +2483,7 @@ function pickRecorderMime(preferred = "webm") {
  */
 export async function exportEditedProject({
   clips,
+  mediaLayers = [],
   overlays = [],
   stickers = [],
   transcriptWords = [],
@@ -2228,6 +2509,7 @@ export async function exportEditedProject({
   if (typeof document !== "undefined" && document.fonts?.ready) {
     await document.fonts.ready.catch(() => {});
   }
+  await preloadImagesForExport(mediaLayers);
 
   const activePreset = autoCaptions?.enabled ? getCaptionPreset(autoCaptions.styleId) : null;
   const wordsCap = autoCaptions?.wordsPerLine || activePreset?.defaultWordsPerLine || 3;
@@ -2242,6 +2524,7 @@ export async function exportEditedProject({
   if (format === "gif") {
     return exportAsGif({
       clips,
+      mediaLayers,
       overlays,
       stickers,
       captionChunks,
@@ -2259,6 +2542,7 @@ export async function exportEditedProject({
     try {
       return await exportAsWebCodecsMp4({
         clips,
+        mediaLayers,
         overlays,
         stickers,
         captionChunks,
@@ -2284,7 +2568,7 @@ export async function exportEditedProject({
     throw new Error("Your browser does not support video export (MediaRecorder & WebCodecs unavailable).");
   }
 
-  const { width: outW, height: outH } = resolveExportDimensions(aspectId, resolution);
+  const { width: outW, height: outH } = resolveExportDimensions(aspectId, resolution, clips);
   const canvas = document.createElement("canvas");
   canvas.width = outW;
   canvas.height = outH;
@@ -2476,14 +2760,19 @@ export async function exportEditedProject({
           }
         }
 
+        const trInfo = findActiveTransitionAtTime(segments, globalTime);
         renderEditorFrame({
           ctx,
           outW,
           outH,
-          videoEl: players[currentIdx],
+          ratioId: aspectId,
+          videoEl: trInfo ? players[trInfo.indexB] : players[currentIdx],
+          prevVideoEl: trInfo ? players[trInfo.indexA] : null,
           clip,
           localPlayTime: hit.localPlayTime,
           playDuration: hit.segment.playDuration,
+          transitionInfo: trInfo,
+          mediaLayers,
           overlays,
           stickers,
           captionChunks,

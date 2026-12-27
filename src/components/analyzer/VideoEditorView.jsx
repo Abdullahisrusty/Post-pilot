@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
-  Captions,
   ChevronLeft,
   ChevronRight,
   Command,
+  Crop,
   Download,
   Eye,
   Film,
@@ -14,6 +14,8 @@ import {
   Keyboard,
   Layers,
   Maximize2,
+  Music,
+  Palette,
   Pause,
   Play,
   Redo2,
@@ -41,23 +43,31 @@ import {
   computeTimelineEnergyBuckets,
   computeTimelineMap,
   exportEditedProject,
+  findActiveTransitionAtTime,
   findSegmentAtTime,
   probeAudioTrack,
+  probeImageLayerFile,
   probeVideoFile,
   renderEditorFrame,
   trackPointInClip,
   transcribeClipWithWhisper,
 } from "./videoEditorEngine.js";
+import { computeEqualPowerCrossfadeGains } from "./transitions.js";
+import EditorErrorBoundary from "./EditorErrorBoundary.jsx";
+import StylePreviewOverlay from "./StylePreviewOverlay.jsx";
 import {
   DEFAULT_AUTO_CAPTIONS_CONFIG,
   buildCaptionChunks,
   getCaptionPreset,
 } from "./captionPresets.js";
+import { SILENCE_SENSITIVITIES, detectSilences } from "./silenceDetector.js";
+import { computeCanvasDimensions, normalizeFramingMode } from "./videoTransform.js";
 import {
   clearEditorDraft,
   loadEditorDraft,
   loadEditorLayout,
   loadEditorPrefs,
+  loadInstantPreviewPref,
   playEditorSound,
   saveEditorDraft,
   saveEditorLayout,
@@ -65,7 +75,6 @@ import {
 } from "./editorStorage.js";
 import EditorLeftPanel from "./EditorLeftPanel.jsx";
 import EditorInspector from "./EditorInspector.jsx";
-import { stampSfxOntoTimelineFile } from "./sfxSynthesizer.js";
 import WorkMiniGamesModal from "./WorkMiniGamesModal.jsx";
 import EditorTimeline from "./EditorTimeline.jsx";
 import {
@@ -94,6 +103,7 @@ function getSafeSeekTime(vid, sourceTime) {
 function cloneEditorSnapshot(snap) {
   return {
     clips: snap.clips.map((c) => ({ ...c })),
+    mediaLayers: (snap.mediaLayers || []).map((l) => ({ ...l })),
     overlays: snap.overlays.map((o) => ({ ...o })),
     stickers: (snap.stickers || []).map((s) => ({ ...s })),
     markers: (snap.markers || []).map((m) => ({ ...m })),
@@ -102,6 +112,7 @@ function cloneEditorSnapshot(snap) {
     musicTrack: snap.musicTrack ? { ...snap.musicTrack } : null,
     aspectId: snap.aspectId,
     selectedClipId: snap.selectedClipId,
+    selectedLayerId: snap.selectedLayerId || null,
     selectedOverlayId: snap.selectedOverlayId,
     selectedStickerId: snap.selectedStickerId,
   };
@@ -111,6 +122,7 @@ function serializeEditableSnapshot(snap) {
   return JSON.stringify({
     aspectId: snap.aspectId,
     clips: snap.clips,
+    mediaLayers: snap.mediaLayers || [],
     overlays: snap.overlays,
     stickers: snap.stickers,
     markers: snap.markers,
@@ -122,6 +134,8 @@ function serializeEditableSnapshot(snap) {
           objectUrl: snap.musicTrack.objectUrl,
           startSec: snap.musicTrack.startSec,
           endSec: snap.musicTrack.endSec,
+          fadeInSec: snap.musicTrack.fadeInSec || 0,
+          fadeOutSec: snap.musicTrack.fadeOutSec || 0,
           volume: snap.musicTrack.volume,
         }
       : null,
@@ -178,9 +192,14 @@ export default function VideoEditorView({
 }) {
   const fileInputRef = useRef(null);
   const musicInputRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const relinkInputRef = useRef(null);
+  const pendingImageRoleRef = useRef("overlay");
+  const lastAddActionRef = useRef({});
   const previewStageWrapRef = useRef(null);
   const previewCanvasRef = useRef(null);
   const previewVideoRef = useRef(null);
+  const previewPrevVideoRef = useRef(null);
   const previewAudioRef = useRef(null);
   const timelinePlayheadElRef = useRef(null);
   const timelineZoomPxRef = useRef(64);
@@ -190,6 +209,7 @@ export default function VideoEditorView({
   const rafRef = useRef(0);
   const lastFrameTsRef = useRef(0);
   const activeClipUrlRef = useRef("");
+  const activePrevUrlRef = useRef("");
   const playheadRef = useRef(0);
   const totalDurationRef = useRef(0);
   const playingRef = useRef(false);
@@ -201,13 +221,20 @@ export default function VideoEditorView({
     segments: [],
     width: 720,
     height: 1280,
+    ratioId: "9:16",
+    mediaLayers: [],
     overlays: [],
     stickers: [],
     captionChunks: [],
     autoCaptions: null,
     showSafeZones: false,
     onionSkinImg: null,
+    stylePreview: null,
+    compareSplitPct: 55,
   });
+  const panDragRef = useRef({ active: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0, moved: false });
+  const itemDragRef = useRef({ active: false, kind: "", id: "", startX: 0, startY: 0, origX: 50, origY: 50 });
+  const cropDragRef = useRef({ active: false, handle: "", startX: 0, startY: 0, startCrop: null });
   const requestPreviewRenderRef = useRef(null);
   const mountedRef = useRef(true);
   const trackedClipUrlsRef = useRef(new Set());
@@ -240,6 +267,8 @@ export default function VideoEditorView({
   const [clips, setClips] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
+  const [mediaLayers, setMediaLayers] = useState([]);
+  const [selectedLayerId, setSelectedLayerId] = useState(null);
   const [overlays, setOverlays] = useState([]);
   const [selectedOverlayId, setSelectedOverlayId] = useState(null);
   const [stickers, setStickers] = useState([]);
@@ -248,6 +277,11 @@ export default function VideoEditorView({
   const [musicTrack, setMusicTrack] = useState(null);
   const [transcriptWords, setTranscriptWords] = useState([]);
   const [autoCaptions, setAutoCaptions] = useState(() => ({ ...DEFAULT_AUTO_CAPTIONS_CONFIG }));
+  const [activeSeamClipId, setActiveSeamClipId] = useState(null);
+  const [cropEditMode, setCropEditMode] = useState(false);
+  const [stylePreview, setStylePreview] = useState(null);
+  const [compareSplitPct, setCompareSplitPct] = useState(55);
+  const [instantPreview, setInstantPreview] = useState(() => loadInstantPreviewPref());
 
   // Branches
   const [branches, setBranches] = useState([]);
@@ -269,6 +303,8 @@ export default function VideoEditorView({
   const [eyedropperActive, setEyedropperActive] = useState(false);
   const [motionPickTarget, setMotionPickTarget] = useState(null);
   const [semanticMatches, setSemanticMatches] = useState(null);
+  const [silenceSensitivity, setSilenceSensitivity] = useState("balanced");
+  const [silencePreview, setSilencePreview] = useState(null);
 
   // Playback & UI feedback state
   const [playing, setPlaying] = useState(false);
@@ -312,7 +348,24 @@ export default function VideoEditorView({
 
   const timeline = useMemo(() => computeTimelineMap(clips), [clips]);
   const totalDuration = timeline.totalDuration;
-  const preset = CANVAS_PRESETS.find((p) => p.id === aspectId) || CANVAS_PRESETS[0];
+  const preset = useMemo(() => {
+    if (aspectId === "original") {
+      const dims = computeCanvasDimensions(
+        "original",
+        "720p",
+        clips[0]?.width || 1280,
+        clips[0]?.height || 720
+      );
+      return {
+        id: "original",
+        label: "Original",
+        short: "Original",
+        width: dims.width,
+        height: dims.height,
+      };
+    }
+    return CANVAS_PRESETS.find((p) => p.id === aspectId) || CANVAS_PRESETS[1] || CANVAS_PRESETS[0];
+  }, [aspectId, clips]);
 
   const captionChunks = useMemo(() => {
     if (!Array.isArray(transcriptWords) || transcriptWords.length === 0) return [];
@@ -325,8 +378,15 @@ export default function VideoEditorView({
   }, [transcriptWords, autoCaptions.styleId, autoCaptions.wordsPerLine]);
 
   const selectedClip = clips.find((c) => c.id === selectedClipId) || clips[0] || null;
+  const selectedLayer =
+    mediaLayers.find((l) => l.id === selectedLayerId) || mediaLayers[0] || null;
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) || overlays[0] || null;
   const selectedSticker = stickers.find((s) => s.id === selectedStickerId) || stickers[0] || null;
+  const activeSeamClip =
+    clips.find((c) => c.id === activeSeamClipId) ||
+    clips.find((c, i) => i > 0 && c.id === selectedClip?.id) ||
+    clips[1] ||
+    null;
 
   const activeSegmentHit = useMemo(
     () => findSegmentAtTime(timeline.segments, playhead),
@@ -396,15 +456,20 @@ export default function VideoEditorView({
     segments: timeline.segments,
     width: preset.width,
     height: preset.height,
+    ratioId: aspectId,
+    mediaLayers,
     overlays,
     stickers,
     captionChunks,
     autoCaptions,
     showSafeZones,
     onionSkinImg: prefs.onionSkin ? onionCacheRef.current.canvas : null,
+    stylePreview,
+    compareSplitPct,
   };
   latestSnapshotRef.current = {
     clips,
+    mediaLayers,
     overlays,
     stickers,
     markers,
@@ -413,6 +478,7 @@ export default function VideoEditorView({
     musicTrack,
     aspectId,
     selectedClipId: selectedClip?.id || null,
+    selectedLayerId: selectedLayer?.id || null,
     selectedOverlayId: selectedOverlay?.id || null,
     selectedStickerId: selectedSticker?.id || null,
   };
@@ -424,11 +490,13 @@ export default function VideoEditorView({
   useEffect(() => {
     for (const c of clips) if (c?.objectUrl) trackedClipUrlsRef.current.add(c.objectUrl);
     for (const b of mediaBin) if (b?.objectUrl) trackedClipUrlsRef.current.add(b.objectUrl);
+    for (const l of mediaLayers) if (l?.objectUrl) trackedClipUrlsRef.current.add(l.objectUrl);
     for (const br of branches) {
       for (const c of br.clips || []) if (c?.objectUrl) trackedClipUrlsRef.current.add(c.objectUrl);
+      for (const l of br.mediaLayers || []) if (l?.objectUrl) trackedClipUrlsRef.current.add(l.objectUrl);
       if (br.musicTrack?.objectUrl) trackedMusicUrlsRef.current.add(br.musicTrack.objectUrl);
     }
-  }, [clips, mediaBin, branches]);
+  }, [clips, mediaBin, mediaLayers, branches]);
 
   useEffect(() => {
     if (musicTrack?.objectUrl) trackedMusicUrlsRef.current.add(musicTrack.objectUrl);
@@ -449,7 +517,7 @@ export default function VideoEditorView({
 
   // Debounced IndexedDB autosave whenever project state changes
   useEffect(() => {
-    if (clips.length === 0 && mediaBin.length === 0) return undefined;
+    if (clips.length === 0 && mediaBin.length === 0 && mediaLayers.length === 0) return undefined;
     setAutosaveStatus("Saving...");
     const timer = setTimeout(async () => {
       const savedAt = await saveEditorDraft({
@@ -457,6 +525,7 @@ export default function VideoEditorView({
         aspectId,
         clips,
         mediaBin,
+        mediaLayers,
         overlays,
         stickers,
         markers,
@@ -484,6 +553,7 @@ export default function VideoEditorView({
     aspectId,
     clips,
     mediaBin,
+    mediaLayers,
     overlays,
     stickers,
     markers,
@@ -502,11 +572,13 @@ export default function VideoEditorView({
       for (const b of binList || []) if (b?.objectUrl) keepClips.add(b.objectUrl);
       for (const br of branchList || []) {
         for (const c of br.clips || []) if (c?.objectUrl) keepClips.add(c.objectUrl);
+        for (const l of br.mediaLayers || []) if (l?.objectUrl) keepClips.add(l.objectUrl);
         if (br.musicTrack?.objectUrl) keepMusic.add(br.musicTrack.objectUrl);
       }
       for (const snap of [currentSnap, ...(pastList || []), ...(futureList || [])]) {
         if (!snap) continue;
         for (const c of snap.clips || []) if (c?.objectUrl) keepClips.add(c.objectUrl);
+        for (const l of snap.mediaLayers || []) if (l?.objectUrl) keepClips.add(l.objectUrl);
         if (snap.musicTrack?.objectUrl) keepMusic.add(snap.musicTrack.objectUrl);
       }
 
@@ -613,7 +685,7 @@ export default function VideoEditorView({
     }
   }, [commitHistorySnapshot]);
 
-  // Paint frame onto canvas when ready
+  // Paint frame onto canvas when ready (including seamless dual-source cut transitions)
   const paintCanvasForTime = useCallback((targetTime, hit) => {
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
@@ -621,14 +693,19 @@ export default function VideoEditorView({
     if (!ctx) return;
 
     const {
+      segments,
       width,
       height,
+      ratioId,
+      mediaLayers: mLayers,
       overlays: ovs,
       stickers: stk,
       captionChunks: cChunks,
       autoCaptions: cCfg,
       showSafeZones: safe,
       onionSkinImg,
+      stylePreview: sPrev,
+      compareSplitPct: splitPct,
     } = renderParamsRef.current;
     if (!hit) {
       ctx.clearRect(0, 0, width, height);
@@ -639,6 +716,31 @@ export default function VideoEditorView({
 
     const clip = hit.segment.clip;
     const vid = previewVideoRef.current;
+    const prevVid = previewPrevVideoRef.current;
+    const trInfo = findActiveTransitionAtTime(segments, targetTime);
+
+    if (trInfo && prevVid) {
+      const targetPrevUrl = trInfo.clipA?.objectUrl || "";
+      if (targetPrevUrl && activePrevUrlRef.current !== targetPrevUrl) {
+        activePrevUrlRef.current = targetPrevUrl;
+        prevVid.src = targetPrevUrl;
+      }
+      if (!trInfo.clipA?.isStillFrame && prevVid.readyState >= 1 && !prevVid.seeking) {
+        const sA = getSafeSeekTime(prevVid, trInfo.sourceTimeA);
+        if (Math.abs((prevVid.currentTime || 0) - sA) > 0.04) {
+          try {
+            prevVid.currentTime = sA;
+          } catch {
+            // Ignore seek delay during dual-seam scrub.
+          }
+        }
+      }
+      if (trInfo.clipB && !trInfo.clipB.isStillFrame && vid && activeClipUrlRef.current !== trInfo.clipB.objectUrl) {
+        activeClipUrlRef.current = trInfo.clipB.objectUrl;
+        vid.src = trInfo.clipB.objectUrl;
+      }
+    }
+
     if (!clip.isStillFrame && (!vid || activeClipUrlRef.current !== clip.objectUrl || vid.readyState < 2)) {
       return;
     }
@@ -647,10 +749,14 @@ export default function VideoEditorView({
       ctx,
       outW: width,
       outH: height,
+      ratioId,
       videoEl: vid,
+      prevVideoEl: trInfo ? prevVid : null,
       clip,
       localPlayTime: hit.localPlayTime,
       playDuration: hit.segment.playDuration,
+      transitionInfo: trInfo,
+      mediaLayers: mLayers,
       overlays: ovs,
       stickers: stk,
       captionChunks: cChunks,
@@ -659,6 +765,8 @@ export default function VideoEditorView({
       sourceTime: hit.sourceTime,
       showSafeZones: safe,
       onionSkinImg,
+      stylePreview: sPrev,
+      compareSplitPct: splitPct,
     });
   }, []);
 
@@ -818,6 +926,19 @@ export default function VideoEditorView({
         if (Number.isFinite(payload.trimEnd) && payload.trimEnd > probed.trimStart + 0.3) {
           probed.trimEnd = Math.min(probed.duration, payload.trimEnd);
         }
+        if (payload.framingMode) {
+          probed.framingMode = payload.framingMode;
+          probed.fitMode =
+            payload.framingMode === "fit-blur"
+              ? "blur"
+              : payload.framingMode === "fit-matte"
+                ? "fit"
+                : "crop";
+        }
+        if (Number.isFinite(payload.zoom)) probed.zoom = payload.zoom;
+        if (Number.isFinite(payload.panX)) probed.panX = payload.panX;
+        if (Number.isFinite(payload.panY)) probed.panY = payload.panY;
+        if (payload.matteColor) probed.matteColor = payload.matteColor;
 
         trackedClipUrlsRef.current.add(probed.objectUrl);
         commitHistorySnapshot();
@@ -906,6 +1027,7 @@ export default function VideoEditorView({
     isVisible,
     requestPreviewRender,
     clips,
+    mediaLayers,
     overlays,
     stickers,
     aspectId,
@@ -913,6 +1035,8 @@ export default function VideoEditorView({
     prefs.onionSkin,
     autoCaptions,
     captionChunks,
+    stylePreview,
+    compareSplitPct,
   ]);
 
   useEffect(() => {
@@ -1055,6 +1179,19 @@ export default function VideoEditorView({
             vid.play().catch(() => {});
           }
         }
+
+        // Equal-power audio crossfade attenuation at cut seams during live preview
+        if (vid && !clip.isStillFrame) {
+          const trLive = findActiveTransitionAtTime(timeline.segments, nextT);
+          const baseVidVol = Math.min(1, Math.max(0, clip.volume ?? 1));
+          if (trLive && trLive.audioCrossfade !== false) {
+            const g = computeEqualPowerCrossfadeGains(trLive.progress);
+            vid.volume =
+              hit.index === trLive.indexA ? baseVidVol * g.outGain : baseVidVol * g.inGain;
+          } else {
+            vid.volume = baseVidVol;
+          }
+        }
       }
 
       requestPreviewRender(nextT);
@@ -1102,6 +1239,7 @@ export default function VideoEditorView({
       }
 
       setClips(snap.clips);
+      setMediaLayers(snap.mediaLayers || []);
       setOverlays(snap.overlays);
       setStickers(snap.stickers || []);
       setMarkers(snap.markers || []);
@@ -1110,6 +1248,7 @@ export default function VideoEditorView({
       setMusicTrack(snap.musicTrack);
       setAspectId(snap.aspectId);
       setSelectedClipId(snap.selectedClipId);
+      setSelectedLayerId(snap.selectedLayerId || null);
       setSelectedOverlayId(snap.selectedOverlayId);
       setSelectedStickerId(snap.selectedStickerId || null);
 
@@ -1198,18 +1337,124 @@ export default function VideoEditorView({
     setPlaying(true);
   }, [clips.length]);
 
+  function guardRapidAdd(actionKey, windowMs = 300) {
+    const now = performance.now();
+    const prev = lastAddActionRef.current[actionKey] || 0;
+    if (now - prev < windowMs) return false;
+    lastAddActionRef.current[actionKey] = now;
+    return true;
+  }
+
+  function findCascadeCanvasCoords(existingItems, defaultX = 50, defaultY = 50) {
+    let x = defaultX;
+    let y = defaultY;
+    const isNear = (a) => Math.abs((a.xPct ?? 50) - x) < 4 && Math.abs((a.yPct ?? 50) - y) < 4;
+    for (let step = 0; step < 6; step++) {
+      if (!existingItems.some((item) => isNear(item))) break;
+      x = Math.min(82, Math.max(18, x + 4.5));
+      y = Math.min(82, Math.max(18, y + 4.5));
+    }
+    return { xPct: Number(x.toFixed(1)), yPct: Number(y.toFixed(1)) };
+  }
+
+  function findNonOverlappingRange(existingItems, desiredStart, durSec) {
+    let start = Math.max(0, desiredStart);
+    const maxCap = Math.max(durSec + 4, (totalDuration || 10) + durSec);
+    for (let tries = 0; tries < 8; tries++) {
+      const end = start + durSec;
+      const collision = existingItems.find(
+        (it) => start < (it.endSec ?? 5) - 0.15 && end > (it.startSec ?? 0) + 0.15
+      );
+      if (!collision) break;
+      start = Number((collision.endSec + 0.1).toFixed(2));
+    }
+    if (start > maxCap) start = Math.max(0, desiredStart);
+    return {
+      startSec: Number(start.toFixed(2)),
+      endSec: Number((start + durSec).toFixed(2)),
+    };
+  }
+
+  async function addMediaLayersFromFiles(fileList, role = "overlay") {
+    const imgFiles = Array.from(fileList || []).filter(
+      (f) => f.type?.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name || "")
+    );
+    if (imgFiles.length === 0) return;
+    setLoadingFiles(true);
+    try {
+      const created = [];
+      for (const f of imgFiles) {
+        const layer = await probeImageLayerFile(f, role);
+        if (!mountedRef.current) {
+          URL.revokeObjectURL(layer.objectUrl);
+          continue;
+        }
+        trackedClipUrlsRef.current.add(layer.objectUrl);
+        const spanDur = Math.max(3, Math.min(6, totalDuration || 5));
+        const { startSec, endSec } =
+          role === "background"
+            ? { startSec: 0, endSec: Math.max(5, totalDuration || 5) }
+            : findNonOverlappingRange(mediaLayers.concat(created), playheadRef.current, spanDur);
+        const { xPct, yPct } =
+          role === "background"
+            ? { xPct: 50, yPct: 50 }
+            : findCascadeCanvasCoords(mediaLayers.concat(created), 50, 48);
+        created.push({
+          ...layer,
+          startSec,
+          endSec,
+          xPct,
+          yPct,
+          zIndex:
+            role === "background"
+              ? 1
+              : 10 + mediaLayers.length + created.length,
+        });
+      }
+      if (!mountedRef.current || created.length === 0) return;
+      commitHistorySnapshot();
+      setMediaLayers((prev) => [...prev, ...created]);
+      setSelectedLayerId(created[0].id);
+      setInspectorTab("layers");
+      if (role === "background" && selectedClip && (selectedClip.videoLayout || "full") === "full") {
+        updateClipById(selectedClip.id, { videoLayout: "card", videoCornerRadius: 24 });
+      }
+      pushToast(
+        role === "background"
+          ? `Added background image behind video`
+          : `Added ${created.length} image overlay`,
+        "success"
+      );
+    } catch (err) {
+      if (mountedRef.current) pushToast(err.message || "Could not load image.", "error");
+    } finally {
+      if (mountedRef.current) setLoadingFiles(false);
+    }
+  }
+
   async function handleAddFiles(fileList) {
     const allFiles = Array.from(fileList || []);
-    const videos = allFiles.filter((f) => f.type.startsWith("video/"));
-    const audios = allFiles.filter((f) => f.type.startsWith("audio/"));
+    const videos = allFiles.filter(
+      (f) => f.type?.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(f.name || "")
+    );
+    const audios = allFiles.filter(
+      (f) => f.type?.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(f.name || "")
+    );
+    const images = allFiles.filter(
+      (f) => f.type?.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name || "")
+    );
 
-    if (videos.length === 0 && audios.length === 0) {
-      pushToast("Drop MP4, MOV, WebM video files or MP3/WAV audio.", "error");
+    if (videos.length === 0 && audios.length === 0 && images.length === 0) {
+      pushToast("Drop MP4/MOV video, PNG/JPG images, or MP3/WAV audio.", "error");
       return;
     }
 
     if (audios.length > 0) {
       await handleAddMusic(audios[0]);
+    }
+    if (images.length > 0) {
+      await addMediaLayersFromFiles(images, pendingImageRoleRef.current || "overlay");
+      pendingImageRoleRef.current = "overlay";
     }
     if (videos.length === 0) return;
 
@@ -1245,7 +1490,9 @@ export default function VideoEditorView({
 
   async function handleAddMusic(file) {
     if (!file) return;
-    if (!file.type.startsWith("audio/")) {
+    const isAudio =
+      file.type?.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i.test(file.name || "");
+    if (!isAudio) {
       pushToast("Select an MP3, WAV, M4A, or OGG audio file.", "error");
       return;
     }
@@ -1268,8 +1515,12 @@ export default function VideoEditorView({
         bands: probed.bands || [],
         startSec: 0,
         endSec: Number(endDefault.toFixed(2)),
+        trimStart: 0,
+        fadeInSec: 0,
+        fadeOutSec: 0,
         volume: 0.35,
       });
+      setInspectorTab("audio");
       pushToast(
         `Added ${probed.name} (${probed.beats?.length || 0} beats detected)`,
         "success"
@@ -1279,8 +1530,9 @@ export default function VideoEditorView({
     }
   }
 
-  // Append an existing Media Bin clip copy to timeline
+  // Append an existing Media Bin clip copy to timeline (with rapid-Add debounce)
   function handleAppendFromBin(binClip) {
+    if (!binClip || !guardRapidAdd(`bin-${binClip.id}`)) return;
     commitHistorySnapshot();
     const copy = {
       ...binClip,
@@ -1289,6 +1541,62 @@ export default function VideoEditorView({
     setClips((prev) => [...prev, copy]);
     setSelectedClipId(copy.id);
     pushToast(`Appended ${binClip.name}`, "info");
+  }
+
+  function handleRemoveFromBin(binClipId) {
+    const item = mediaBin.find((b) => b.id === binClipId);
+    if (!item) return;
+    setMediaBin((prev) => prev.filter((b) => b.id !== binClipId));
+    pushToast(`Removed ${item.name} from bin`, "info");
+  }
+
+  const deleteMediaLayer = useCallback(
+    (layerId) => {
+      const idx = mediaLayers.findIndex((l) => l.id === layerId);
+      if (idx < 0) return;
+      const removed = mediaLayers[idx];
+      commitHistorySnapshot();
+      const next = mediaLayers.filter((l) => l.id !== layerId);
+      setMediaLayers(next);
+      if (selectedLayerId === layerId) {
+        setSelectedLayerId(next[Math.min(idx, next.length - 1)]?.id || null);
+      }
+      pushToast(`Removed ${removed.name}`, "info", () => handleUndo());
+    },
+    [mediaLayers, selectedLayerId, commitHistorySnapshot, pushToast, handleUndo]
+  );
+
+  function duplicateMediaLayer(layer) {
+    if (!layer || !guardRapidAdd(`dup-layer-${layer.id}`)) return;
+    commitHistorySnapshot();
+    const { xPct, yPct } = findCascadeCanvasCoords(mediaLayers, layer.xPct ?? 50, layer.yPct ?? 50);
+    const copy = {
+      ...layer,
+      id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      xPct,
+      yPct,
+      zIndex: (layer.zIndex ?? 10) + 1,
+    };
+    setMediaLayers((prev) => [...prev, copy]);
+    setSelectedLayerId(copy.id);
+  }
+
+  function reorderMediaLayer(layerId, dir) {
+    commitHistorySnapshot();
+    setMediaLayers((prev) =>
+      prev.map((l) =>
+        l.id === layerId ? { ...l, zIndex: Math.max(0, (l.zIndex ?? 10) + dir) } : l
+      )
+    );
+  }
+
+  function updateMediaLayer(layerId, patch, continuous = false) {
+    if (continuous) {
+      if (transactionBaseRef.current) transactionDirtyRef.current = true;
+    } else {
+      commitHistorySnapshot();
+    }
+    setMediaLayers((prev) => prev.map((l) => (l.id === layerId ? { ...l, ...patch } : l)));
   }
 
   function updateSelectedClip(patch, continuous = false) {
@@ -1463,7 +1771,7 @@ export default function VideoEditorView({
     playheadRef.current = keptPlayhead;
     setPlayhead(keptPlayhead);
     pushToast(
-      `Ripple-deleted ${idsToDelete.length} clip${idsToDelete.length > 1 ? "s" : ""}`,
+      `Deleted ${idsToDelete.length} clip${idsToDelete.length > 1 ? "s" : ""} & closed gap`,
       "info",
       () => handleUndo()
     );
@@ -1479,8 +1787,9 @@ export default function VideoEditorView({
       if (selectedOverlayId === overlayId) {
         setSelectedOverlayId(next[Math.min(idx, next.length - 1)]?.id || null);
       }
+      pushToast("Removed text overlay", "info", () => handleUndo());
     },
-    [overlays, selectedOverlayId, commitHistorySnapshot]
+    [overlays, selectedOverlayId, commitHistorySnapshot, pushToast, handleUndo]
   );
 
   const deleteSticker = useCallback(
@@ -1493,11 +1802,16 @@ export default function VideoEditorView({
       if (selectedStickerId === stickerId) {
         setSelectedStickerId(next[Math.min(idx, next.length - 1)]?.id || null);
       }
+      pushToast("Removed sticker", "info", () => handleUndo());
     },
-    [stickers, selectedStickerId, commitHistorySnapshot]
+    [stickers, selectedStickerId, commitHistorySnapshot, pushToast, handleUndo]
   );
 
   const handleDeleteSelected = useCallback(() => {
+    if (inspectorTab === "layers" && selectedLayer) {
+      deleteMediaLayer(selectedLayer.id);
+      return;
+    }
     if (inspectorTab === "text" && selectedOverlay) {
       deleteOverlay(selectedOverlay.id);
       return;
@@ -1513,10 +1827,12 @@ export default function VideoEditorView({
     if (selectedClip) deleteClip(selectedClip.id);
   }, [
     inspectorTab,
+    selectedLayer,
     selectedOverlay,
     selectedSticker,
     selectedClip,
     selectedClipIds.length,
+    deleteMediaLayer,
     deleteOverlay,
     deleteSticker,
     handleRippleDeleteSelected,
@@ -1524,16 +1840,24 @@ export default function VideoEditorView({
   ]);
 
   function handleAddOverlayAt(atSec = playheadRef.current, template = null) {
+    if (!guardRapidAdd(`ov-${template?.id || "plain"}`)) return;
     commitHistorySnapshot();
-    const start = Number(Math.max(0, atSec).toFixed(2));
-    const end = Number(Math.min(Math.max(3, totalDuration || 10), start + 3).toFixed(2));
+    const { startSec, endSec } = findNonOverlappingRange(overlays, atSec, 3);
+    const activeAtTarget = overlays.filter(
+      (o) => startSec < (o.endSec ?? 0) && endSec > (o.startSec ?? 0)
+    );
+    const cascade = findCascadeCanvasCoords(
+      activeAtTarget,
+      50,
+      template?.yPct ?? 48
+    );
     const newOv = {
       id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       text: template?.text || "Your hook text here",
-      startSec: start,
-      endSec: Math.max(start + 0.5, end),
-      xPct: 50,
-      yPct: template?.yPct ?? 48,
+      startSec,
+      endSec,
+      xPct: cascade.xPct,
+      yPct: template?.yPct ?? cascade.yPct,
       fontSize: template?.fontSize ?? 42,
       font: template?.font || "Inter",
       animation: template?.animation || "pop",
@@ -1551,20 +1875,24 @@ export default function VideoEditorView({
   }
 
   function handleAddStickerAt(atSec = playheadRef.current, presetItem = null) {
-    commitHistorySnapshot();
     const stPreset = presetItem || { id: "sparkle", label: "Sparkle", glyph: "✨", caption: "" };
-    const start = Number(Math.max(0, atSec).toFixed(2));
-    const end = Number(Math.min(Math.max(3, totalDuration || 10), start + 2.5).toFixed(2));
+    if (!guardRapidAdd(`stk-${stPreset.id}`)) return;
+    commitHistorySnapshot();
+    const { startSec, endSec } = findNonOverlappingRange(stickers, atSec, 2.5);
+    const activeAtTarget = stickers.filter(
+      (s) => startSec < (s.endSec ?? 0) && endSec > (s.startSec ?? 0)
+    );
+    const cascade = findCascadeCanvasCoords(activeAtTarget, 72, 26);
     const item = {
       id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       presetId: stPreset.id,
       label: stPreset.label,
       glyph: stPreset.glyph,
       caption: stPreset.caption,
-      startSec: start,
-      endSec: Math.max(start + 0.4, end),
-      xPct: 72,
-      yPct: 26,
+      startSec,
+      endSec,
+      xPct: cascade.xPct,
+      yPct: cascade.yPct,
       scale: 1,
       rotation: 0,
       opacity: 1,
@@ -1611,49 +1939,234 @@ export default function VideoEditorView({
     );
   }
 
-  function handleCycleTransition(clipId) {
+  function handleApplyTransitionToSeam(targetClipId, trObj) {
+    const targetId = targetClipId || activeSeamClip?.id || clips[1]?.id;
+    if (!targetId) {
+      pushToast("Add at least 2 clips or Split a clip to apply a cut transition.", "info");
+      return;
+    }
+    commitHistorySnapshot();
+    const normalized = {
+      type: trObj?.type || "none",
+      durationSec: Number(trObj?.durationSec ?? trObj?.duration ?? 0.45),
+      duration: Number(trObj?.durationSec ?? trObj?.duration ?? 0.45),
+      easing: trObj?.easing || "smooth",
+      audioCrossfade: trObj?.audioCrossfade !== false,
+    };
+    setClips((prev) =>
+      prev.map((c) => (c.id === targetId ? { ...c, transitionIn: normalized } : c))
+    );
+    setActiveSeamClipId(targetId);
+    const label = TRANSITION_TYPES.find((t) => t.id === normalized.type)?.label || normalized.type;
+    pushToast(normalized.type === "none" ? "Reset to Hard Cut" : `Applied ${label}`, "success");
+  }
+
+  function handleApplyTransitionAll(trObj) {
+    if (clips.length < 2) return;
+    commitHistorySnapshot();
+    const normalized = {
+      type: trObj?.type || "none",
+      durationSec: Number(trObj?.durationSec ?? trObj?.duration ?? 0.45),
+      duration: Number(trObj?.durationSec ?? trObj?.duration ?? 0.45),
+      easing: trObj?.easing || "smooth",
+      audioCrossfade: trObj?.audioCrossfade !== false,
+    };
+    setClips((prev) => prev.map((c, idx) => (idx > 0 ? { ...c, transitionIn: normalized } : c)));
+    pushToast("Applied cut transition across all seams", "success");
+  }
+
+  function handleClearTransition(clipId) {
     commitHistorySnapshot();
     setClips((prev) =>
-      prev.map((c) => {
-        if (c.id !== clipId) return c;
-        const cur = c.transitionIn?.type || "none";
-        const idx = TRANSITION_TYPES.findIndex((t) => t.id === cur);
-        const nextType = TRANSITION_TYPES[(idx + 1) % TRANSITION_TYPES.length];
-        return {
-          ...c,
-          transitionIn: {
-            type: nextType.id,
-            duration: c.transitionIn?.duration ?? 0.45,
-          },
-        };
-      })
+      prev.map((c) =>
+        c.id === clipId
+          ? {
+              ...c,
+              transitionIn: {
+                type: "none",
+                durationSec: 0.45,
+                duration: 0.45,
+                easing: "smooth",
+                audioCrossfade: true,
+              },
+            }
+          : c
+      )
     );
+  }
+
+  function handlePreviewStyle(item) {
+    if (!item || clips.length === 0) return;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (instantPreview || reducedMotion) {
+      if (item.kind === "vibe" && item.vibe) handleApplyVibe(item.vibe);
+      else updateSelectedClip(item.patch, false);
+      return;
+    }
+    setCropEditMode(false);
+    setStylePreview(item);
+  }
+
+  function handleApplyStylePreview() {
+    if (!stylePreview) return;
+    if (stylePreview.kind === "vibe" && stylePreview.vibe) {
+      handleApplyVibe(stylePreview.vibe);
+    } else if (stylePreview.patch) {
+      updateSelectedClip(stylePreview.patch, false);
+      pushToast(`Applied ${stylePreview.label}`, "success");
+    }
+    setStylePreview(null);
   }
 
   /* ---------------- AI, Vision Worker & Original Feature Handlers ---------------- */
 
-  async function handleRemoveSilences() {
-    if (clips.length === 0) return;
-    commitHistorySnapshot();
-    let totalRemoved = 0;
-    const rebuilt = [];
-    for (const c of clips) {
-      if (c.silences?.length > 0) {
-        totalRemoved += c.silences.length;
-        rebuilt.push(...sliceRangesOutOfClip(c, c.silences));
-      } else {
-        rebuilt.push(c);
+  async function runSilenceScan(sensId = silenceSensitivity) {
+    if (clips.length === 0) return null;
+    const cfg = SILENCE_SENSITIVITIES.find((s) => s.id === sensId) || SILENCE_SENSITIVITIES[1];
+    setAiBusy("Scanning local audio for pauses...");
+    try {
+      const perClip = new Map();
+      let pauseCount = 0;
+      let savedSec = 0;
+
+      for (const c of clips) {
+        if (c.isStillFrame || !c.file) continue;
+        const res = await detectSilences(c.file, {
+          thresholdDb: cfg.thresholdDb,
+          minSilenceSec: cfg.minSilenceSec,
+          paddingSec: cfg.paddingSec,
+        });
+        if (res.noAudio) continue;
+
+        const cStart = c.trimStart ?? 0;
+        const cEnd = c.trimEnd ?? c.duration;
+        const clipSilences = [];
+        for (const sil of res.silences) {
+          const s = Math.max(cStart, sil.start);
+          const e = Math.min(cEnd, sil.end);
+          if (e - s >= 0.25) {
+            clipSilences.push({ startSec: s, endSec: e });
+            pauseCount += 1;
+            savedSec += (e - s) / Math.max(0.25, c.speed || 1);
+          }
+        }
+        if (clipSilences.length > 0) {
+          perClip.set(c.id, clipSilences);
+        }
       }
+
+      const preview = {
+        sensitivityId: cfg.id,
+        pauseCount,
+        savedSec: Number(savedSec.toFixed(1)),
+        perClip,
+      };
+      setSilencePreview(preview);
+      return preview;
+    } catch (err) {
+      pushToast(err.message || "Silence scan failed.", "error");
+      return null;
+    } finally {
+      setAiBusy("");
     }
-    if (totalRemoved === 0 || rebuilt.length === 0) {
-      pushToast("No silent pauses >0.45s found in clips.", "info");
+  }
+
+  function applySilencePreviewToTimeline(preview) {
+    if (!preview || preview.pauseCount === 0 || clips.length === 0) {
+      pushToast("No silent pauses found to cut.", "info");
       return;
     }
+    commitHistorySnapshot();
+
+    const oldSegments = timeline.segments;
+    const rebuilt = [];
+    const clipKeepEntries = [];
+
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      const oldSeg = oldSegments[i];
+      const ranges = preview.perClip.get(c.id);
+      if (ranges?.length) {
+        const sliced = sliceRangesOutOfClip(c, ranges);
+        for (const sc of sliced) {
+          rebuilt.push(sc);
+          clipKeepEntries.push({
+            oldSeg,
+            speed: Math.max(0.25, sc.speed || 1),
+            srcStart: sc.trimStart,
+            srcEnd: sc.trimEnd,
+          });
+        }
+      } else {
+        rebuilt.push(c);
+        clipKeepEntries.push({
+          oldSeg,
+          speed: Math.max(0.25, c.speed || 1),
+          srcStart: c.trimStart ?? 0,
+          srcEnd: c.trimEnd ?? c.duration,
+        });
+      }
+    }
+
+    if (rebuilt.length === 0) {
+      pushToast("Everything in the clip was silent — kept original.", "info");
+      return;
+    }
+
+    // Remap synced Auto Captions onto the newly trimmed timeline
+    if (transcriptWords.length > 0) {
+      const newTimeline = computeTimelineMap(rebuilt);
+      const remappedWords = [];
+      for (const w of transcriptWords) {
+        const wMid = ((w.start ?? w.startSec ?? 0) + (w.end ?? w.endSec ?? 0)) / 2;
+        const oldHit = findSegmentAtTime(oldSegments, wMid);
+        if (!oldHit) continue;
+        const srcT = oldHit.sourceTime;
+        // Find matching kept slice
+        for (let k = 0; k < clipKeepEntries.length; k++) {
+          const entry = clipKeepEntries[k];
+          if (
+            entry.oldSeg?.clip?.id === oldHit.segment.clip.id &&
+            srcT >= entry.srcStart - 0.06 &&
+            srcT <= entry.srcEnd + 0.06
+          ) {
+            const newSeg = newTimeline.segments[k];
+            if (!newSeg) break;
+            const dur = Math.max(0.08, (w.end ?? w.endSec ?? 0) - (w.start ?? w.startSec ?? 0));
+            const newStart = Number(
+              (newSeg.startAt + Math.max(0, srcT - entry.srcStart) / entry.speed).toFixed(2)
+            );
+            const newEnd = Number((newStart + dur).toFixed(2));
+            remappedWords.push({
+              ...w,
+              start: newStart,
+              end: newEnd,
+              startSec: newStart,
+              endSec: newEnd,
+            });
+            break;
+          }
+        }
+      }
+      setTranscriptWords(remappedWords);
+    }
+
     setClips(rebuilt);
     setSelectedClipId(rebuilt[0].id);
+    setSilencePreview(null);
     playheadRef.current = 0;
     setPlayhead(0);
-    pushToast(`Cut ${totalRemoved} silent pause${totalRemoved > 1 ? "s" : ""}`, "success");
+    pushToast(
+      `Cut ${preview.pauseCount} pause${preview.pauseCount > 1 ? "s" : ""} (saved ${preview.savedSec}s)`,
+      "success"
+    );
+  }
+
+  async function handleRemoveSilences() {
+    const preview = silencePreview || (await runSilenceScan(silenceSensitivity));
+    if (preview) applySilencePreviewToTimeline(preview);
   }
 
   async function handleDetectScenes() {
@@ -2533,6 +3046,64 @@ export default function VideoEditorView({
       } finally {
         setAiBusy("");
       }
+      return;
+    }
+
+    // Topmost-first hit-testing (Images -> Stickers -> Overlays active at playhead)
+    const nowT = playheadRef.current;
+    const xPctClick = xFrac * 100;
+    const yPctClick = yFrac * 100;
+
+    const topImage = [...mediaLayers]
+      .filter(
+        (l) =>
+          (l.role || "overlay") === "overlay" &&
+          nowT >= (l.startSec ?? 0) &&
+          nowT <= (l.endSec ?? 9999)
+      )
+      .sort((a, b) => (b.zIndex ?? 10) - (a.zIndex ?? 10))
+      .find((l) => {
+        const halfW = ((l.widthPct ?? 34) * (l.scale ?? 1)) / 2;
+        const aspect = (l.naturalHeight || 1) / Math.max(1, l.naturalWidth || 1);
+        const halfH = Math.max(8, halfW * aspect * (preset.width / Math.max(1, preset.height)));
+        return (
+          Math.abs((l.xPct ?? 50) - xPctClick) <= Math.max(10, halfW) &&
+          Math.abs((l.yPct ?? 50) - yPctClick) <= halfH
+        );
+      });
+    if (topImage) {
+      setSelectedLayerId(topImage.id);
+      setInspectorTab("layers");
+      return;
+    }
+
+    const topSticker = [...stickers]
+      .reverse()
+      .find(
+        (s) =>
+          nowT >= (s.startSec ?? 0) &&
+          nowT <= (s.endSec ?? 9999) &&
+          Math.abs((s.xPct ?? 72) - xPctClick) <= 10 &&
+          Math.abs((s.yPct ?? 26) - yPctClick) <= 10
+      );
+    if (topSticker) {
+      setSelectedStickerId(topSticker.id);
+      setInspectorTab(prefs.proMode ? "sticker" : "text");
+      return;
+    }
+
+    const topOverlay = [...overlays]
+      .reverse()
+      .find(
+        (o) =>
+          nowT >= (o.startSec ?? 0) &&
+          nowT <= (o.endSec ?? 9999) &&
+          Math.abs((o.xPct ?? 50) - xPctClick) <= 28 &&
+          Math.abs((o.yPct ?? 48) - yPctClick) <= 10
+      );
+    if (topOverlay) {
+      setSelectedOverlayId(topOverlay.id);
+      setInspectorTab("text");
     }
   }
 
@@ -2760,6 +3331,7 @@ export default function VideoEditorView({
           setExportStageLabel(`Batch ${i + 1}/3: ${t.label}`);
           const res = await exportEditedProject({
             clips,
+            mediaLayers,
             overlays,
             stickers,
             transcriptWords,
@@ -2783,6 +3355,7 @@ export default function VideoEditorView({
       } else {
         const result = await exportEditedProject({
           clips,
+          mediaLayers,
           overlays,
           stickers,
           transcriptWords,
@@ -2815,31 +3388,27 @@ export default function VideoEditorView({
   const ringCircumference = 2 * Math.PI * 16;
   const ringOffset = ringCircumference * (1 - exportProgress / 100);
 
-  function formatTimecode(sec) {
+  function formatClockTenths(sec) {
     const s = Math.max(0, Number(sec) || 0);
-    const hrs = Math.floor(s / 3600);
-    const mins = Math.floor((s % 3600) / 60);
+    const mins = Math.floor(s / 60);
     const secs = Math.floor(s % 60);
-    const frames = Math.floor((s - Math.floor(s)) * 30);
-    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}:${String(frames).padStart(2, "0")}`;
+    const tenths = Math.floor((s - Math.floor(s)) * 10);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
   }
 
   function handleSelectStudioMode(modeId) {
     setStudioMode(modeId);
-    if (modeId === "clips") {
-      setLeftTabTarget("media");
-      setMobilePanel("assets");
-      setShowExportPanel(false);
-    } else if (modeId === "edit") {
+    if (modeId === "edit") {
       setInspectorTab("clip");
       setMobilePanel("preview");
       setShowExportPanel(false);
-    } else if (modeId === "viral") {
-      setLeftTabTarget("ai");
-      setMobilePanel("assets");
+    } else if (modeId === "audio") {
+      setInspectorTab("audio");
+      setMobilePanel("inspector");
       setShowExportPanel(false);
-    } else if (modeId === "captions") {
-      setInspectorTab("text");
+    } else if (modeId === "color") {
+      setInspectorTab("look");
+      setLeftTabTarget("looks");
       setMobilePanel("inspector");
       setShowExportPanel(false);
     } else if (modeId === "export") {
@@ -2882,7 +3451,7 @@ export default function VideoEditorView({
         ref={fileInputRef}
         type="file"
         multiple
-        accept="video/mp4,video/quicktime,video/webm,video/*"
+        accept="video/mp4,video/quicktime,video/webm,video/*,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,.mp3,.wav,.m4a"
         className="pp-sr-only"
         onChange={(e) => {
           handleAddFiles(e.target.files);
@@ -2892,10 +3461,41 @@ export default function VideoEditorView({
       <input
         ref={musicInputRef}
         type="file"
-        accept="audio/*"
+        accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"
         className="pp-sr-only"
         onChange={(e) => {
           handleAddMusic(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={imageInputRef}
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp,image/*"
+        className="pp-sr-only"
+        onChange={(e) => {
+          addMediaLayersFromFiles(e.target.files, pendingImageRoleRef.current || "overlay");
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={relinkInputRef}
+        type="file"
+        multiple
+        accept="video/*,audio/*,image/*"
+        className="pp-sr-only"
+        onChange={(e) => {
+          const picked = Array.from(e.target.files || []);
+          if (picked.length && recoverableDraft) {
+            const byName = new Map(picked.map((f) => [f.name.toLowerCase(), f]));
+            const firstVid = picked.find((f) => f.type?.startsWith("video/"));
+            const firstAud = picked.find((f) => f.type?.startsWith("audio/"));
+            const matched = [];
+            for (const f of byName.values()) matched.push(f);
+            if (firstVid || firstAud || matched.length) handleAddFiles(matched);
+            setRecoverableDraft(null);
+          }
           e.target.value = "";
         }}
       />
@@ -2906,6 +3506,20 @@ export default function VideoEditorView({
         onLoadedData={handlePreviewLoadedData}
         onSeeked={handlePreviewSeeked}
         onError={handlePreviewError}
+      />
+      <video
+        ref={previewPrevVideoRef}
+        muted
+        playsInline
+        className="pp-sr-only"
+        onSeeked={() => {
+          if (!playingRef.current) {
+            paintCanvasForTime(
+              playheadRef.current,
+              findSegmentAtTime(renderParamsRef.current.segments, playheadRef.current)
+            );
+          }
+        }}
       />
       <audio
         ref={previewAudioRef}
@@ -2924,7 +3538,7 @@ export default function VideoEditorView({
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
           />
-          <span className="pp-autosave-badge" title="IndexedDB automatic crash recovery save">
+          <span className="pp-autosave-badge" title="Automatic local draft recovery">
             {autosaveStatus}
           </span>
         </div>
@@ -2949,72 +3563,110 @@ export default function VideoEditorView({
             ))}
           </div>
 
-          <div className="pp-studio-mode-switcher" role="tablist" aria-label="Editor workflow modes">
-            {[
-              { id: "clips", label: "Clips", icon: Film },
-              { id: "edit", label: "Edit", icon: Scissors },
-              { id: "viral", label: "Viral Cuts", icon: Sparkles },
-              { id: "captions", label: "Captions", icon: Captions },
-              { id: "export", label: "Export", icon: Download },
-            ].map((m) => {
-              const Icon = m.icon;
-              const isActive = studioMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`pp-studio-mode-tab${isActive ? " is-active" : ""}`}
-                  onClick={() => handleSelectStudioMode(m.id)}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="pp-studio-mode-pill"
-                      className="pp-studio-mode-pill"
-                      transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                    />
-                  )}
-                  <span className="pp-studio-mode-tab-inner">
-                    <Icon size={12} strokeWidth={1.5} />
-                    <span>{m.label}</span>
-                  </span>
-                </button>
-              );
-            })}
+          <div className="pp-studio-mode-switcher is-tier" role="tablist" aria-label="Workspace mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!prefs.proMode}
+              className={`pp-studio-mode-tab${!prefs.proMode ? " is-active" : ""}`}
+              onClick={() => {
+                updatePrefs({ proMode: false });
+                setTimeBrushActive(false);
+              }}
+              title="Clean essentials: trim, captions, color looks, music & export"
+            >
+              {!prefs.proMode && (
+                <motion.span
+                  layoutId="pp-editor-tier-pill"
+                  className="pp-studio-mode-pill"
+                  transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                />
+              )}
+              <span className="pp-studio-mode-tab-inner">Simple</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={Boolean(prefs.proMode)}
+              className={`pp-studio-mode-tab${prefs.proMode ? " is-active" : ""}`}
+              onClick={() => updatePrefs({ proMode: true })}
+              title="Full studio workspace: Edit, Audio, Color & Export"
+            >
+              {prefs.proMode && (
+                <motion.span
+                  layoutId="pp-editor-tier-pill"
+                  className="pp-studio-mode-pill"
+                  transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                />
+              )}
+              <span className="pp-studio-mode-tab-inner">
+                <SlidersHorizontal size={11} strokeWidth={1.5} />
+                <span>Pro</span>
+              </span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            className={`pp-btn-ghost pp-btn-xs${prefs.proMode ? " is-active" : ""}`}
-            onClick={() => updatePrefs({ proMode: !prefs.proMode })}
-            title="Switch between Simple Tools and Advanced Controls (Keyframes, LUTs, FX, EQ)"
-          >
-            <SlidersHorizontal size={12} strokeWidth={1.5} />
-            <span>{prefs.proMode ? "Advanced" : "Simple"}</span>
-          </button>
+          {prefs.proMode && (
+            <div className="pp-studio-mode-switcher" role="tablist" aria-label="Pro studio views">
+              {[
+                { id: "edit", label: "Edit", icon: Scissors },
+                { id: "audio", label: "Audio", icon: Music },
+                { id: "color", label: "Color", icon: Palette },
+                { id: "export", label: "Export", icon: Download },
+              ].map((m) => {
+                const Icon = m.icon;
+                const isActive = studioMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`pp-studio-mode-tab${isActive ? " is-active" : ""}`}
+                    onClick={() => handleSelectStudioMode(m.id)}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="pp-studio-mode-pill"
+                        className="pp-studio-mode-pill"
+                        transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                      />
+                    )}
+                    <span className="pp-studio-mode-tab-inner">
+                      <Icon size={12} strokeWidth={1.5} />
+                      <span>{m.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-          <button
-            type="button"
-            className="pp-btn-ghost pp-btn-xs"
-            onClick={() => setShowCommandBar(true)}
-            title="Open English AI Command Bar (Ctrl+K)"
-          >
-            <Command size={12} />
-            <span>Command Bar</span>
-          </button>
+          {prefs.proMode && (
+            <>
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-xs"
+                onClick={() => setShowCommandBar(true)}
+                title="Open English AI Command Bar (Ctrl+K)"
+              >
+                <Command size={12} />
+                <span>Command Bar</span>
+              </button>
 
-          <button
-            type="button"
-            className="pp-btn-ghost pp-btn-xs"
-            onClick={() => setShowBranchesModal(true)}
-            title="Fork, compare, or merge alternate timeline versions"
-          >
-            <GitBranch size={12} />
-            <span>
-              {branches.find((b) => b.id === activeBranchId)?.name || "Main"}
-            </span>
-          </button>
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-xs"
+                onClick={() => setShowBranchesModal(true)}
+                title="Fork, compare, or merge alternate timeline versions"
+              >
+                <GitBranch size={12} />
+                <span>
+                  {branches.find((b) => b.id === activeBranchId)?.name || "Main"}
+                </span>
+              </button>
+            </>
+          )}
         </div>
 
         <div className="pp-topbar-right">
@@ -3202,41 +3854,56 @@ export default function VideoEditorView({
         </div>
       </header>
 
-      {/* Crash Recovery Banner */}
+      {/* Crash Recovery & Re-link Banner */}
       {recoverableDraft && clips.length === 0 && (
         <div className="pp-recovery-bar pp-glass" role="status">
           <div>
-            <strong>Recover previous unsaved session?</strong>{" "}
+            <strong>Recover previous session?</strong>{" "}
             <span>
               &ldquo;{recoverableDraft.projectName}&rdquo; · {recoverableDraft.clips.length} clips
+              {recoverableDraft.missingFileNames?.length
+                ? ` (${recoverableDraft.missingFileNames.length} local file${recoverableDraft.missingFileNames.length > 1 ? "s" : ""} need re-linking)`
+                : ""}
             </span>
           </div>
           <div className="pp-editor-clip-btns">
-            <button
-              type="button"
-              className="pp-btn-primary pp-btn-xs"
-              onClick={() => {
-                setProjectName(recoverableDraft.projectName || "Recovered Edit");
-                setAspectId(recoverableDraft.aspectId || "9:16");
-                setMediaBin(recoverableDraft.mediaBin || []);
-                setClips(recoverableDraft.clips || []);
-                setOverlays(recoverableDraft.overlays || []);
-                setStickers(recoverableDraft.stickers || []);
-                setMarkers(recoverableDraft.markers || []);
-                setTranscriptWords(recoverableDraft.transcriptWords || []);
-                if (recoverableDraft.autoCaptions) {
-                  setAutoCaptions(recoverableDraft.autoCaptions);
-                }
-                setMusicTrack(recoverableDraft.musicTrack || null);
-                setBranches(recoverableDraft.branches || []);
-                setActiveBranchId(recoverableDraft.activeBranchId || "main");
-                setSelectedClipId(recoverableDraft.selectedClipId || recoverableDraft.clips[0]?.id || null);
-                setRecoverableDraft(null);
-                pushToast("Restored autosaved session", "success");
-              }}
-            >
-              Restore Session
-            </button>
+            {recoverableDraft.clips.length > 0 && (
+              <button
+                type="button"
+                className="pp-btn-primary pp-btn-xs"
+                onClick={() => {
+                  setProjectName(recoverableDraft.projectName || "Recovered Edit");
+                  setAspectId(recoverableDraft.aspectId || "9:16");
+                  setMediaBin(recoverableDraft.mediaBin || []);
+                  setClips(recoverableDraft.clips || []);
+                  setMediaLayers(recoverableDraft.mediaLayers || []);
+                  setOverlays(recoverableDraft.overlays || []);
+                  setStickers(recoverableDraft.stickers || []);
+                  setMarkers(recoverableDraft.markers || []);
+                  setTranscriptWords(recoverableDraft.transcriptWords || []);
+                  if (recoverableDraft.autoCaptions) {
+                    setAutoCaptions(recoverableDraft.autoCaptions);
+                  }
+                  setMusicTrack(recoverableDraft.musicTrack || null);
+                  setBranches(recoverableDraft.branches || []);
+                  setActiveBranchId(recoverableDraft.activeBranchId || "main");
+                  setSelectedClipId(recoverableDraft.selectedClipId || recoverableDraft.clips[0]?.id || null);
+                  setRecoverableDraft(null);
+                  pushToast("Restored autosaved session", "success");
+                }}
+              >
+                Restore Session
+              </button>
+            )}
+            {recoverableDraft.missingFileNames?.length > 0 && (
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-xs"
+                onClick={() => relinkInputRef.current?.click()}
+              >
+                Re-link Local Files
+              </button>
+            )}
             <button
               type="button"
               className="pp-btn-ghost pp-btn-xs"
@@ -3289,23 +3956,60 @@ export default function VideoEditorView({
           gridTemplateColumns: `${layout.leftWidth}px 6px minmax(0, 1fr) 6px ${layout.rightWidth}px`,
         }}
       >
-        {/* LEFT PANEL: Media Bin, AI Magic, Vibes */}
+        {/* LEFT PANEL: Media Bin, AI Cuts, Transitions, Looks & Deck */}
         <aside className="pp-card pp-glass pp-pro-panel pp-pro-left">
+          <EditorErrorBoundary panelName="Media & Tools" onReset={() => setLeftTabTarget("media")}>
           <EditorLeftPanel
             mediaBin={mediaBin}
             loadingFiles={loadingFiles}
             aiBusy={aiBusy}
             proMode={prefs.proMode}
             hasMusic={Boolean(musicTrack)}
+            clipsCount={clips.length}
+            selectedClip={selectedClip}
+            activeSeamClip={activeSeamClip}
             playing={playing}
             musicName={musicTrack?.name || ""}
             externalTab={leftTabTarget}
             onUploadClick={() => fileInputRef.current?.click()}
+            onUploadImageClick={() => {
+              pendingImageRoleRef.current = "overlay";
+              imageInputRef.current?.click();
+            }}
+            onUploadBgImageClick={() => {
+              pendingImageRoleRef.current = "background";
+              imageInputRef.current?.click();
+            }}
             onAppendFromBin={handleAppendFromBin}
+            onRemoveFromBin={handleRemoveFromBin}
             onSemanticAiSearch={handleSemanticSearch}
             semanticMatches={semanticMatches}
+            onPreviewLookOrVibe={handlePreviewStyle}
+            onApplyColorLook={(fp) =>
+              updateSelectedClip(
+                {
+                  filterPreset: fp.id,
+                  brightness: fp.brightness,
+                  contrast: fp.contrast,
+                  saturate: fp.saturate,
+                  warmth: fp.warmth ?? 0,
+                  hue: fp.hue ?? 0,
+                },
+                false
+              )
+            }
             onApplyVibe={handleApplyVibe}
-            onRemoveSilences={handleRemoveSilences}
+            onApplyTransitionToSeam={handleApplyTransitionToSeam}
+            onApplyTransitionAll={handleApplyTransitionAll}
+            onScanSilences={runSilenceScan}
+            onApplySilenceCuts={() => applySilencePreviewToTimeline(silencePreview)}
+            onClearSilencePreview={() => setSilencePreview(null)}
+            silenceSensitivity={silenceSensitivity}
+            onChangeSilenceSensitivity={(id) => {
+              setSilenceSensitivity(id);
+              setSilencePreview(null);
+            }}
+            silencePreview={silencePreview}
             onDetectScenes={handleDetectScenes}
             onAutoReframe={handleAutoReframe}
             onBeatSyncCuts={handleBeatSyncCuts}
@@ -3320,40 +4024,8 @@ export default function VideoEditorView({
             }}
             onLoadMusicFile={(wavFile) => handleAddMusic(wavFile)}
             onRequestUploadMusic={() => musicInputRef.current?.click()}
-            onStampSfxAtPlayhead={async (pad) => {
-              const stampAt = Number(playheadRef.current || 0);
-              const mixedFile = await stampSfxOntoTimelineFile(
-                musicTrack?.file || null,
-                pad.id,
-                stampAt,
-                Math.max(totalDuration, stampAt + 2)
-              );
-              await handleAddMusic(mixedFile);
-              setMarkers((prev) => [
-                ...prev,
-                {
-                  id: `sfx-${Date.now()}`,
-                  timeSec: Number(stampAt.toFixed(2)),
-                  label: `SFX: ${pad.label}`,
-                  color: pad.led || "#f59e0b",
-                },
-              ]);
-              pushToast(`Stamped ${pad.label} at ${formatDuration(stampAt)}`, "success");
-            }}
-            onJogStepFrames={(frames) => {
-              seekToTime(playheadRef.current + frames * FRAME_STEP_SEC);
-            }}
-            onRollVibeRoulette={() => {
-              const vb = VIBE_PRESETS[Math.floor(Math.random() * VIBE_PRESETS.length)];
-              const ramps = ["hero", "flash_in", "pulse"];
-              const chosenRamp = ramps[Math.floor(Math.random() * ramps.length)];
-              handleApplyVibe(vb);
-              if (selectedClip) {
-                updateClipById(selectedClip.id, { speedRamp: chosenRamp });
-              }
-              return `${vb.label.toUpperCase()} × ${chosenRamp.toUpperCase()}`;
-            }}
           />
+          </EditorErrorBoundary>
         </aside>
 
         <div
@@ -3373,6 +4045,7 @@ export default function VideoEditorView({
           {...stageGlassProps}
           className="pp-card pp-glass pp-pro-panel pp-pro-center"
         >
+          <EditorErrorBoundary panelName="Video Preview" onReset={() => setCropEditMode(false)}>
           {clips.length === 0 ? (
             <div
               className="pp-empty-stage"
@@ -3385,30 +4058,40 @@ export default function VideoEditorView({
               <div className="pp-drop-pulse-ring">
                 <Film size={28} />
               </div>
-              <h2>Drop clips to launch your edit</h2>
+              <h2>Drop clips, images, or MP3s to start</h2>
               <p>
-                Import videos, cut by transcript, paint speed ramps, track motion, apply LUTs &amp;
-                export in 4K MP4 or GIF.
+                Trim clips, crop frames, add animated captions, mix MP3 music, and export clean
+                1080p MP4 with zero watermarks.
               </p>
-              <button
-                type="button"
-                className="pp-btn-primary"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={14} />
-                <span>Choose Video Clips</span>
-              </button>
+              <div className="pp-empty-stage-actions">
+                <button
+                  type="button"
+                  className="pp-btn-primary"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} />
+                  <span>Choose Video Clips</span>
+                </button>
+                <button
+                  type="button"
+                  className="pp-upload-mp3-btn"
+                  onClick={() => musicInputRef.current?.click()}
+                >
+                  <Music size={14} strokeWidth={1.7} />
+                  <span>Upload MP3 / Audio</span>
+                </button>
+              </div>
             </div>
           ) : (
             <>
               <div className="pp-editor-stage-bar">
                 <div className="pp-editor-clip-btns">
-                  {aspectId === "9:16" && (
+                  {(aspectId === "9:16" || aspectId === "4:5") && (
                     <button
                       type="button"
                       className={`pp-btn-ghost pp-btn-xs${showSafeZones ? " is-active" : ""}`}
                       onClick={() => setShowSafeZones((s) => !s)}
-                      title="Toggle Shorts/Reels UI Safe Zones"
+                      title="Toggle preview-only safe margins (never burned into export)"
                     >
                       <Eye size={12} />
                       <span>Safe Zones</span>
@@ -3416,15 +4099,27 @@ export default function VideoEditorView({
                   )}
                   <button
                     type="button"
+                    className={`pp-btn-ghost pp-btn-xs${cropEditMode ? " is-active" : ""}`}
+                    onClick={() => {
+                      setCropEditMode((v) => !v);
+                      setInspectorTab("clip");
+                    }}
+                    title="Crop video directly on the preview"
+                  >
+                    <Crop size={12} strokeWidth={1.5} />
+                    <span>{cropEditMode ? "Done Crop" : "Crop"}</span>
+                  </button>
+                  <button
+                    type="button"
                     className={`pp-btn-ghost pp-btn-xs${prefs.onionSkin ? " is-active" : ""}`}
                     onClick={() => updatePrefs({ onionSkin: !prefs.onionSkin })}
-                    title="Onion-Skin Match Cut: overlay transparent ghost of previous clip's final frame"
+                    title="Ghost of previous clip end frame for match cuts"
                   >
                     <Layers size={12} />
-                    <span>Onion Skin</span>
+                    <span>Match Ghost</span>
                   </button>
                   {timeBrushActive && (
-                    <div className="pp-pill-group" role="group" aria-label="Time Brush speed">
+                    <div className="pp-pill-group" role="group" aria-label="Speed paint rate">
                       {[0.4, 0.7, 1.5, 2.5].map((sp) => (
                         <button
                           key={sp}
@@ -3432,7 +4127,7 @@ export default function VideoEditorView({
                           className={`pp-view-pill${timeBrushSpeed === sp ? " is-active" : ""}`}
                           onClick={() => setTimeBrushSpeed(sp)}
                         >
-                          Brush {sp}×
+                          {sp}×
                         </button>
                       ))}
                     </div>
@@ -3440,8 +4135,8 @@ export default function VideoEditorView({
                 </div>
 
                 <div className="pp-editor-clip-btns">
-                  <span className="pp-studio-timecode" title="Live Timecode">
-                    {formatTimecode(playhead)}
+                  <span className="pp-studio-timecode" title="Current position">
+                    {formatClockTenths(playhead)}
                   </span>
                   {(eyedropperActive || motionPickTarget) && (
                     <span className="pp-pick-mode-badge">
@@ -3470,8 +4165,345 @@ export default function VideoEditorView({
                   className={`pp-editor-canvas${
                     eyedropperActive || motionPickTarget ? " is-crosshair" : ""
                   }`}
-                  onClick={handleCanvasClick}
+                  style={{
+                    cursor:
+                      !eyedropperActive &&
+                      !motionPickTarget &&
+                      selectedClip &&
+                      normalizeFramingMode(selectedClip.framingMode || selectedClip.fitMode) ===
+                        "fill-focus"
+                        ? "grab"
+                        : undefined,
+                  }}
+                  onPointerDown={(e) => {
+                    if (
+                      eyedropperActive ||
+                      motionPickTarget ||
+                      cropEditMode ||
+                      !selectedClip ||
+                      normalizeFramingMode(selectedClip.framingMode || selectedClip.fitMode) !==
+                        "fill-focus"
+                    ) {
+                      return;
+                    }
+                    beginTransaction();
+                    panDragRef.current = {
+                      active: true,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      startPanX: selectedClip.panX ?? 0,
+                      startPanY: selectedClip.panY ?? -0.18,
+                      moved: false,
+                    };
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
+                  }}
+                  onPointerMove={(e) => {
+                    const st = panDragRef.current;
+                    if (!st.active || !selectedClip) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const dx = e.clientX - st.startX;
+                    const dy = e.clientY - st.startY;
+                    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) st.moved = true;
+                    const nextPanX = Number(
+                      Math.max(-1, Math.min(1, st.startPanX - (dx / Math.max(120, rect.width)) * 2)).toFixed(2)
+                    );
+                    const nextPanY = Number(
+                      Math.max(-1, Math.min(1, st.startPanY - (dy / Math.max(120, rect.height)) * 2)).toFixed(2)
+                    );
+                    updateSelectedClip({ panX: nextPanX, panY: nextPanY }, true);
+                  }}
+                  onPointerUp={() => {
+                    if (!panDragRef.current.active) return;
+                    panDragRef.current.active = false;
+                    endTransactionOnBlur();
+                  }}
+                  onClick={(e) => {
+                    if (panDragRef.current.moved) {
+                      panDragRef.current.moved = false;
+                      return;
+                    }
+                    handleCanvasClick(e);
+                  }}
                 />
+
+                {/* Preview-only Interactive 8-Handle Crop Box */}
+                {cropEditMode && selectedClip && (() => {
+                  const vc = selectedClip.videoCrop || { x: 0, y: 0, width: 1, height: 1 };
+                  const startCropHandleDrag = (handle, e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    beginTransaction();
+                    const startCrop = {
+                      x: vc.x ?? 0,
+                      y: vc.y ?? 0,
+                      width: vc.width ?? 1,
+                      height: vc.height ?? 1,
+                      aspectPreset: vc.aspectPreset || "free",
+                    };
+                    cropDragRef.current = {
+                      active: true,
+                      handle,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      startCrop,
+                    };
+                    const frameEl = e.currentTarget.closest(".pp-editor-canvas-frame");
+                    const rect = frameEl?.getBoundingClientRect() || { width: 320, height: 320 };
+
+                    const onMove = (ev) => {
+                      const st = cropDragRef.current;
+                      if (!st.active) return;
+                      const dx = (ev.clientX - st.startX) / Math.max(120, rect.width);
+                      const dy = (ev.clientY - st.startY) / Math.max(120, rect.height);
+                      let { x, y, width, height } = st.startCrop;
+                      if (handle === "move") {
+                        x = Math.max(0, Math.min(1 - width, x + dx));
+                        y = Math.max(0, Math.min(1 - height, y + dy));
+                      } else {
+                        if (handle.includes("w")) {
+                          const maxX = x + width - 0.12;
+                          const nx = Math.max(0, Math.min(maxX, x + dx));
+                          width = width + (x - nx);
+                          x = nx;
+                        }
+                        if (handle.includes("e")) {
+                          width = Math.max(0.12, Math.min(1 - x, width + dx));
+                        }
+                        if (handle.includes("n")) {
+                          const maxY = y + height - 0.12;
+                          const ny = Math.max(0, Math.min(maxY, y + dy));
+                          height = height + (y - ny);
+                          y = ny;
+                        }
+                        if (handle.includes("s")) {
+                          height = Math.max(0.12, Math.min(1 - y, height + dy));
+                        }
+                      }
+                      updateSelectedClip(
+                        {
+                          videoCrop: {
+                            x: Number(x.toFixed(3)),
+                            y: Number(y.toFixed(3)),
+                            width: Number(width.toFixed(3)),
+                            height: Number(height.toFixed(3)),
+                            aspectPreset: st.startCrop.aspectPreset || "free",
+                          },
+                        },
+                        true
+                      );
+                    };
+                    const onUp = () => {
+                      cropDragRef.current.active = false;
+                      window.removeEventListener("pointermove", onMove);
+                      window.removeEventListener("pointerup", onUp);
+                      endTransactionOnBlur();
+                    };
+                    window.addEventListener("pointermove", onMove);
+                    window.addEventListener("pointerup", onUp);
+                  };
+
+                  return (
+                    <div className="pp-crop-overlay-wrap" aria-label="Interactive crop region">
+                      <div
+                        className="pp-crop-box"
+                        style={{
+                          left: `${(vc.x ?? 0) * 100}%`,
+                          top: `${(vc.y ?? 0) * 100}%`,
+                          width: `${(vc.width ?? 1) * 100}%`,
+                          height: `${(vc.height ?? 1) * 100}%`,
+                        }}
+                        onPointerDown={(e) => startCropHandleDrag("move", e)}
+                      >
+                        <div className="pp-crop-thirds" aria-hidden="true">
+                          <span className="is-v1" />
+                          <span className="is-v2" />
+                          <span className="is-h1" />
+                          <span className="is-h2" />
+                        </div>
+                        {["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((dir) => (
+                          <button
+                            key={dir}
+                            type="button"
+                            className={`pp-crop-handle is-${dir}`}
+                            aria-label={`Crop handle ${dir}`}
+                            onPointerDown={(e) => startCropHandleDrag(dir, e)}
+                          />
+                        ))}
+                      </div>
+                      <div className="pp-crop-floating-bar">
+                        <button
+                          type="button"
+                          className="pp-btn-ghost pp-btn-xs"
+                          onClick={() =>
+                            updateSelectedClip(
+                              {
+                                videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
+                                cropLeft: 0,
+                                cropRight: 0,
+                                cropTop: 0,
+                                cropBottom: 0,
+                              },
+                              false
+                            )
+                          }
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          className="pp-btn-primary pp-btn-xs"
+                          onClick={() => setCropEditMode(false)}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Preview-only Selection Frame + Corner X on Canvas (never burned into export) */}
+                {!cropEditMode && !stylePreview && (() => {
+                  const activeSelLayer =
+                    inspectorTab === "layers" &&
+                    selectedLayer &&
+                    (selectedLayer.role || "overlay") === "overlay" &&
+                    playhead >= (selectedLayer.startSec ?? 0) &&
+                    playhead <= (selectedLayer.endSec ?? 9999)
+                      ? {
+                          kind: "layer",
+                          id: selectedLayer.id,
+                          label: selectedLayer.name,
+                          xPct: selectedLayer.xPct ?? 50,
+                          yPct: selectedLayer.yPct ?? 50,
+                          wPct: Math.max(18, Math.min(82, (selectedLayer.widthPct ?? 34) * (selectedLayer.scale ?? 1))),
+                          hPct: 24,
+                          onDelete: () => deleteMediaLayer(selectedLayer.id),
+                          onMove: (nx, ny) =>
+                            updateMediaLayer(selectedLayer.id, { xPct: nx, yPct: ny }, true),
+                        }
+                      : inspectorTab === "text" &&
+                        selectedOverlay &&
+                        playhead >= (selectedOverlay.startSec ?? 0) &&
+                        playhead <= (selectedOverlay.endSec ?? 9999)
+                      ? {
+                          kind: "overlay",
+                          id: selectedOverlay.id,
+                          label: selectedOverlay.text || "Text",
+                          xPct: selectedOverlay.xPct ?? 50,
+                          yPct: selectedOverlay.yPct ?? 48,
+                          wPct: 58,
+                          hPct: 16,
+                          onDelete: () => deleteOverlay(selectedOverlay.id),
+                          onMove: (nx, ny) => {
+                            if (transactionBaseRef.current) transactionDirtyRef.current = true;
+                            setOverlays((prev) =>
+                              prev.map((o) =>
+                                o.id === selectedOverlay.id ? { ...o, xPct: nx, yPct: ny } : o
+                              )
+                            );
+                          },
+                        }
+                      : inspectorTab === "sticker" &&
+                        selectedSticker &&
+                        playhead >= (selectedSticker.startSec ?? 0) &&
+                        playhead <= (selectedSticker.endSec ?? 9999)
+                      ? {
+                          kind: "sticker",
+                          id: selectedSticker.id,
+                          label: selectedSticker.label,
+                          xPct: selectedSticker.xPct ?? 72,
+                          yPct: selectedSticker.yPct ?? 26,
+                          wPct: 18,
+                          hPct: 16,
+                          onDelete: () => deleteSticker(selectedSticker.id),
+                          onMove: (nx, ny) => {
+                            if (transactionBaseRef.current) transactionDirtyRef.current = true;
+                            setStickers((prev) =>
+                              prev.map((s) =>
+                                s.id === selectedSticker.id ? { ...s, xPct: nx, yPct: ny } : s
+                              )
+                            );
+                          },
+                        }
+                      : null;
+
+                  if (!activeSelLayer) return null;
+                  return (
+                    <div
+                      className="pp-canvas-sel-box"
+                      style={{
+                        left: `${activeSelLayer.xPct}%`,
+                        top: `${activeSelLayer.yPct}%`,
+                        width: `${activeSelLayer.wPct}%`,
+                        height: `${activeSelLayer.hPct}%`,
+                      }}
+                      onPointerDown={(e) => {
+                        if (e.target.closest("button")) return;
+                        e.stopPropagation();
+                        beginTransaction();
+                        itemDragRef.current = {
+                          active: true,
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          origX: activeSelLayer.xPct,
+                          origY: activeSelLayer.yPct,
+                        };
+                        const frameRect = e.currentTarget.parentElement?.getBoundingClientRect() || {
+                          width: 300,
+                          height: 300,
+                        };
+                        const onMove = (ev) => {
+                          const st = itemDragRef.current;
+                          if (!st.active) return;
+                          const nx = Math.max(
+                            8,
+                            Math.min(92, st.origX + ((ev.clientX - st.startX) / Math.max(120, frameRect.width)) * 100)
+                          );
+                          const ny = Math.max(
+                            8,
+                            Math.min(92, st.origY + ((ev.clientY - st.startY) / Math.max(120, frameRect.height)) * 100)
+                          );
+                          activeSelLayer.onMove(Number(nx.toFixed(1)), Number(ny.toFixed(1)));
+                        };
+                        const onUp = () => {
+                          itemDragRef.current.active = false;
+                          window.removeEventListener("pointermove", onMove);
+                          window.removeEventListener("pointerup", onUp);
+                          endTransactionOnBlur();
+                        };
+                        window.addEventListener("pointermove", onMove);
+                        window.addEventListener("pointerup", onUp);
+                      }}
+                      title={`Drag to move ${activeSelLayer.label}`}
+                    >
+                      <button
+                        type="button"
+                        className="pp-canvas-sel-x"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          activeSelLayer.onDelete();
+                        }}
+                        title={`Delete ${activeSelLayer.label}`}
+                        aria-label={`Delete ${activeSelLayer.label}`}
+                      >
+                        <X size={10} strokeWidth={2.5} />
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* Preview-only Interactive Clapperboard Style Compare Overlay */}
+                <StylePreviewOverlay
+                  previewItem={stylePreview}
+                  comparePct={compareSplitPct}
+                  onChangeComparePct={setCompareSplitPct}
+                  uiSounds={prefs.uiSounds}
+                  instantPreview={instantPreview}
+                  onToggleInstantPreview={setInstantPreview}
+                  onApply={handleApplyStylePreview}
+                  onCancel={() => setStylePreview(null)}
+                />
+
                 {splitFlash && <div className="pp-split-flash" aria-hidden="true" />}
                 {liveCutActive && (
                   <button
@@ -3569,6 +4601,7 @@ export default function VideoEditorView({
               </div>
             </>
           )}
+          </EditorErrorBoundary>
         </div>
 
         <div
@@ -3581,6 +4614,7 @@ export default function VideoEditorView({
 
         {/* RIGHT PANEL: Context-Aware Properties Inspector */}
         <aside ref={panelGlassRef} {...panelGlassProps} className="pp-card pp-glass pp-pro-panel pp-pro-right">
+          <EditorErrorBoundary panelName="Properties & Tools" onReset={() => setInspectorTab("clip")}>
           <AnimatePresence mode="wait">
             <motion.div
               key={`${selectedClip?.id || "none"}-${inspectorTab}`}
@@ -3595,8 +4629,33 @@ export default function VideoEditorView({
               proMode={prefs.proMode}
               inspectorTab={inspectorTab}
               onChangeTab={setInspectorTab}
+              aspectId={aspectId}
+              onChangeAspectId={(nextAspect) => {
+                if (aspectId !== nextAspect) {
+                  commitHistorySnapshot();
+                  setAspectId(nextAspect);
+                }
+              }}
               selectedClip={selectedClip}
               clipsCount={clips.length}
+              cropEditMode={cropEditMode}
+              onToggleCropEditMode={(next) =>
+                setCropEditMode((prev) => (typeof next === "boolean" ? next : !prev))
+              }
+              mediaLayers={mediaLayers}
+              selectedLayer={selectedLayer}
+              onRequestAddImageLayer={(role = "overlay") => {
+                pendingImageRoleRef.current = role;
+                imageInputRef.current?.click();
+              }}
+              onSelectMediaLayer={(id) => {
+                setSelectedLayerId(id);
+                setInspectorTab("layers");
+              }}
+              onUpdateMediaLayer={updateMediaLayer}
+              onDuplicateMediaLayer={duplicateMediaLayer}
+              onReorderMediaLayer={reorderMediaLayer}
+              onDeleteMediaLayer={deleteMediaLayer}
               selectedOverlay={selectedOverlay}
               overlays={overlays}
               selectedSticker={selectedSticker}
@@ -3620,6 +4679,7 @@ export default function VideoEditorView({
               }
               onToggleEyedropper={() => setEyedropperActive((v) => !v)}
               onUpdateClip={updateSelectedClip}
+              onPreviewColorLook={handlePreviewStyle}
               onApplyLookAll={() => {
                 commitHistorySnapshot();
                 setClips((prev) =>
@@ -3633,7 +4693,7 @@ export default function VideoEditorView({
                     hue: selectedClip.hue,
                   }))
                 );
-                pushToast("Applied color grade to all clips", "success");
+                pushToast("Applied color look to all clips", "success");
               }}
               onSplitAtPlayhead={handleSplitAtPlayhead}
               onFreezeFrame={handleFreezeFrame}
@@ -3678,6 +4738,10 @@ export default function VideoEditorView({
               onGenerateAutoCaptions={handleGenerateAutoCaptions}
               onUpdateAutoCaptions={handleUpdateAutoCaptions}
               onUpdateTranscriptWord={handleUpdateTranscriptWord}
+              onDeleteTranscriptWord={(wordId) => {
+                commitHistorySnapshot();
+                setTranscriptWords((prev) => prev.filter((w) => w.id !== wordId));
+              }}
               onAddSticker={(presetItem) => handleAddStickerAt(playheadRef.current, presetItem)}
               onSelectSticker={setSelectedStickerId}
               onUpdateSticker={(patch, cont) => {
@@ -3710,13 +4774,13 @@ export default function VideoEditorView({
               onEndTransaction={endTransactionOnBlur}
               onSeekTo={seekToTime}
             />
-          ) : inspectorTab === "audio" ? (
+          ) : (
             <div className="pp-inspector-empty" style={{ alignItems: "stretch", textAlign: "left" }}>
-              <span className="pp-label">Music &amp; Audio Mixer</span>
+              <span className="pp-label">Studio Ready</span>
               <p className="pp-setting-sub" style={{ marginBottom: 10 }}>
                 {musicTrack
-                  ? `Active Disc / Track: ${musicTrack.name} (${formatDuration(musicTrack.duration)})`
-                  : "Load a Beat CD from the pull-out CD tray on the left, or upload your own MP3/WAV track."}
+                  ? `Active Audio: ${musicTrack.name} (${formatDuration(musicTrack.duration)})`
+                  : "Upload a video clip to unlock editing tools, or load your MP3/WAV track right away."}
               </p>
               {musicTrack && (
                 <div className="pp-field" style={{ marginBottom: 10 }}>
@@ -3737,36 +4801,30 @@ export default function VideoEditorView({
                   />
                 </div>
               )}
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 8, flexDirection: "column" }}>
                 <button
                   type="button"
-                  className="pp-btn-primary pp-btn-sm"
+                  className="pp-upload-mp3-btn pp-btn-full"
                   onClick={() => musicInputRef.current?.click()}
                 >
-                  <Upload size={12} />
-                  <span>Upload MP3 / WAV</span>
+                  <Upload size={13} strokeWidth={1.7} />
+                  <span>{musicTrack ? "Replace MP3 / Audio" : "Upload MP3 / Audio"}</span>
                 </button>
                 {musicTrack && (
                   <button
                     type="button"
-                    className="pp-btn-ghost pp-btn-sm"
+                    className="pp-btn-ghost pp-btn-sm pp-btn-full"
                     onClick={() => setMusicTrack(null)}
                   >
-                    Remove Track
+                    Remove Audio Track
                   </button>
                 )}
               </div>
             </div>
-          ) : (
-            <div className="pp-inspector-empty">
-              <p className="pp-setting-sub">
-                Select a video clip on the timeline to unlock Trim, Transform, Keyframes, Color
-                LUTs, Stackable Effects, and Audio EQ.
-              </p>
-            </div>
           )}
             </motion.div>
           </AnimatePresence>
+          </EditorErrorBoundary>
         </aside>
       </div>
 
@@ -3785,10 +4843,13 @@ export default function VideoEditorView({
         style={{ minHeight: `${layout.timelineHeight}px` }}
         onPointerDownCapture={beginTransaction}
       >
+        <EditorErrorBoundary panelName="Timeline">
         <EditorTimeline
           timeline={timeline}
           selectedClipId={selectedClip?.id || null}
           selectedClipIds={selectedClipIds}
+          mediaLayers={mediaLayers}
+          selectedLayerId={selectedLayer?.id || null}
           overlays={overlays}
           selectedOverlayId={selectedOverlay?.id || null}
           stickers={stickers}
@@ -3816,6 +4877,7 @@ export default function VideoEditorView({
               setInspectorTab("clip");
             }
           }}
+          onDeleteClip={deleteClip}
           onTrimClip={updateClipById}
           onReorderClip={reorderClip}
           onDropMediaFromBin={(binId) => {
@@ -3823,6 +4885,16 @@ export default function VideoEditorView({
             if (found) handleAppendFromBin(found);
           }}
           onDropExternalFiles={handleAddFiles}
+          onSelectMediaLayer={(id) => {
+            setSelectedLayerId(id);
+            setInspectorTab("layers");
+          }}
+          onUpdateMediaLayer={(id, patch) => updateMediaLayer(id, patch, true)}
+          onAddImageLayerAt={(role = "overlay") => {
+            pendingImageRoleRef.current = role;
+            imageInputRef.current?.click();
+          }}
+          onDeleteMediaLayer={deleteMediaLayer}
           onSelectOverlay={(id) => {
             setSelectedOverlayId(id);
             setInspectorTab("text");
@@ -3832,6 +4904,7 @@ export default function VideoEditorView({
             setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
           }}
           onAddOverlayAt={handleAddOverlayAt}
+          onDeleteOverlay={deleteOverlay}
           onSelectSticker={(id) => {
             setSelectedStickerId(id);
             setInspectorTab("sticker");
@@ -3841,6 +4914,7 @@ export default function VideoEditorView({
             setStickers((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
           }}
           onAddStickerAt={handleAddStickerAt}
+          onDeleteSticker={deleteSticker}
           onUpdateMusicTrack={(patch) => {
             if (transactionBaseRef.current) transactionDirtyRef.current = true;
             setMusicTrack((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -3848,6 +4922,10 @@ export default function VideoEditorView({
           onRequestAddMusic={() => {
             setInspectorTab("audio");
             musicInputRef.current?.click();
+          }}
+          onRemoveMusic={() => {
+            commitHistorySnapshot();
+            setMusicTrack(null);
           }}
           onAddMarkerAt={(t) => {
             commitHistorySnapshot();
@@ -3861,7 +4939,12 @@ export default function VideoEditorView({
             setMarkers((prev) => prev.filter((m) => m.id !== id));
           }}
           onPaintSpeedZone={handlePaintSpeedZone}
-          onCycleTransition={handleCycleTransition}
+          onSelectSeam={(clipId) => {
+            setActiveSeamClipId(clipId);
+            setLeftTabTarget("transitions");
+            setMobilePanel("assets");
+          }}
+          onClearTransition={handleClearTransition}
           onOpenClipContextMenu={(e, clip) => {
             setSelectedClipId(clip.id);
             setContextMenu({ x: e.clientX, y: e.clientY, clip });
@@ -3870,6 +4953,7 @@ export default function VideoEditorView({
           onSplitAtPlayhead={handleSplitAtPlayhead}
           onSnapFeedback={() => playEditorSound("snap", prefs.uiSounds)}
         />
+        </EditorErrorBoundary>
       </div>
 
       {/* Export Result Banner & Multi-Export Downloads */}

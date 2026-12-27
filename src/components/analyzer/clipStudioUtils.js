@@ -1,5 +1,10 @@
 import { buildCaptionChunks, getCaptionPreset } from "./captionPresets.js";
 import { renderCaptionFrame } from "./captionRenderer.js";
+import {
+  computeCanvasDimensions,
+  normalizeFramingMode,
+  renderTransformedVideoFrame,
+} from "./videoTransform.js";
 import { describeAspectRatio, formatDuration, formatFileSize } from "./videoUtils.js";
 
 /**
@@ -206,7 +211,14 @@ export function exportTrimmedVideo({
   baseName = "postpilot-clip",
   startSec,
   endSec,
-  aspectMode = "9:16-crop", // '9:16-crop' | '9:16-blur' | 'original'
+  aspectRatio,
+  framingMode,
+  aspectMode = "9:16-crop", // legacy fallback
+  qualityTier = "1080p",
+  zoom = 1,
+  panX = 0,
+  panY = -0.18,
+  matteColor = "#0F0F10",
   captionConfig = null,
   onProgress,
   abortSignal,
@@ -277,13 +289,20 @@ export function exportTrimmedVideo({
         const srcW = video.videoWidth || 1280;
         const srcH = video.videoHeight || 720;
 
-        let outW = 720;
-        let outH = 1280;
-        if (aspectMode === "original") {
-          const scale = Math.min(1, 1080 / Math.max(srcW, srcH));
-          outW = Math.max(320, Math.round((srcW * scale) / 2) * 2);
-          outH = Math.max(240, Math.round((srcH * scale) / 2) * 2);
-        }
+        const resolvedRatio =
+          aspectRatio || (aspectMode === "original" ? "original" : "9:16");
+        const resolvedFraming = framingMode
+          ? normalizeFramingMode(framingMode)
+          : aspectMode === "9:16-blur"
+            ? "fit-blur"
+            : "fill-center";
+
+        const { width: outW, height: outH } = computeCanvasDimensions(
+          resolvedRatio,
+          qualityTier,
+          srcW,
+          srcH
+        );
 
         const canvas = document.createElement("canvas");
         canvas.width = outW;
@@ -358,28 +377,18 @@ export function exportTrimmedVideo({
 
         const drawFrame = () => {
           if (stopped) return;
-          if (aspectMode === "9:16-crop") {
-            const scale = Math.max(outW / srcW, outH / srcH);
-            const dw = srcW * scale;
-            const dh = srcH * scale;
-            ctx.drawImage(video, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
-          } else if (aspectMode === "9:16-blur") {
-            // Blurred fill + crisp centered video
-            ctx.save();
-            ctx.filter = "blur(18px) brightness(0.45)";
-            const bgScale = Math.max(outW / srcW, outH / srcH);
-            const bw = srcW * bgScale;
-            const bh = srcH * bgScale;
-            ctx.drawImage(video, (outW - bw) / 2, (outH - bh) / 2, bw, bh);
-            ctx.restore();
-
-            const fgScale = Math.min(outW / srcW, outH / srcH);
-            const fw = srcW * fgScale;
-            const fh = srcH * fgScale;
-            ctx.drawImage(video, (outW - fw) / 2, (outH - fh) / 2, fw, fh);
-          } else {
-            ctx.drawImage(video, 0, 0, outW, outH);
-          }
+          ctx.clearRect(0, 0, outW, outH);
+          ctx.fillStyle = "#08090d";
+          ctx.fillRect(0, 0, outW, outH);
+          renderTransformedVideoFrame(ctx, video, {
+            width: outW,
+            height: outH,
+            mode: resolvedFraming,
+            zoom,
+            panX,
+            panY,
+            matteColor,
+          });
 
           const elapsed = Math.max(0, (video.currentTime || startSec) - startSec);
           if (captionChunks.length > 0) {

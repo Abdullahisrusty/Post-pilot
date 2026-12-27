@@ -22,11 +22,18 @@ const PAGES = [
 const DIRECT_WORKER_MAX_BYTES = 95 * 1024 * 1024;
 const R2_CHUNK_BYTES = 15 * 1024 * 1024; // 15 MB chunks (under 20 MB server cap)
 
-function putFileWithXhrProgress(uploadUrl, file, onProgress) {
+function putFileWithXhrProgress(uploadUrl, file, onProgress, registerAbort) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadUrl, true);
     xhr.setRequestHeader("Content-Type", file.type || "video/mp4");
+    registerAbort?.(() => {
+      try {
+        xhr.abort();
+      } catch {
+        // Ignore
+      }
+    });
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable && evt.total > 0) {
@@ -35,6 +42,7 @@ function putFileWithXhrProgress(uploadUrl, file, onProgress) {
     };
 
     xhr.onload = () => {
+      registerAbort?.(null);
       if (xhr.status >= 200 && xhr.status < 300) {
         let parsed = {};
         try {
@@ -45,12 +53,22 @@ function putFileWithXhrProgress(uploadUrl, file, onProgress) {
         onProgress(100);
         resolve(parsed);
       } else {
-        reject(new Error(`YouTube direct transfer failed (${xhr.status}).`));
+        reject(new Error(`YouTube direct transfer failed (HTTP ${xhr.status}).`));
       }
     };
 
     xhr.onerror = () => {
-      reject(new Error("Network or CORS error while streaming directly to YouTube."));
+      registerAbort?.(null);
+      reject(
+        new Error(
+          "Direct upload to YouTube was interrupted (check your connection or browser CORS settings)."
+        )
+      );
+    };
+
+    xhr.onabort = () => {
+      registerAbort?.(null);
+      reject(new Error("YouTube upload cancelled."));
     };
 
     xhr.send(file);
@@ -105,6 +123,7 @@ export default function PublishModal({
   const ytThumbInputRef = useRef(null);
   const igCoverInputRef = useRef(null);
   const igPollTimerRef = useRef(null);
+  const xhrAbortRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -144,6 +163,10 @@ export default function PublishModal({
       if (igPollTimerRef.current) {
         clearTimeout(igPollTimerRef.current);
         igPollTimerRef.current = null;
+      }
+      if (xhrAbortRef.current) {
+        xhrAbortRef.current();
+        xhrAbortRef.current = null;
       }
     };
   }, [isOpen, file, defaultTitle, defaultCaption, onClose]);
@@ -275,6 +298,14 @@ export default function PublishModal({
       onOpenAuth?.();
       return null;
     }
+    if (initRes.status === 402 || initData.code === "upgrade_required") {
+      window.dispatchEvent(
+        new CustomEvent("pp:open-pricing", {
+          detail: { reason: initData.error || "Free monthly publish limit reached." },
+        })
+      );
+      return { ok: false, error: initData.error };
+    }
     if (!initRes.ok || !initData.uploadUrl) {
       return {
         ok: false,
@@ -284,9 +315,16 @@ export default function PublishModal({
       };
     }
 
-    const uploadedData = await putFileWithXhrProgress(initData.uploadUrl, file, (pct) => {
-      setPlatProgress("youtube", pct, `Uploading directly to YouTube… ${pct}%`);
-    });
+    const uploadedData = await putFileWithXhrProgress(
+      initData.uploadUrl,
+      file,
+      (pct) => {
+        setPlatProgress("youtube", pct, `Uploading directly to YouTube… ${pct}%`);
+      },
+      (abortFn) => {
+        xhrAbortRef.current = abortFn;
+      }
+    );
 
     const videoId = uploadedData?.id;
     if (!videoId) {
@@ -470,6 +508,13 @@ export default function PublishModal({
               onOpenAuth?.();
               return;
             }
+            if (res.status === 402 || data.code === "upgrade_required") {
+              window.dispatchEvent(
+                new CustomEvent("pp:open-pricing", {
+                  detail: { reason: data.error || "Free plan publish limit reached." },
+                })
+              );
+            }
             const outcome = data.results?.[pid] || {
               ok: res.ok,
               code: data.code,
@@ -490,11 +535,11 @@ export default function PublishModal({
           continue;
         }
 
-        // Local dev fallback when MEDIA_BUCKET is not bound
+        // Direct fallback (<=95 MB for IG/FB without R2)
         if (isOverDirectCap) {
           nextResults[pid] = {
             ok: false,
-            error: `Video is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Bind Cloudflare R2 (MEDIA_BUCKET) to upload >95 MB videos to ${pid === "instagram" ? "Instagram" : "Facebook"}.`,
+            error: `Video is ${(file.size / (1024 * 1024)).toFixed(1)} MB. ${pid === "instagram" ? "Instagram" : "Facebook"} direct uploads support up to 95 MB — try 720p Fast export or trim shorter.`,
           };
           setResults({ ...nextResults });
           continue;
@@ -522,6 +567,13 @@ export default function PublishModal({
           onClose();
           onOpenAuth?.();
           return;
+        }
+        if (res.status === 402 || data.code === "upgrade_required") {
+          window.dispatchEvent(
+            new CustomEvent("pp:open-pricing", {
+              detail: { reason: data.error || "Free plan publish limit reached." },
+            })
+          );
         }
         const outcome = data.results?.[pid] || {
           ok: res.ok,
@@ -661,9 +713,9 @@ export default function PublishModal({
             <div className="pp-flipbook-warn">
               <AlertTriangle size={13} />
               <span>
-                Video is {(file.size / (1024 * 1024)).toFixed(1)} MB. Bind Cloudflare R2
-                (<code>MEDIA_BUCKET</code>) for &gt;95 MB Instagram/Facebook uploads (YouTube direct
-                upload has no 95 MB cap).
+                Video is {(file.size / (1024 * 1024)).toFixed(1)} MB. Instagram &amp; Facebook direct
+                uploads support up to 95 MB — export at <strong>720p Fast</strong> or trim shorter.
+                YouTube uploads directly with no 95 MB limit.
               </span>
             </div>
           )}
@@ -807,7 +859,7 @@ export default function PublishModal({
                   </button>
                 ) : (
                   <span className="pp-flipbook-file-meta">
-                    Instagram auto-selects the cover frame (bind R2 MEDIA_BUCKET to upload custom Reel covers).
+                    Instagram auto-selects a cover frame from your Reel.
                   </span>
                 )}
               </div>

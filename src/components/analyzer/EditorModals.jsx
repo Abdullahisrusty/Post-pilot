@@ -451,7 +451,7 @@ export function ClipContextMenu({
         <Sparkles size={12} /> <span>{menu.clip.reversed ? "Normal Direction" : "Reverse Clip"}</span>
       </button>
       <button type="button" className="is-danger" onClick={() => { onRippleDelete(); onClose(); }}>
-        <Trash2 size={12} /> <span>Ripple Delete</span>
+        <Trash2 size={12} /> <span>Delete &amp; Close Gap</span>
       </button>
       <button type="button" className="is-danger" onClick={() => { onDelete(); onClose(); }}>
         <X size={12} /> <span>Remove Clip</span>
@@ -461,10 +461,10 @@ export function ClipContextMenu({
 }
 
 const TOUR_STEPS = [
-  { title: "1. Import Clips", body: "Drop videos anywhere on screen or add clips from the left Media Bin." },
-  { title: "2. Trim, Cut & Remix", body: "Drag clip edges to trim, press S to split, or use Time Brush & Command Bar (Ctrl+K)." },
-  { title: "3. Add Text, FX & AI", body: "Add animated titles, stickers, LUTs, Auto Captions, Silence Cut, or Match-Cut Onion Skin." },
-  { title: "4. Export in 4K / GIF / Multi-Ratio", body: "Export MP4, WebM, GIF, or batch-render YouTube + TikTok + Instagram at once." },
+  { title: "1. Import Clips & Music", body: "Drop videos, images, or MP3s anywhere on screen or add from the Media panel." },
+  { title: "2. Trim, Cut & Crop", body: "Drag clip edges to trim, press S to split, or use Quick Cuts & Command Bar (Ctrl+K)." },
+  { title: "3. Add Text, Looks & Captions", body: "Preview Color Looks with the clapperboard, add animated captions, or cut quiet pauses." },
+  { title: "4. Export Free at 1080p", body: "Export clean watermark-free MP4, WebM, GIF, or batch-render YouTube + Reels + IG." },
 ];
 
 export function OnboardingTourCard({ step, onNext, onSkip }) {

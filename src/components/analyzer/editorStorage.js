@@ -5,6 +5,24 @@ const ACTIVE_KEY = "active_draft";
 
 const LAYOUT_STORAGE_KEY = "postpilot_editor_layout_v1";
 const PREFS_STORAGE_KEY = "postpilot_editor_prefs_v1";
+const META_FALLBACK_KEY = "postpilot_editor_meta_v1";
+const INSTANT_PREVIEW_KEY = "postpilot_instant_preview_v1";
+
+export function loadInstantPreviewPref() {
+  try {
+    return localStorage.getItem(INSTANT_PREVIEW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveInstantPreviewPref(val) {
+  try {
+    localStorage.setItem(INSTANT_PREVIEW_KEY, val ? "1" : "0");
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function openEditorDb() {
   if (typeof indexedDB === "undefined") {
@@ -29,7 +47,34 @@ function stripTransientUrls(clip) {
   return copy;
 }
 
+function stripLayerUrl(layer) {
+  const copy = { ...layer };
+  delete copy.objectUrl;
+  return copy;
+}
+
 export async function saveEditorDraft(state) {
+  try {
+    localStorage.setItem(
+      META_FALLBACK_KEY,
+      JSON.stringify({
+        savedAt: Date.now(),
+        projectName: state.projectName || "Untitled Edit",
+        aspectId: state.aspectId || "9:16",
+        clipNames: (state.clips || []).map((c) => c.name).filter(Boolean),
+        layerNames: (state.mediaLayers || []).map((l) => l.name).filter(Boolean),
+        musicName: state.musicTrack?.name || "",
+        overlays: state.overlays || [],
+        stickers: state.stickers || [],
+        markers: state.markers || [],
+        transcriptWords: state.transcriptWords || [],
+        autoCaptions: state.autoCaptions || null,
+      })
+    );
+  } catch {
+    // Ignore localStorage quota errors.
+  }
+
   let db = null;
   try {
     db = await openEditorDb();
@@ -39,6 +84,7 @@ export async function saveEditorDraft(state) {
       aspectId: state.aspectId || "9:16",
       clips: (state.clips || []).map(stripTransientUrls),
       mediaBin: (state.mediaBin || []).map(stripTransientUrls),
+      mediaLayers: (state.mediaLayers || []).map(stripLayerUrl),
       overlays: state.overlays || [],
       stickers: state.stickers || [],
       markers: state.markers || [],
@@ -54,6 +100,7 @@ export async function saveEditorDraft(state) {
       branches: (state.branches || []).map((b) => ({
         ...b,
         clips: (b.clips || []).map(stripTransientUrls),
+        mediaLayers: (b.mediaLayers || []).map(stripLayerUrl),
         musicTrack: b.musicTrack
           ? (() => {
               const m = { ...b.musicTrack };
@@ -110,8 +157,13 @@ export async function loadEditorDraft() {
     }
 
     const urlCache = new Map();
-    const clips = rehydrateClips(raw.clips, urlCache).filter((c) => c.objectUrl);
+    const rehydratedClips = rehydrateClips(raw.clips, urlCache);
+    const missingClipNames = rehydratedClips
+      .filter((c) => !c.objectUrl && !c.isStillFrame)
+      .map((c) => c.name || "Clip");
+    const clips = rehydratedClips.filter((c) => c.objectUrl || c.isStillFrame);
     const mediaBin = rehydrateClips(raw.mediaBin || [], urlCache).filter((c) => c.objectUrl);
+    const mediaLayers = rehydrateClips(raw.mediaLayers || [], urlCache).filter((l) => l.objectUrl);
     const musicTrack =
       raw.musicTrack?.file instanceof Blob
         ? {
@@ -119,10 +171,12 @@ export async function loadEditorDraft() {
             objectUrl: URL.createObjectURL(raw.musicTrack.file),
           }
         : null;
+    const missingMusicName = raw.musicTrack && !musicTrack ? raw.musicTrack.name || "Audio" : "";
 
     const branches = (raw.branches || []).map((b) => ({
       ...b,
-      clips: rehydrateClips(b.clips || [], urlCache).filter((c) => c.objectUrl),
+      clips: rehydrateClips(b.clips || [], urlCache).filter((c) => c.objectUrl || c.isStillFrame),
+      mediaLayers: rehydrateClips(b.mediaLayers || [], urlCache).filter((l) => l.objectUrl),
       musicTrack:
         b.musicTrack?.file instanceof Blob
           ? {
@@ -136,17 +190,42 @@ export async function loadEditorDraft() {
       ...raw,
       clips,
       mediaBin,
+      mediaLayers,
       musicTrack,
       branches,
+      missingFileNames: [...missingClipNames, ...(missingMusicName ? [missingMusicName] : [])],
     };
   } catch {
-    return null;
+    try {
+      const fallbackRaw = localStorage.getItem(META_FALLBACK_KEY);
+      if (!fallbackRaw) return null;
+      const meta = JSON.parse(fallbackRaw);
+      if (!meta || !(meta.clipNames?.length || meta.overlays?.length || meta.transcriptWords?.length)) {
+        return null;
+      }
+      return {
+        ...meta,
+        clips: [],
+        mediaBin: [],
+        mediaLayers: [],
+        musicTrack: null,
+        branches: [],
+        missingFileNames: [...(meta.clipNames || []), ...(meta.musicName ? [meta.musicName] : [])],
+      };
+    } catch {
+      return null;
+    }
   } finally {
     db?.close?.();
   }
 }
 
 export async function clearEditorDraft() {
+  try {
+    localStorage.removeItem(META_FALLBACK_KEY);
+  } catch {
+    // Ignore
+  }
   let db = null;
   try {
     db = await openEditorDb();
@@ -189,7 +268,8 @@ export function saveEditorLayout(layout) {
 
 export function loadEditorPrefs() {
   const defaults = {
-    proMode: true,
+    prefsVersion: 2,
+    proMode: false,
     uiSounds: false,
     tourDone: false,
     onionSkin: false,
@@ -197,7 +277,12 @@ export function loadEditorPrefs() {
   };
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-    return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (parsed.prefsVersion !== 2) {
+      return { ...defaults, ...parsed, prefsVersion: 2, proMode: false };
+    }
+    return { ...defaults, ...parsed };
   } catch {
     return defaults;
   }
@@ -205,7 +290,7 @@ export function loadEditorPrefs() {
 
 export function saveEditorPrefs(prefs) {
   try {
-    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, prefsVersion: 2 }));
   } catch {
     // Ignore.
   }

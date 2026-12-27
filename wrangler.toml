@@ -7,6 +7,7 @@ binding = "DB"
 database_name = "postpilot-db"
 database_id = "3e7c8530-6b8a-458e-b05e-8d6a1b86ebb7"
 
+# Zero-R2 mode: keep R2 commented out unless enabling chunked >95MB IG/FB uploads later
 # [[r2_buckets]]
 # binding = "MEDIA_BUCKET"
 # bucket_name = "postpilot-media"

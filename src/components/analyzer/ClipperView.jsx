@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Captions,
   Download,
+  Eye,
   Film,
   FolderPlus,
   Link2,
@@ -25,6 +26,14 @@ import {
 } from "./captionPresets.js";
 import { renderCaptionFrame } from "./captionRenderer.js";
 import { extractAudioAndTranscribe } from "./transcribeClient.js";
+import {
+  ASPECT_RATIOS,
+  FRAMING_MODES,
+  MATTE_COLORS,
+  computeCanvasDimensions,
+  drawSafeZoneOverlay,
+  renderTransformedVideoFrame,
+} from "./videoTransform.js";
 import {
   classifyVideoUrl,
   exportTrimmedVideo,
@@ -77,7 +86,11 @@ export default function ClipperView({
 
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(30);
-  const [aspectMode, setAspectMode] = useState("9:16-crop");
+  const [aspectRatio, setAspectRatio] = useState("9:16"); // 'original' | '9:16' | '16:9' | '1:1' | '4:5'
+  const [framingMode, setFramingMode] = useState("fill-center");
+  const [matteColor, setMatteColor] = useState("#0F0F10");
+  const [exportQuality, setExportQuality] = useState("1080p");
+  const [showSafeZones, setShowSafeZones] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [loopSelection, setLoopSelection] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -297,7 +310,10 @@ export default function ClipperView({
         baseName: activeSuggestion?.title || titleInput || videoSource?.name || "clip",
         startSec,
         endSec,
-        aspectMode,
+        aspectRatio,
+        framingMode,
+        matteColor,
+        qualityTier: exportQuality,
         captionConfig:
           captionsEnabled && clipWords.length > 0
             ? {
@@ -366,22 +382,44 @@ export default function ClipperView({
     });
   }, [captionsEnabled, clipWords, captionStyle]);
 
-  // Live animated word-level caption preview over Clipper player
+  const previewDims = useMemo(() => {
+    const srcW = videoSource?.width || videoRef.current?.videoWidth || 1280;
+    const srcH = videoSource?.height || videoRef.current?.videoHeight || 720;
+    return computeCanvasDimensions(aspectRatio, "720p", srcW, srcH);
+  }, [aspectRatio, videoSource?.width, videoSource?.height]);
+
+  // Live WYSIWYG transformed ratio + framing + reflowed caption preview over Clipper player
   useEffect(() => {
     const canvas = captionCanvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext("2d");
     if (!ctx) return undefined;
 
-    const previewW = aspectMode === "original" ? videoSource?.width || 1280 : 720;
-    const previewH = aspectMode === "original" ? videoSource?.height || 720 : 1280;
+    const previewW = previewDims.width;
+    const previewH = previewDims.height;
     if (canvas.width !== previewW) canvas.width = previewW;
     if (canvas.height !== previewH) canvas.height = previewH;
 
     const drawOverlay = () => {
       ctx.clearRect(0, 0, previewW, previewH);
-      if (captionsEnabled && clipCaptionChunks.length > 0 && videoRef.current) {
-        const relTime = Math.max(0, (videoRef.current.currentTime || startSec) - startSec);
+      ctx.fillStyle = "#08090d";
+      ctx.fillRect(0, 0, previewW, previewH);
+
+      const vid = videoRef.current;
+      if (vid && vid.readyState >= 2) {
+        renderTransformedVideoFrame(ctx, vid, {
+          width: previewW,
+          height: previewH,
+          mode: framingMode,
+          zoom: 1,
+          panX: 0,
+          panY: framingMode === "fill-focus" ? -0.18 : 0,
+          matteColor,
+        });
+      }
+
+      if (captionsEnabled && clipCaptionChunks.length > 0 && vid) {
+        const relTime = Math.max(0, (vid.currentTime || startSec) - startSec);
         renderCaptionFrame(ctx, {
           width: previewW,
           height: previewH,
@@ -391,10 +429,14 @@ export default function ClipperView({
           options: { position: captionPosition },
         });
       }
+
+      if (showSafeZones) {
+        drawSafeZoneOverlay(ctx, previewW, previewH, aspectRatio);
+      }
     };
 
     drawOverlay();
-    if (!playing || !captionsEnabled || clipCaptionChunks.length === 0) {
+    if (!playing) {
       return undefined;
     }
 
@@ -412,11 +454,14 @@ export default function ClipperView({
     clipCaptionChunks,
     captionStyle,
     captionPosition,
-    aspectMode,
+    aspectRatio,
+    framingMode,
+    matteColor,
+    showSafeZones,
+    previewDims.width,
+    previewDims.height,
     startSec,
     currentTime,
-    videoSource?.width,
-    videoSource?.height,
   ]);
 
   async function handleGenerateClipperCaptions() {
@@ -491,7 +536,10 @@ export default function ClipperView({
       file: videoSource.file,
       trimStart: rangeStart,
       trimEnd: rangeEnd,
-      aspectId: aspectMode === "original" ? "16:9" : "9:16",
+      aspectId: aspectRatio,
+      framingMode,
+      panY: framingMode === "fill-focus" ? -0.18 : 0,
+      matteColor,
       words: wordsForRange,
       captionsEnabled: Boolean(captionsEnabled && wordsForRange.length > 0),
       captionStyle,
@@ -772,32 +820,16 @@ export default function ClipperView({
                 {playableVideoUrl ? "Trim & Reframe Preview" : "URL Preview"}
               </span>
               {playableVideoUrl && (
-                <div className="pp-pill-group" role="group" aria-label="Export framing">
-                  {[
-                    {
-                      id: "9:16-crop",
-                      label: "9:16 Fill Screen",
-                      hint: "Zooms wide video to fill a vertical phone screen",
-                    },
-                    {
-                      id: "9:16-blur",
-                      label: "9:16 Blur Sides",
-                      hint: "Keeps the full wide video with blurred top/bottom fill",
-                    },
-                    {
-                      id: "original",
-                      label: "Original Shape",
-                      hint: "Keeps the original width and height",
-                    },
-                  ].map((m) => (
+                <div className="pp-pill-group" role="group" aria-label="Output ratio">
+                  {ASPECT_RATIOS.map((r) => (
                     <button
-                      key={m.id}
+                      key={r.id}
                       type="button"
-                      title={m.hint}
-                      className={`pp-view-pill${aspectMode === m.id ? " is-active" : ""}`}
-                      onClick={() => setAspectMode(m.id)}
+                      title={r.label}
+                      className={`pp-view-pill${aspectRatio === r.id ? " is-active" : ""}`}
+                      onClick={() => setAspectRatio(r.id)}
                     >
-                      {m.label}
+                      {r.short}
                     </button>
                   ))}
                 </div>
@@ -805,20 +837,63 @@ export default function ClipperView({
             </div>
 
             {playableVideoUrl && (
-              <p className="pp-tab-explainer">
-                Drag <strong>Start</strong> and <strong>End</strong> below to pick the exact segment,
-                choose vertical 9:16 or original shape, then click{" "}
-                <strong>Render &amp; Export</strong>.
-              </p>
+              <div className="pp-clipper-framing-bar">
+                <div className="pp-pill-group" role="group" aria-label="Framing mode">
+                  {FRAMING_MODES.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`pp-view-pill${framingMode === m.id ? " is-active" : ""}`}
+                      onClick={() => setFramingMode(m.id)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {framingMode === "fit-matte" && (
+                  <div className="pp-cap-color-row">
+                    {MATTE_COLORS.map((mc) => (
+                      <button
+                        key={mc.id}
+                        type="button"
+                        className={`pp-cap-color-dot${matteColor === mc.hex ? " is-active" : ""}`}
+                        style={{ backgroundColor: mc.hex }}
+                        title={`Matte: ${mc.label}`}
+                        aria-label={`Matte: ${mc.label}`}
+                        onClick={() => setMatteColor(mc.hex)}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {(aspectRatio === "9:16" || aspectRatio === "4:5") && (
+                  <button
+                    type="button"
+                    className={`pp-btn-ghost pp-btn-xs${showSafeZones ? " is-active" : ""}`}
+                    onClick={() => setShowSafeZones((s) => !s)}
+                    title="Preview-only safe zone guide"
+                  >
+                    <Eye size={12} aria-hidden="true" />
+                    <span>Safe Zones</span>
+                  </button>
+                )}
+              </div>
             )}
 
             {playableVideoUrl ? (
               <>
-                <div className={`pp-clipper-viewport is-${aspectMode}`}>
+                <div
+                  className="pp-clipper-viewport is-dynamic-ratio"
+                  style={{
+                    aspectRatio: `${previewDims.width} / ${previewDims.height}`,
+                  }}
+                >
                   <video
                     ref={videoRef}
                     src={playableVideoUrl}
                     playsInline
+                    className="pp-clipper-source-hidden"
                     onLoadedMetadata={(e) => {
                       const d = e.currentTarget.duration;
                       if (sourceMode === "url" && Number.isFinite(d) && d > 0) {
@@ -826,16 +901,16 @@ export default function ClipperView({
                         setEndSec(Math.min(Math.round(d), 35));
                       }
                     }}
+                    onLoadedData={() => setCurrentTime((t) => t + 0.0001)}
+                    onSeeked={() => setCurrentTime(videoRef.current?.currentTime || startSec)}
                     onTimeUpdate={handleVideoTimeUpdate}
                     onEnded={() => setPlaying(false)}
                   />
-                  {captionsEnabled && clipCaptionChunks.length > 0 && (
-                    <canvas
-                      ref={captionCanvasRef}
-                      className="pp-clipper-caption-canvas"
-                      aria-hidden="true"
-                    />
-                  )}
+                  <canvas
+                    ref={captionCanvasRef}
+                    className="pp-clipper-render-canvas"
+                    aria-label="Clipper live transformed preview"
+                  />
                 </div>
 
                 <div className="pp-clipper-controls">
@@ -990,17 +1065,28 @@ export default function ClipperView({
                         </button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        className="pp-btn-primary pp-btn-full"
-                        onClick={handleExportClip}
-                        disabled={clipDur < 2}
-                      >
-                        <Scissors size={14} aria-hidden="true" />
-                        <span>
-                          Render &amp; Export {clipDur}s Clip ({aspectMode})
-                        </span>
-                      </button>
+                      <>
+                        <select
+                          aria-label="Clip export quality"
+                          className="pp-input pp-input-xs pp-clipper-cap-select"
+                          value={exportQuality}
+                          onChange={(e) => setExportQuality(e.target.value)}
+                        >
+                          <option value="1080p">1080p HD (Free · No Watermark)</option>
+                          <option value="720p">720p Fast (Smaller file)</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="pp-btn-primary pp-btn-full"
+                          onClick={handleExportClip}
+                          disabled={clipDur < 2}
+                        >
+                          <Scissors size={14} aria-hidden="true" />
+                          <span>
+                            Render &amp; Export {clipDur}s Clip ({aspectRatio} · {exportQuality})
+                          </span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1130,7 +1216,10 @@ export default function ClipperView({
                     onClick={() =>
                       onSendClipToEditor({
                         file: exportedClip.file,
-                        aspectId: aspectMode === "original" ? "16:9" : "9:16",
+                        aspectId: aspectRatio,
+                        framingMode,
+                        panY: framingMode === "fill-focus" ? -0.18 : 0,
+                        matteColor,
                         words: clipWords,
                         captionsEnabled: Boolean(
                           captionsEnabled && !exportedClip.captionsBurned && clipWords.length > 0
@@ -1162,7 +1251,7 @@ export default function ClipperView({
                         clipMeta: {
                           name: exportedClip.filename,
                           durationFormatted: exportedClip.durationFormatted,
-                          aspectLabel: aspectMode === "original" ? "Original" : "9:16 Vertical",
+                          aspectLabel: `${aspectRatio} (${framingMode})`,
                         },
                       })
                     )

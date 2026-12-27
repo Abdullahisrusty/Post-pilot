@@ -1,11 +1,14 @@
 import { useState } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Captions,
   ChevronDown,
   ChevronRight,
   Copy,
+  Crop,
   Crosshair,
   Diamond,
   Eraser,
@@ -13,7 +16,9 @@ import {
   EyeOff,
   FlipHorizontal,
   FlipVertical,
+  Image as ImageIcon,
   Languages,
+  Layers,
   Loader2,
   Mic,
   Music,
@@ -28,6 +33,7 @@ import {
   Sticker,
   Trash2,
   Type,
+  Upload,
   Volume2,
   VolumeX,
   Wand2,
@@ -40,6 +46,14 @@ import {
   getCaptionPreset,
 } from "./captionPresets.js";
 import {
+  ASPECT_RATIOS,
+  CROP_ASPECT_PRESETS,
+  FRAMING_MODES,
+  MATTE_COLORS,
+  VIDEO_LAYOUT_PRESETS,
+  normalizeFramingMode,
+} from "./videoTransform.js";
+import {
   BLEND_MODES,
   EFFECT_TYPES,
   FILTER_PRESETS,
@@ -50,6 +64,7 @@ import {
   TEXT_ANIMATIONS,
   TEXT_STYLES,
   TEXT_TEMPLATES,
+  TRANSITION_EASINGS,
   TRANSITION_TYPES,
 } from "./videoEditorEngine.js";
 import { formatDuration } from "./videoUtils.js";
@@ -164,8 +179,20 @@ export default function EditorInspector({
   proMode,
   inspectorTab,
   onChangeTab,
+  aspectId = "9:16",
+  onChangeAspectId,
   selectedClip,
   clipsCount,
+  cropEditMode = false,
+  onToggleCropEditMode,
+  mediaLayers = [],
+  selectedLayer = null,
+  onRequestAddImageLayer,
+  onSelectMediaLayer,
+  onUpdateMediaLayer,
+  onDuplicateMediaLayer,
+  onReorderMediaLayer,
+  onDeleteMediaLayer,
   selectedOverlay,
   overlays,
   selectedSticker,
@@ -185,6 +212,7 @@ export default function EditorInspector({
   onToggleMotionPick,
   onToggleEyedropper,
   onUpdateClip,
+  onPreviewColorLook,
   onApplyLookAll,
   onSplitAtPlayhead,
   onFreezeFrame,
@@ -206,6 +234,7 @@ export default function EditorInspector({
   onGenerateAutoCaptions,
   onUpdateAutoCaptions,
   onUpdateTranscriptWord,
+  onDeleteTranscriptWord,
   onAddSticker,
   onSelectSticker,
   onUpdateSticker,
@@ -224,17 +253,19 @@ export default function EditorInspector({
 
   const tabs = proMode
     ? [
-        { id: "clip", label: "Clip", icon: Scissors },
+        { id: "clip", label: "Edit", icon: Scissors },
         { id: "look", label: "Color", icon: Sliders },
         { id: "fx", label: "FX", icon: Sparkles },
         { id: "text", label: "Text", icon: Type },
+        { id: "layers", label: "Images", icon: ImageIcon },
         { id: "sticker", label: "Stickers", icon: Sticker },
         { id: "audio", label: "Audio", icon: Music },
       ]
     : [
         { id: "clip", label: "Clip", icon: Scissors },
-        { id: "look", label: "Filters", icon: Sliders },
-        { id: "text", label: "Text", icon: Type },
+        { id: "look", label: "Looks", icon: Sliders },
+        { id: "text", label: "Captions", icon: Type },
+        { id: "layers", label: "Images", icon: ImageIcon },
         { id: "audio", label: "Music", icon: Music },
       ];
 
@@ -332,9 +363,9 @@ export default function EditorInspector({
             </div>
 
             {!selectedClip.isStillFrame ? (
-              <CollapsibleSection title="Trim & Timing" defaultOpen>
+              <CollapsibleSection title="Trim Start &amp; End" defaultOpen>
                 <NumericSlider
-                  label="Trim Start"
+                  label="Start"
                   value={selectedClip.trimStart}
                   defaultValue={0}
                   min={0}
@@ -347,7 +378,7 @@ export default function EditorInspector({
                   onChange={(val, cont) => onUpdateClip({ trimStart: val }, cont)}
                 />
                 <NumericSlider
-                  label="Trim End"
+                  label="End"
                   value={selectedClip.trimEnd}
                   defaultValue={selectedClip.duration}
                   min={Math.min(selectedClip.duration, selectedClip.trimStart + 0.4)}
@@ -378,45 +409,165 @@ export default function EditorInspector({
               </CollapsibleSection>
             )}
 
-            <CollapsibleSection title="Transform, Crop & Mask" defaultOpen>
+            {!proMode && (
+              <CollapsibleSection title="Music &amp; Audio Track" defaultOpen>
+                <button
+                  type="button"
+                  className="pp-upload-mp3-btn pp-btn-full"
+                  onClick={onRequestAddMusic}
+                >
+                  <Upload size={13} strokeWidth={1.7} />
+                  <span>{musicTrack ? `Replace (${musicTrack.name})` : "Upload MP3 / Audio"}</span>
+                </button>
+              </CollapsibleSection>
+            )}
+
+            <CollapsibleSection title="Ratio &amp; Framing" defaultOpen>
               <div className="pp-field">
-                <span className="pp-label">Framing</span>
+                <span className="pp-label">Canvas Ratio</span>
                 <div className="pp-pill-group">
-                  {[
-                    { id: "crop", label: "Fill" },
-                    { id: "blur", label: "Blur Sides" },
-                    { id: "fit", label: "Fit" },
-                  ].map((m) => (
+                  {ASPECT_RATIOS.map((ar) => (
                     <button
-                      key={m.id}
+                      key={ar.id}
                       type="button"
-                      className={`pp-view-pill${selectedClip.fitMode === m.id ? " is-active" : ""}`}
-                      onClick={() => onUpdateClip({ fitMode: m.id }, false)}
+                      className={`pp-view-pill${aspectId === ar.id ? " is-active" : ""}`}
+                      onClick={() => onChangeAspectId?.(ar.id)}
+                      title={ar.label}
                     >
-                      {m.label}
+                      {ar.short}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <NumericSlider
-                label="Scale / Zoom"
-                value={selectedClip.zoom ?? 1}
-                defaultValue={1}
-                min={0.5}
-                max={3}
-                step={0.05}
-                decimals={2}
-                unit="×"
-                onBeginTransaction={onBeginTransaction}
-                onEndTransaction={onEndTransaction}
-                onChange={(val, cont) => onUpdateClip({ zoom: val }, cont)}
-              />
+              {(() => {
+                const activeFraming = normalizeFramingMode(
+                  selectedClip.framingMode || selectedClip.fitMode
+                );
+                return (
+                  <>
+                    <div className="pp-field">
+                      <span className="pp-label">Framing Mode</span>
+                      <div className="pp-pill-group">
+                        {FRAMING_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`pp-view-pill${activeFraming === m.id ? " is-active" : ""}`}
+                            onClick={() =>
+                              onUpdateClip(
+                                {
+                                  framingMode: m.id,
+                                  fitMode:
+                                    m.id === "fit-blur"
+                                      ? "blur"
+                                      : m.id === "fit-matte"
+                                        ? "fit"
+                                        : "crop",
+                                  ...(m.id === "fill-focus" && selectedClip.panY === undefined
+                                    ? { panY: -0.18 }
+                                    : {}),
+                                },
+                                false
+                              )
+                            }
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {activeFraming === "fill-focus" && (
+                      <>
+                        <NumericSlider
+                          label="Subject Zoom"
+                          value={selectedClip.zoom ?? 1}
+                          defaultValue={1}
+                          min={1}
+                          max={2.5}
+                          step={0.05}
+                          decimals={2}
+                          unit="×"
+                          onBeginTransaction={onBeginTransaction}
+                          onEndTransaction={onEndTransaction}
+                          onChange={(val, cont) => onUpdateClip({ zoom: val }, cont)}
+                        />
+                        <NumericSlider
+                          label="Pan X"
+                          value={selectedClip.panX ?? 0}
+                          defaultValue={0}
+                          min={-1}
+                          max={1}
+                          step={0.05}
+                          decimals={2}
+                          onBeginTransaction={onBeginTransaction}
+                          onEndTransaction={onEndTransaction}
+                          onChange={(val, cont) => onUpdateClip({ panX: val }, cont)}
+                        />
+                        <NumericSlider
+                          label="Pan Y"
+                          value={selectedClip.panY ?? -0.18}
+                          defaultValue={-0.18}
+                          min={-1}
+                          max={1}
+                          step={0.05}
+                          decimals={2}
+                          onBeginTransaction={onBeginTransaction}
+                          onEndTransaction={onEndTransaction}
+                          onChange={(val, cont) => onUpdateClip({ panY: val }, cont)}
+                        />
+                        <p className="pp-setting-sub">
+                          Tip: Drag directly on the preview canvas to pan framing.
+                        </p>
+                      </>
+                    )}
+
+                    {activeFraming === "fit-matte" && (
+                      <div className="pp-field">
+                        <span className="pp-label">Matte Backdrop</span>
+                        <div className="pp-cap-color-row">
+                          {MATTE_COLORS.map((mc) => {
+                            const active = (selectedClip.matteColor || "#0F0F10") === mc.hex;
+                            return (
+                              <button
+                                key={mc.id}
+                                type="button"
+                                className={`pp-cap-color-dot${active ? " is-active" : ""}`}
+                                style={{ backgroundColor: mc.hex }}
+                                title={mc.label}
+                                aria-label={mc.label}
+                                onClick={() => onUpdateClip({ matteColor: mc.hex }, false)}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeFraming !== "fill-focus" && (
+                      <NumericSlider
+                        label="Scale / Zoom"
+                        value={selectedClip.zoom ?? 1}
+                        defaultValue={1}
+                        min={0.5}
+                        max={3}
+                        step={0.05}
+                        decimals={2}
+                        unit="×"
+                        onBeginTransaction={onBeginTransaction}
+                        onEndTransaction={onEndTransaction}
+                        onChange={(val, cont) => onUpdateClip({ zoom: val }, cont)}
+                      />
+                    )}
+                  </>
+                );
+              })()}
 
               {proMode && (
                 <>
                   <NumericSlider
-                    label="Position X"
+                    label="Offset X"
                     value={selectedClip.offsetX ?? 0}
                     defaultValue={0}
                     min={-50}
@@ -428,7 +579,7 @@ export default function EditorInspector({
                     onChange={(val, cont) => onUpdateClip({ offsetX: val }, cont)}
                   />
                   <NumericSlider
-                    label="Position Y"
+                    label="Offset Y"
                     value={selectedClip.offsetY ?? 0}
                     defaultValue={0}
                     min={-50}
@@ -516,34 +667,153 @@ export default function EditorInspector({
               )}
             </CollapsibleSection>
 
-            {proMode && (
-              <CollapsibleSection title="Crop Edges" defaultOpen={false}>
-                <NumericSlider
-                  label="Crop Left / Right"
-                  value={selectedClip.cropLeft ?? 0}
-                  defaultValue={0}
-                  min={0}
-                  max={35}
-                  unit="%"
-                  onBeginTransaction={onBeginTransaction}
-                  onEndTransaction={onEndTransaction}
-                  onChange={(val, cont) => onUpdateClip({ cropLeft: val, cropRight: val }, cont)}
-                />
-                <NumericSlider
-                  label="Crop Top / Bottom"
-                  value={selectedClip.cropTop ?? 0}
-                  defaultValue={0}
-                  min={0}
-                  max={35}
-                  unit="%"
-                  onBeginTransaction={onBeginTransaction}
-                  onEndTransaction={onEndTransaction}
-                  onChange={(val, cont) => onUpdateClip({ cropTop: val, cropBottom: val }, cont)}
-                />
-              </CollapsibleSection>
-            )}
+            <CollapsibleSection title="Crop &amp; Reframe Video" defaultOpen={cropEditMode}>
+              <div className="pp-editor-clip-btns">
+                <button
+                  type="button"
+                  className={`pp-btn-sm ${cropEditMode ? "pp-btn-primary" : "pp-btn-ghost"}`}
+                  onClick={() => onToggleCropEditMode?.(!cropEditMode)}
+                >
+                  <Crop size={12} strokeWidth={1.6} />
+                  <span>{cropEditMode ? "Done Cropping" : "Crop Video"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() =>
+                    onUpdateClip(
+                      {
+                        videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
+                        cropLeft: 0,
+                        cropRight: 0,
+                        cropTop: 0,
+                        cropBottom: 0,
+                      },
+                      false
+                    )
+                  }
+                >
+                  <span>Reset</span>
+                </button>
+              </div>
+              <div className="pp-field">
+                <span className="pp-label">Crop Ratio Preset</span>
+                <div className="pp-pill-group">
+                  {CROP_ASPECT_PRESETS.map((cp) => {
+                    const curAspect = selectedClip.videoCrop?.aspectPreset || "free";
+                    return (
+                      <button
+                        key={cp.id}
+                        type="button"
+                        className={`pp-view-pill${curAspect === cp.id ? " is-active" : ""}`}
+                        onClick={() => {
+                          if (!cp.ratio) {
+                            onUpdateClip(
+                              {
+                                videoCrop: {
+                                  ...(selectedClip.videoCrop || { x: 0, y: 0, width: 1, height: 1 }),
+                                  aspectPreset: "free",
+                                },
+                              },
+                              false
+                            );
+                            onToggleCropEditMode?.(true);
+                            return;
+                          }
+                          const srcW = selectedClip.width || 1280;
+                          const srcH = selectedClip.height || 720;
+                          const srcRatio = srcW / srcH;
+                          let w = 1;
+                          let h = 1;
+                          if (cp.ratio > srcRatio) {
+                            h = Math.max(0.15, Math.min(1, srcRatio / cp.ratio));
+                          } else {
+                            w = Math.max(0.15, Math.min(1, cp.ratio / srcRatio));
+                          }
+                          const x = Number(((1 - w) / 2).toFixed(3));
+                          const y = Number(((1 - h) / 2).toFixed(3));
+                          onUpdateClip(
+                            {
+                              videoCrop: {
+                                x,
+                                y,
+                                width: Number(w.toFixed(3)),
+                                height: Number(h.toFixed(3)),
+                                aspectPreset: cp.id,
+                              },
+                            },
+                            false
+                          );
+                          onToggleCropEditMode?.(true);
+                        }}
+                      >
+                        {cp.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {proMode && (
+                <>
+                  <NumericSlider
+                    label="Crop Left / Right"
+                    value={Math.round(((selectedClip.videoCrop?.x ?? (selectedClip.cropLeft || 0) / 100) || 0) * 100)}
+                    defaultValue={0}
+                    min={0}
+                    max={35}
+                    unit="%"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) => {
+                      const edge = val / 100;
+                      onUpdateClip(
+                        {
+                          cropLeft: val,
+                          cropRight: val,
+                          videoCrop: {
+                            ...(selectedClip.videoCrop || { aspectPreset: "free" }),
+                            x: edge,
+                            y: selectedClip.videoCrop?.y ?? 0,
+                            width: Math.max(0.1, Number((1 - edge * 2).toFixed(3))),
+                            height: selectedClip.videoCrop?.height ?? 1,
+                          },
+                        },
+                        cont
+                      );
+                    }}
+                  />
+                  <NumericSlider
+                    label="Crop Top / Bottom"
+                    value={Math.round(((selectedClip.videoCrop?.y ?? (selectedClip.cropTop || 0) / 100) || 0) * 100)}
+                    defaultValue={0}
+                    min={0}
+                    max={35}
+                    unit="%"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) => {
+                      const edge = val / 100;
+                      onUpdateClip(
+                        {
+                          cropTop: val,
+                          cropBottom: val,
+                          videoCrop: {
+                            ...(selectedClip.videoCrop || { aspectPreset: "free" }),
+                            x: selectedClip.videoCrop?.x ?? 0,
+                            y: edge,
+                            width: selectedClip.videoCrop?.width ?? 1,
+                            height: Math.max(0.1, Number((1 - edge * 2).toFixed(3))),
+                          },
+                        },
+                        cont
+                      );
+                    }}
+                  />
+                </>
+              )}
+            </CollapsibleSection>
 
-            <CollapsibleSection title="Speed, Reverse & Transition" defaultOpen>
+            <CollapsibleSection title="Speed, Reverse &amp; Cut Transition" defaultOpen>
               <div className="pp-field">
                 <span className="pp-label">Playback Speed</span>
                 <div className="pp-pill-group">
@@ -588,7 +858,7 @@ export default function EditorInspector({
                       className="pp-btn-ghost pp-btn-xs"
                       onClick={() => onUpdateClip({ speedZones: [] }, false)}
                     >
-                      Clear Time Brush Zones ({selectedClip.speedZones.length})
+                      Clear Painted Speed Zones ({selectedClip.speedZones.length})
                     </button>
                   )}
 
@@ -634,7 +904,10 @@ export default function EditorInspector({
                       {
                         transitionIn: {
                           type: e.target.value,
-                          duration: selectedClip.transitionIn?.duration ?? 0.45,
+                          durationSec: selectedClip.transitionIn?.durationSec ?? selectedClip.transitionIn?.duration ?? 0.45,
+                          duration: selectedClip.transitionIn?.durationSec ?? selectedClip.transitionIn?.duration ?? 0.45,
+                          easing: selectedClip.transitionIn?.easing || "smooth",
+                          audioCrossfade: true,
                         },
                       },
                       false
@@ -650,29 +923,62 @@ export default function EditorInspector({
               </div>
 
               {selectedClip.transitionIn?.type && selectedClip.transitionIn.type !== "none" && (
-                <NumericSlider
-                  label="Transition Duration"
-                  value={selectedClip.transitionIn.duration ?? 0.45}
-                  defaultValue={0.45}
-                  min={0.15}
-                  max={1.5}
-                  step={0.05}
-                  decimals={2}
-                  unit="s"
-                  onBeginTransaction={onBeginTransaction}
-                  onEndTransaction={onEndTransaction}
-                  onChange={(val, cont) =>
-                    onUpdateClip(
-                      {
-                        transitionIn: {
-                          type: selectedClip.transitionIn.type,
-                          duration: val,
+                <>
+                  <NumericSlider
+                    label="Transition Duration"
+                    value={selectedClip.transitionIn.durationSec ?? selectedClip.transitionIn.duration ?? 0.45}
+                    defaultValue={0.45}
+                    min={0.15}
+                    max={2.0}
+                    step={0.05}
+                    decimals={2}
+                    unit="s"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) =>
+                      onUpdateClip(
+                        {
+                          transitionIn: {
+                            ...selectedClip.transitionIn,
+                            type: selectedClip.transitionIn.type,
+                            durationSec: val,
+                            duration: val,
+                          },
                         },
-                      },
-                      cont
-                    )
-                  }
-                />
+                        cont
+                      )
+                    }
+                  />
+                  <div className="pp-field">
+                    <span className="pp-label">Motion Feel</span>
+                    <div className="pp-pill-group">
+                      {TRANSITION_EASINGS.map((ez) => (
+                        <button
+                          key={ez.id}
+                          type="button"
+                          className={`pp-view-pill${
+                            (selectedClip.transitionIn?.easing || "smooth") === ez.id
+                              ? " is-active"
+                              : ""
+                          }`}
+                          onClick={() =>
+                            onUpdateClip(
+                              {
+                                transitionIn: {
+                                  ...selectedClip.transitionIn,
+                                  easing: ez.id,
+                                },
+                              },
+                              false
+                            )
+                          }
+                        >
+                          {ez.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
               )}
             </CollapsibleSection>
 
@@ -732,10 +1038,10 @@ export default function EditorInspector({
           </div>
         )}
 
-        {/* COLOR & LUTS TAB */}
+        {/* COLOR & LOOKS TAB */}
         {inspectorTab === "look" && selectedClip && (
           <div className="pp-inspector-body">
-            <CollapsibleSection title="Color LUTs & Presets" defaultOpen>
+            <CollapsibleSection title="Color Looks &amp; Presets" defaultOpen>
               <div className="pp-pill-group">
                 {FILTER_PRESETS.map((fp) => (
                   <button
@@ -744,19 +1050,26 @@ export default function EditorInspector({
                     className={`pp-view-pill${
                       selectedClip.filterPreset === fp.id ? " is-active" : ""
                     }`}
-                    onClick={() =>
-                      onUpdateClip(
-                        {
-                          filterPreset: fp.id,
-                          brightness: fp.brightness,
-                          contrast: fp.contrast,
-                          saturate: fp.saturate,
-                          warmth: fp.warmth ?? 0,
-                          hue: fp.hue ?? 0,
-                        },
-                        false
-                      )
-                    }
+                    onClick={() => {
+                      const patch = {
+                        filterPreset: fp.id,
+                        brightness: fp.brightness,
+                        contrast: fp.contrast,
+                        saturate: fp.saturate,
+                        warmth: fp.warmth ?? 0,
+                        hue: fp.hue ?? 0,
+                      };
+                      if (onPreviewColorLook) {
+                        onPreviewColorLook({
+                          kind: "look",
+                          id: fp.id,
+                          label: fp.label,
+                          patch,
+                        });
+                      } else {
+                        onUpdateClip(patch, false);
+                      }
+                    }}
                   >
                     {fp.label}
                   </button>
@@ -764,7 +1077,7 @@ export default function EditorInspector({
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Light & Color Grading" defaultOpen>
+            <CollapsibleSection title="Light &amp; Color Balance" defaultOpen>
               <NumericSlider
                 label="Brightness"
                 value={selectedClip.brightness}
@@ -801,7 +1114,7 @@ export default function EditorInspector({
               {proMode && (
                 <>
                   <NumericSlider
-                    label="Warmth (Temp)"
+                    label="Warmth"
                     value={selectedClip.warmth ?? 0}
                     defaultValue={0}
                     min={-50}
@@ -811,7 +1124,7 @@ export default function EditorInspector({
                     onChange={(val, cont) => onUpdateClip({ warmth: val }, cont)}
                   />
                   <NumericSlider
-                    label="HSL Hue Shift"
+                    label="Color Tint"
                     value={selectedClip.hue ?? 0}
                     defaultValue={0}
                     min={-180}
@@ -830,7 +1143,7 @@ export default function EditorInspector({
                   onClick={onApplyLookAll}
                 >
                   <Sparkles size={12} />
-                  <span>Apply Grade to All Clips</span>
+                  <span>Apply Look to All Clips</span>
                 </button>
               )}
             </CollapsibleSection>
@@ -1173,13 +1486,17 @@ export default function EditorInspector({
                         }
                       >
                         <div
-                          className="pp-cap-preset-swatch"
+                          className={`pp-cap-preset-swatch is-preset-${cp.id}`}
                           style={{ background: cp.previewBg }}
                           aria-hidden="true"
                         >
-                          <span style={{ color: cp.previewText }}>WORD </span>
+                          <span className="pp-cap-sw-base" style={{ color: cp.previewText }}>
+                            WORD{" "}
+                          </span>
                           <span
+                            className="pp-cap-sw-pop"
                             style={{
+                              "--pp-sw-accent": cp.previewAccent,
                               color: cp.id === "shorts-pill" ? "#09090B" : cp.previewAccent,
                               background: cp.id === "shorts-pill" ? cp.previewAccent : "transparent",
                               padding: cp.id === "shorts-pill" ? "0 4px" : 0,
@@ -1326,19 +1643,31 @@ export default function EditorInspector({
                                 }}
                               />
                             ) : (
-                              <button
-                                key={w.id}
-                                type="button"
-                                className="pp-word-chip-btn"
-                                onClick={() => {
-                                  setEditingWordId(w.id);
-                                  setWordDraft(w.word);
-                                  onSeekTo?.(w.start);
-                                }}
-                                title="Click to fix typo"
-                              >
-                                {w.word}
-                              </button>
+                              <span key={w.id} className="pp-word-chip-wrap">
+                                <button
+                                  type="button"
+                                  className="pp-word-chip-btn"
+                                  onClick={() => {
+                                    setEditingWordId(w.id);
+                                    setWordDraft(w.word);
+                                    onSeekTo?.(w.start);
+                                  }}
+                                  title="Click to fix typo"
+                                >
+                                  {w.word}
+                                </button>
+                                {onDeleteTranscriptWord && (
+                                  <button
+                                    type="button"
+                                    className="pp-word-chip-x"
+                                    onClick={() => onDeleteTranscriptWord(w.id)}
+                                    title={`Remove "${w.word}"`}
+                                    aria-label={`Remove word ${w.word}`}
+                                  >
+                                    <X size={9} strokeWidth={2.2} />
+                                  </button>
+                                )}
+                              </span>
                             )
                           )}
                         </div>
@@ -1461,7 +1790,7 @@ export default function EditorInspector({
                 <div className="pp-project-row-2">
                   <div className="pp-field">
                     <label htmlFor="pp-ov-start" className="pp-label">
-                      Show from
+                      Start
                     </label>
                     <input
                       id="pp-ov-start"
@@ -1478,7 +1807,7 @@ export default function EditorInspector({
                   </div>
                   <div className="pp-field">
                     <label htmlFor="pp-ov-end" className="pp-label">
-                      Hide at
+                      End
                     </label>
                     <input
                       id="pp-ov-end"
@@ -1612,8 +1941,319 @@ export default function EditorInspector({
                   onEndTransaction={onEndTransaction}
                   onChange={(val, cont) => onUpdateOverlay({ fontSize: val }, cont)}
                 />
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-xs is-danger-text"
+                  onClick={() => onDeleteOverlay(selectedOverlay.id)}
+                >
+                  <Trash2 size={12} />
+                  <span>Delete Selected Text</span>
+                </button>
               </div>
             )}
+            </CollapsibleSection>
+          </div>
+        )}
+
+        {/* IMAGES & BACKGROUNDS TAB */}
+        {inspectorTab === "layers" && (
+          <div className="pp-inspector-body">
+            <CollapsibleSection
+              title="Images &amp; Backgrounds"
+              badge={mediaLayers.length > 0 ? `${mediaLayers.length}` : ""}
+              defaultOpen
+            >
+              <p className="pp-setting-sub">
+                Place PNG/JPG images over your video or use them as custom backdrops behind it.
+              </p>
+              <div className="pp-project-row-2">
+                <button
+                  type="button"
+                  className="pp-btn-primary pp-btn-sm"
+                  onClick={() => onRequestAddImageLayer?.("overlay")}
+                >
+                  <Plus size={12} />
+                  <span>Over Video</span>
+                </button>
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() => onRequestAddImageLayer?.("background")}
+                >
+                  <ImageIcon size={12} />
+                  <span>Behind Video</span>
+                </button>
+              </div>
+
+              {selectedClip && (
+                <div className="pp-field">
+                  <span className="pp-label">Video Frame Layout</span>
+                  <div className="pp-pill-group">
+                    {VIDEO_LAYOUT_PRESETS.map((lp) => {
+                      const active = (selectedClip.videoLayout || "full") === lp.id;
+                      return (
+                        <button
+                          key={lp.id}
+                          type="button"
+                          className={`pp-view-pill${active ? " is-active" : ""}`}
+                          onClick={() =>
+                            onUpdateClip(
+                              {
+                                videoLayout: lp.id,
+                                videoCornerRadius: lp.radius,
+                              },
+                              false
+                            )
+                          }
+                        >
+                          {lp.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {selectedClip && (selectedClip.videoLayout || "full") !== "full" && (
+                <NumericSlider
+                  label="Video Corner Roundness"
+                  value={selectedClip.videoCornerRadius ?? 24}
+                  defaultValue={24}
+                  min={0}
+                  max={64}
+                  unit="px"
+                  onBeginTransaction={onBeginTransaction}
+                  onEndTransaction={onEndTransaction}
+                  onChange={(val, cont) => onUpdateClip({ videoCornerRadius: val }, cont)}
+                />
+              )}
+
+              {mediaLayers.length > 0 && (
+                <div className="pp-overlay-list">
+                  {mediaLayers.map((layer) => (
+                    <div
+                      key={layer.id}
+                      className={`pp-overlay-pill-row${
+                        selectedLayer?.id === layer.id ? " is-active" : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="pp-overlay-select-btn"
+                        onClick={() => {
+                          onSelectMediaLayer?.(layer.id);
+                          onSeekTo?.(layer.startSec ?? 0);
+                        }}
+                      >
+                        <span>
+                          {layer.role === "background" ? "Backdrop" : "Overlay"} · {layer.name}
+                        </span>
+                        <span className="pp-optional-badge">
+                          {layer.startSec}s–{layer.endSec}s
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pp-icon-btn is-danger"
+                        onClick={() => onDeleteMediaLayer?.(layer.id)}
+                        aria-label={`Remove ${layer.name}`}
+                        title="Remove image layer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {selectedLayer && (
+                <div className="pp-overlay-editor">
+                  <div className="pp-editor-clip-btns">
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-xs"
+                      onClick={() =>
+                        onUpdateMediaLayer?.(
+                          selectedLayer.id,
+                          {
+                            role: selectedLayer.role === "background" ? "overlay" : "background",
+                            zIndex: selectedLayer.role === "background" ? 10 : 1,
+                          },
+                          false
+                        )
+                      }
+                    >
+                      <Layers size={12} />
+                      <span>
+                        {selectedLayer.role === "background"
+                          ? "Bring Over Video"
+                          : "Send Behind Video"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-icon-btn"
+                      onClick={() => onReorderMediaLayer?.(selectedLayer.id, 1)}
+                      title="Move layer up"
+                      aria-label="Bring layer forward"
+                    >
+                      <ArrowUp size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-icon-btn"
+                      onClick={() => onReorderMediaLayer?.(selectedLayer.id, -1)}
+                      title="Move layer down"
+                      aria-label="Send layer backward"
+                    >
+                      <ArrowDown size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-icon-btn"
+                      onClick={() => onDuplicateMediaLayer?.(selectedLayer)}
+                      title="Duplicate layer"
+                      aria-label="Duplicate image layer"
+                    >
+                      <Copy size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-icon-btn is-danger"
+                      onClick={() => onDeleteMediaLayer?.(selectedLayer.id)}
+                      title="Delete image layer"
+                      aria-label="Delete image layer"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+
+                  <div className="pp-project-row-2">
+                    <div className="pp-field">
+                      <label htmlFor="pp-img-start" className="pp-label">
+                        Start
+                      </label>
+                      <input
+                        id="pp-img-start"
+                        type="number"
+                        step="0.2"
+                        min="0"
+                        max={totalDuration}
+                        className="pp-input pp-input-xs"
+                        value={selectedLayer.startSec ?? 0}
+                        onFocus={onBeginTransaction}
+                        onBlur={onEndTransaction}
+                        onChange={(e) =>
+                          onUpdateMediaLayer?.(
+                            selectedLayer.id,
+                            { startSec: Math.max(0, Number(e.target.value)) },
+                            true
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="pp-field">
+                      <label htmlFor="pp-img-end" className="pp-label">
+                        End
+                      </label>
+                      <input
+                        id="pp-img-end"
+                        type="number"
+                        step="0.2"
+                        min="0.4"
+                        max={totalDuration + 10}
+                        className="pp-input pp-input-xs"
+                        value={selectedLayer.endSec ?? 5}
+                        onFocus={onBeginTransaction}
+                        onBlur={onEndTransaction}
+                        onChange={(e) =>
+                          onUpdateMediaLayer?.(
+                            selectedLayer.id,
+                            { endSec: Math.max(0.4, Number(e.target.value)) },
+                            true
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <NumericSlider
+                    label="Scale"
+                    value={Math.round((selectedLayer.scale ?? 1) * 100)}
+                    defaultValue={100}
+                    min={25}
+                    max={250}
+                    unit="%"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) =>
+                      onUpdateMediaLayer?.(selectedLayer.id, { scale: val / 100 }, cont)
+                    }
+                  />
+                  <NumericSlider
+                    label="Opacity"
+                    value={Math.round((selectedLayer.opacity ?? 1) * 100)}
+                    defaultValue={100}
+                    min={10}
+                    max={100}
+                    unit="%"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) =>
+                      onUpdateMediaLayer?.(selectedLayer.id, { opacity: val / 100 }, cont)
+                    }
+                  />
+                  <NumericSlider
+                    label="Rotate"
+                    value={selectedLayer.rotation ?? 0}
+                    defaultValue={0}
+                    min={-180}
+                    max={180}
+                    unit="°"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) =>
+                      onUpdateMediaLayer?.(selectedLayer.id, { rotation: val }, cont)
+                    }
+                  />
+                  {selectedLayer.role !== "background" && (
+                    <NumericSlider
+                      label="Rounded Corners"
+                      value={selectedLayer.borderRadius ?? 8}
+                      defaultValue={8}
+                      min={0}
+                      max={100}
+                      unit="%"
+                      onBeginTransaction={onBeginTransaction}
+                      onEndTransaction={onEndTransaction}
+                      onChange={(val, cont) =>
+                        onUpdateMediaLayer?.(selectedLayer.id, { borderRadius: val }, cont)
+                      }
+                    />
+                  )}
+                  <div className="pp-field">
+                    <span className="pp-label">Blend Mode</span>
+                    <select
+                      aria-label="Image layer blend mode"
+                      className="pp-input pp-input-xs"
+                      value={selectedLayer.blendMode || "source-over"}
+                      onChange={(e) =>
+                        onUpdateMediaLayer?.(
+                          selectedLayer.id,
+                          { blendMode: e.target.value },
+                          false
+                        )
+                      }
+                    >
+                      {BLEND_MODES.map((bm) => (
+                        <option key={bm.id} value={bm.id}>
+                          {bm.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
             </CollapsibleSection>
           </div>
         )}
@@ -1748,12 +2388,154 @@ export default function EditorInspector({
         {/* AUDIO & VOICEOVER TAB */}
         {inspectorTab === "audio" && selectedClip && (
           <div className="pp-inspector-body">
-            <CollapsibleSection title="Clip Audio & EQ" defaultOpen>
+            <CollapsibleSection title="Music &amp; MP3 Track" defaultOpen>
+              <button
+                type="button"
+                className="pp-upload-mp3-btn pp-btn-full"
+                onClick={onRequestAddMusic}
+              >
+                <Upload size={14} strokeWidth={1.7} />
+                <span>{musicTrack ? "Replace MP3 / Audio" : "Upload MP3 / Audio"}</span>
+              </button>
+
+              <div className="pp-editor-clip-btns" style={{ marginTop: 8 }}>
+                {recordingVoiceover ? (
+                  <button
+                    type="button"
+                    className="pp-btn-primary pp-btn-sm pp-btn-full"
+                    onClick={onStopVoiceover}
+                  >
+                    <Square size={11} />
+                    <span>Stop Mic ({voiceoverSec}s)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm pp-btn-full"
+                    onClick={onStartVoiceover}
+                    title="Record microphone voiceover directly to timeline"
+                  >
+                    <Mic size={12} />
+                    <span>Record Voiceover</span>
+                  </button>
+                )}
+              </div>
+
+              {musicTrack && (
+                <div className="pp-music-track-box">
+                  <div className="pp-music-track-head">
+                    <div className="pp-music-track-meta">
+                      <strong>{musicTrack.name}</strong>
+                      <small>{formatDuration(musicTrack.duration)}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="pp-corner-x"
+                      onClick={onRemoveMusic}
+                      aria-label="Remove background audio"
+                      title="Remove audio track"
+                    >
+                      <X size={11} strokeWidth={2.2} />
+                    </button>
+                  </div>
+                  <NumericSlider
+                    label="Music Volume"
+                    value={Math.round((musicTrack.volume ?? 0.35) * 100)}
+                    defaultValue={35}
+                    min={0}
+                    max={100}
+                    step={5}
+                    unit="%"
+                    onBeginTransaction={onBeginTransaction}
+                    onEndTransaction={onEndTransaction}
+                    onChange={(val, cont) => onUpdateMusic({ volume: val / 100 }, cont)}
+                  />
+                  <div className="pp-project-row-2">
+                    <NumericSlider
+                      label="Fade In"
+                      value={musicTrack.fadeInSec ?? 0}
+                      defaultValue={0}
+                      min={0}
+                      max={4}
+                      step={0.2}
+                      decimals={1}
+                      unit="s"
+                      onBeginTransaction={onBeginTransaction}
+                      onEndTransaction={onEndTransaction}
+                      onChange={(val, cont) => onUpdateMusic({ fadeInSec: val }, cont)}
+                    />
+                    <NumericSlider
+                      label="Fade Out"
+                      value={musicTrack.fadeOutSec ?? 0}
+                      defaultValue={0}
+                      min={0}
+                      max={4}
+                      step={0.2}
+                      decimals={1}
+                      unit="s"
+                      onBeginTransaction={onBeginTransaction}
+                      onEndTransaction={onEndTransaction}
+                      onChange={(val, cont) => onUpdateMusic({ fadeOutSec: val }, cont)}
+                    />
+                  </div>
+                  <div className="pp-project-row-2">
+                    <div className="pp-field">
+                      <label htmlFor="pp-mus-start" className="pp-label">
+                        Start
+                      </label>
+                      <input
+                        id="pp-mus-start"
+                        type="number"
+                        step="0.2"
+                        min="0"
+                        max={Math.max(0, totalDuration)}
+                        className="pp-input pp-input-xs"
+                        value={musicTrack.startSec ?? 0}
+                        onFocus={onBeginTransaction}
+                        onBlur={onEndTransaction}
+                        onChange={(e) =>
+                          onUpdateMusic({ startSec: Math.max(0, Number(e.target.value)) }, true)
+                        }
+                      />
+                    </div>
+                    <div className="pp-field">
+                      <label htmlFor="pp-mus-end" className="pp-label">
+                        End
+                      </label>
+                      <input
+                        id="pp-mus-end"
+                        type="number"
+                        step="0.2"
+                        min="0.5"
+                        max={Math.max(1, totalDuration + 5)}
+                        className="pp-input pp-input-xs"
+                        value={musicTrack.endSec ?? totalDuration}
+                        onFocus={onBeginTransaction}
+                        onBlur={onEndTransaction}
+                        onChange={(e) =>
+                          onUpdateMusic({ endSec: Math.max(0.5, Number(e.target.value)) }, true)
+                        }
+                      />
+                    </div>
+                  </div>
+                  <label className="pp-clipper-loop-check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(autoDucking)}
+                      onChange={(e) => onToggleAutoDucking(e.target.checked)}
+                    />
+                    <span>Lower Music When Speaking</span>
+                  </label>
+                </div>
+              )}
+            </CollapsibleSection>
+
+            <CollapsibleSection title="Video Audio &amp; Voice Tone" defaultOpen={proMode}>
               <NumericSlider
                 label={
                   <span className="pp-inline-ico">
                     {(selectedClip.volume ?? 1) === 0 ? <VolumeX size={12} /> : <Volume2 size={12} />}
-                    Clip Volume
+                    Video Volume
                   </span>
                 }
                 value={Math.round((selectedClip.volume ?? 1) * 100)}
@@ -1770,7 +2552,7 @@ export default function EditorInspector({
               {proMode && (
                 <>
                   <NumericSlider
-                    label="EQ Bass (160Hz)"
+                    label="Warmth (Bass)"
                     value={selectedClip.eqBass ?? 0}
                     defaultValue={0}
                     min={-12}
@@ -1781,7 +2563,7 @@ export default function EditorInspector({
                     onChange={(val, cont) => onUpdateClip({ eqBass: val }, cont)}
                   />
                   <NumericSlider
-                    label="EQ Presence (1.1kHz)"
+                    label="Voice Clarity (Mid)"
                     value={selectedClip.eqMid ?? 0}
                     defaultValue={0}
                     min={-12}
@@ -1792,7 +2574,7 @@ export default function EditorInspector({
                     onChange={(val, cont) => onUpdateClip({ eqMid: val }, cont)}
                   />
                   <NumericSlider
-                    label="EQ Air / Treble"
+                    label="Brightness (Treble)"
                     value={selectedClip.eqTreble ?? 0}
                     defaultValue={0}
                     min={-12}
@@ -1809,7 +2591,7 @@ export default function EditorInspector({
                         checked={Boolean(selectedClip.noiseReduction)}
                         onChange={(e) => onUpdateClip({ noiseReduction: e.target.checked }, false)}
                       />
-                      <span>Noise Filter</span>
+                      <span>Clean Room Noise</span>
                     </label>
                     <label className="pp-clipper-loop-check">
                       <input
@@ -1821,75 +2603,6 @@ export default function EditorInspector({
                     </label>
                   </div>
                 </>
-              )}
-            </CollapsibleSection>
-
-            <CollapsibleSection title="Music & Voiceover" defaultOpen>
-              <div className="pp-editor-clip-btns">
-                <button
-                  type="button"
-                  className="pp-btn-ghost pp-btn-sm"
-                  onClick={onRequestAddMusic}
-                >
-                  <Music size={12} />
-                  <span>{musicTrack ? "Replace Track" : "Add Music"}</span>
-                </button>
-                {recordingVoiceover ? (
-                  <button
-                    type="button"
-                    className="pp-btn-primary pp-btn-sm"
-                    onClick={onStopVoiceover}
-                  >
-                    <Square size={11} />
-                    <span>Stop Mic ({voiceoverSec}s)</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-sm"
-                    onClick={onStartVoiceover}
-                    title="Record microphone voiceover directly to timeline"
-                  >
-                    <Mic size={12} />
-                    <span>Record Voice</span>
-                  </button>
-                )}
-              </div>
-
-              {musicTrack && (
-                <div className="pp-music-track-box">
-                  <div className="pp-music-track-head">
-                    <span>{musicTrack.name}</span>
-                    <button
-                      type="button"
-                      className="pp-icon-btn is-danger"
-                      onClick={onRemoveMusic}
-                      aria-label="Remove background audio"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                  <NumericSlider
-                    label="Music Level"
-                    value={Math.round((musicTrack.volume ?? 0.35) * 100)}
-                    defaultValue={35}
-                    min={0}
-                    max={100}
-                    step={5}
-                    unit="%"
-                    onBeginTransaction={onBeginTransaction}
-                    onEndTransaction={onEndTransaction}
-                    onChange={(val, cont) => onUpdateMusic({ volume: val / 100 }, cont)}
-                  />
-                  <label className="pp-clipper-loop-check">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(autoDucking)}
-                      onChange={(e) => onToggleAutoDucking(e.target.checked)}
-                    />
-                    <span>Auto-Duck Music Under Voice</span>
-                  </label>
-                </div>
               )}
             </CollapsibleSection>
           </div>

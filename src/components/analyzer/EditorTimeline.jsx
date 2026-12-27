@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Brush,
   Captions,
   Diamond,
   Film,
-  Flame,
   Flag,
+  Flame,
+  Gauge,
+  Image as ImageIcon,
   Layers,
   Magnet,
   Music,
@@ -14,9 +15,12 @@ import {
   Sparkles,
   Sticker,
   Trash2,
+  Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { SEAM_TRANSITIONS } from "./transitions.js";
 import { computeTimelineEnergyBuckets } from "./videoEditorEngine.js";
 import { formatDuration } from "./videoUtils.js";
 
@@ -77,7 +81,9 @@ const VideoClipBlock = memo(function VideoClipBlock({
   onStartTrim,
   onStartReorder,
   onPaintSpeedZone,
-  onCycleTransition,
+  onSelectSeam,
+  onClearTransition,
+  onDeleteClip,
 }) {
   const { clip, startAt, playDuration } = seg;
   const left = startAt * pxPerSec;
@@ -92,6 +98,10 @@ const VideoClipBlock = memo(function VideoClipBlock({
       : [];
   const waveBars = useMemo(() => sliceClipWaveform(clip.waveform, clip), [clip]);
   const kfCount = clip.keyframes?.length || 0;
+  const hasTransition = clip.transitionIn?.type && clip.transitionIn.type !== "none";
+  const trMeta = hasTransition
+    ? SEAM_TRANSITIONS.find((t) => t.id === clip.transitionIn.type)
+    : null;
 
   return (
     <div
@@ -100,7 +110,7 @@ const VideoClipBlock = memo(function VideoClipBlock({
       }${isDragging ? " is-dragging" : ""}${timeBrushActive ? " is-brush-cursor" : ""}`}
       style={{ left: `${left}px`, width: `${width}px` }}
       onPointerDown={(e) => {
-        if (e.target.dataset.handle || e.target.dataset.transition) return;
+        if (e.target.dataset.handle || e.target.dataset.transition || e.target.dataset.del) return;
         if (timeBrushActive) {
           onPaintSpeedZone(e, seg);
           return;
@@ -120,7 +130,7 @@ const VideoClipBlock = memo(function VideoClipBlock({
       }}
       title={
         timeBrushActive
-          ? "Drag across clip to paint a Time Brush speed zone"
+          ? "Drag across clip to paint a faster or slower zone"
           : `${clip.name} (${formatDuration(playDuration)}) — drag to reorder, Shift+click multi-select, right-click menu`
       }
     >
@@ -130,7 +140,7 @@ const VideoClipBlock = memo(function VideoClipBlock({
         ))}
       </div>
 
-      {/* Time Brush Painted Speed Zones */}
+      {/* Painted Speed Zones */}
       {Array.isArray(clip.speedZones) &&
         clip.speedZones.map((z) => (
           <div
@@ -140,7 +150,7 @@ const VideoClipBlock = memo(function VideoClipBlock({
               left: `${z.startFrac * 100}%`,
               width: `${Math.max(4, (z.endFrac - z.startFrac) * 100)}%`,
             }}
-            title={`Time Brush: ${z.speed}×`}
+            title={`Speed zone: ${z.speed}×`}
           >
             <span>{z.speed}×</span>
           </div>
@@ -160,22 +170,55 @@ const VideoClipBlock = memo(function VideoClipBlock({
         </span>
       </div>
 
+      <button
+        type="button"
+        data-del="1"
+        className="pp-tl-corner-x"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDeleteClip?.(clip.id);
+        }}
+        title={`Remove ${clip.name}`}
+        aria-label={`Remove ${clip.name}`}
+      >
+        <X size={10} strokeWidth={2.3} />
+      </button>
+
       {index > 0 && (
-        <button
-          type="button"
-          data-transition="1"
-          className={`pp-tl-transition-pip${
-            clip.transitionIn?.type && clip.transitionIn.type !== "none" ? " is-active" : ""
-          }`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onCycleTransition?.(clip.id);
-          }}
-          title={`Transition In: ${clip.transitionIn?.type || "none"} (click to cycle)`}
-          aria-label="Cycle clip transition"
-        >
-          ↔
-        </button>
+        <div className={`pp-tl-seam-pill-wrap${hasTransition ? " is-active" : ""}`} data-transition="1">
+          <button
+            type="button"
+            data-transition="1"
+            className={`pp-tl-transition-pip${hasTransition ? " is-active" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectSeam?.(clip.id);
+            }}
+            title={
+              hasTransition
+                ? `Cut transition: ${trMeta?.label || clip.transitionIn.type} (click to change)`
+                : "Add cut transition"
+            }
+            aria-label={hasTransition ? `Edit ${trMeta?.label} transition` : "Add cut transition"}
+          >
+            {hasTransition ? trMeta?.badge || "FX" : "+"}
+          </button>
+          {hasTransition && (
+            <button
+              type="button"
+              data-transition="1"
+              className="pp-tl-seam-clear-x"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClearTransition?.(clip.id);
+              }}
+              title="Reset cut to Hard Cut"
+              aria-label="Reset transition to Hard Cut"
+            >
+              <X size={8} strokeWidth={2.5} />
+            </button>
+          )}
+        </div>
       )}
 
       {!clip.isStillFrame && (
@@ -216,6 +259,8 @@ const EditorTimeline = memo(function EditorTimeline({
   timeline,
   selectedClipId,
   selectedClipIds = [],
+  mediaLayers = [],
+  selectedLayerId = null,
   overlays = [],
   selectedOverlayId,
   stickers = [],
@@ -228,28 +273,37 @@ const EditorTimeline = memo(function EditorTimeline({
   timeBrushActive = false,
   timeBrushSpeed = 0.5,
   showEnergyHeatmap = true,
-  proMode = true,
+  proMode = false,
   onToggleTimeBrush,
   onToggleHeatmap,
   onScrub,
   onScrubEnd,
   onSelectClip,
+  onDeleteClip,
   onTrimClip,
   onReorderClip,
   onDropMediaFromBin,
   onDropExternalFiles,
+  onSelectMediaLayer,
+  onUpdateMediaLayer,
+  onAddImageLayerAt,
+  onDeleteMediaLayer,
   onSelectOverlay,
   onUpdateOverlay,
   onAddOverlayAt,
+  onDeleteOverlay,
   onSelectSticker,
   onUpdateSticker,
   onAddStickerAt,
+  onDeleteSticker,
   onUpdateMusicTrack,
   onRequestAddMusic,
+  onRemoveMusic,
   onAddMarkerAt,
   onDeleteMarker,
   onPaintSpeedZone,
-  onCycleTransition,
+  onSelectSeam,
+  onClearTransition,
   onOpenClipContextMenu,
   onRippleDeleteSelected,
   onSplitAtPlayhead,
@@ -738,10 +792,10 @@ const EditorTimeline = memo(function EditorTimeline({
             type="button"
             className={`pp-btn-ghost pp-btn-xs${snapEnabled ? " is-active" : ""}`}
             onClick={() => setSnapEnabled((v) => !v)}
-            title="Toggle Magnetic Timeline Snapping"
+            title="Snaps clips and items to edges and center"
           >
             <Magnet size={12} strokeWidth={1.5} />
-            <span>Snap</span>
+            <span>Magnet</span>
           </button>
           <button
             type="button"
@@ -756,7 +810,7 @@ const EditorTimeline = memo(function EditorTimeline({
             type="button"
             className={`pp-btn-ghost pp-btn-xs${showEnergyHeatmap ? " is-active" : ""}`}
             onClick={onToggleHeatmap}
-            title="Toggle Energy Heatmap (highlights dead air vs high-action zones)"
+            title="Shows energetic parts vs quiet pauses"
           >
             <Flame size={12} strokeWidth={1.5} />
             <span>Energy</span>
@@ -766,10 +820,10 @@ const EditorTimeline = memo(function EditorTimeline({
               type="button"
               className={`pp-btn-ghost pp-btn-xs${timeBrushActive ? " is-active" : ""}`}
               onClick={onToggleTimeBrush}
-              title="Time Brush: drag across any clip on the timeline to paint slow-mo or fast speed ramps"
+              title="Speed Paint: drag across any clip to make a section faster or slow-motion"
             >
-              <Brush size={12} strokeWidth={1.5} />
-              <span>{timeBrushActive ? `Time Brush (${timeBrushSpeed}×)` : "Time Brush"}</span>
+              <Gauge size={12} strokeWidth={1.5} />
+              <span>{timeBrushActive ? `Speed Paint (${timeBrushSpeed}×)` : "Speed Paint"}</span>
             </button>
           )}
           {(selectedClipIds.length > 0 || selectedClipId) && (
@@ -777,10 +831,10 @@ const EditorTimeline = memo(function EditorTimeline({
               type="button"
               className="pp-btn-ghost pp-btn-xs"
               onClick={onRippleDeleteSelected}
-              title="Ripple delete selected clip(s) and close gap"
+              title="Delete selected clip(s) and close gap"
             >
               <Trash2 size={12} strokeWidth={1.5} />
-              <span>Ripple Delete</span>
+              <span>Delete &amp; Close Gap</span>
             </button>
           )}
           {snapTime !== null && (
@@ -842,6 +896,19 @@ const EditorTimeline = memo(function EditorTimeline({
               <span>FX / KF</span>
             </div>
           )}
+          <div className="pp-tl-label-row is-images">
+            <ImageIcon size={12} strokeWidth={1.5} />
+            <span>Images</span>
+            <button
+              type="button"
+              className="pp-tl-lane-add"
+              onClick={() => onAddImageLayerAt?.("overlay")}
+              title="Add image over or behind video"
+              aria-label="Add image layer"
+            >
+              <Plus size={11} strokeWidth={1.5} />
+            </button>
+          </div>
           <div className="pp-tl-label-row is-text">
             <Captions size={12} strokeWidth={1.5} />
             <span>Captions</span>
@@ -871,6 +938,14 @@ const EditorTimeline = memo(function EditorTimeline({
           <div className="pp-tl-label-row is-music">
             <Music size={12} strokeWidth={1.5} />
             <span>Audio</span>
+            <button
+              type="button"
+              className="pp-tl-lane-mp3-btn"
+              onClick={onRequestAddMusic}
+              title="Upload MP3 / Audio track"
+            >
+              + MP3
+            </button>
           </div>
         </div>
 
@@ -955,11 +1030,13 @@ const EditorTimeline = memo(function EditorTimeline({
                   trimEdge={trimState?.clipId === seg.clip.id ? trimState.edge : null}
                   timeBrushActive={timeBrushActive}
                   onSelect={onSelectClip}
+                  onDeleteClip={onDeleteClip}
                   onContextMenu={onOpenClipContextMenu}
                   onStartTrim={startClipTrim}
                   onStartReorder={startClipReorder}
                   onPaintSpeedZone={startPaintSpeedZone}
-                  onCycleTransition={onCycleTransition}
+                  onSelectSeam={onSelectSeam}
+                  onClearTransition={onClearTransition}
                 />
               ))}
 
@@ -1029,6 +1106,88 @@ const EditorTimeline = memo(function EditorTimeline({
               </div>
             )}
 
+            {/* Images / Backgrounds Lane */}
+            <div className="pp-tl-lane is-images">
+              {mediaLayers.length === 0 ? (
+                <button
+                  type="button"
+                  className="pp-tl-empty-music is-subtle"
+                  onClick={() => onAddImageLayerAt?.("overlay")}
+                >
+                  <Plus size={11} aria-hidden="true" />
+                  <span>Add image over video or background behind video</span>
+                </button>
+              ) : (
+                mediaLayers.map((layer) => {
+                  const left = (layer.startSec ?? 0) * pxPerSec;
+                  const width = Math.max(24, ((layer.endSec ?? 5) - (layer.startSec ?? 0)) * pxPerSec);
+                  const selected = selectedLayerId === layer.id;
+                  return (
+                    <div
+                      key={layer.id}
+                      className={`pp-tl-block is-image${selected ? " is-selected" : ""}`}
+                      style={{ left: `${left}px`, width: `${width}px` }}
+                      onPointerDown={(e) => {
+                        if (e.target.dataset.handle || e.target.dataset.del) return;
+                        startRangeBlockDrag(e, {
+                          startSec: layer.startSec ?? 0,
+                          endSec: layer.endSec ?? 5,
+                          mode: "move",
+                          onSelect: () => onSelectMediaLayer?.(layer.id),
+                          onChange: (patch) => onUpdateMediaLayer?.(layer.id, patch),
+                        });
+                      }}
+                      title={`${layer.role === "background" ? "Backdrop" : "Overlay"}: ${layer.name}`}
+                    >
+                      <span className="pp-tl-block-title">
+                        {layer.role === "background" ? "Backdrop · " : ""}
+                        {layer.name}
+                      </span>
+                      <button
+                        type="button"
+                        data-del="1"
+                        className="pp-tl-corner-x"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteMediaLayer?.(layer.id);
+                        }}
+                        title={`Remove ${layer.name}`}
+                        aria-label={`Remove ${layer.name}`}
+                      >
+                        <X size={9} strokeWidth={2.3} />
+                      </button>
+                      <div
+                        data-handle="left"
+                        className="pp-tl-handle is-left"
+                        onPointerDown={(e) =>
+                          startRangeBlockDrag(e, {
+                            startSec: layer.startSec ?? 0,
+                            endSec: layer.endSec ?? 5,
+                            mode: "left",
+                            onSelect: () => onSelectMediaLayer?.(layer.id),
+                            onChange: (patch) => onUpdateMediaLayer?.(layer.id, patch),
+                          })
+                        }
+                      />
+                      <div
+                        data-handle="right"
+                        className="pp-tl-handle is-right"
+                        onPointerDown={(e) =>
+                          startRangeBlockDrag(e, {
+                            startSec: layer.startSec ?? 0,
+                            endSec: layer.endSec ?? 5,
+                            mode: "right",
+                            onSelect: () => onSelectMediaLayer?.(layer.id),
+                            onChange: (patch) => onUpdateMediaLayer?.(layer.id, patch),
+                          })
+                        }
+                      />
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
             {/* Text / Captions Lane */}
             <div
               className="pp-tl-lane is-text"
@@ -1049,7 +1208,7 @@ const EditorTimeline = memo(function EditorTimeline({
                     className={`pp-tl-block is-text${selected ? " is-selected" : ""}`}
                     style={{ left: `${left}px`, width: `${width}px` }}
                     onPointerDown={(e) => {
-                      if (e.target.dataset.handle) return;
+                      if (e.target.dataset.handle || e.target.dataset.del) return;
                       startRangeBlockDrag(e, {
                         startSec: ov.startSec,
                         endSec: ov.endSec,
@@ -1061,6 +1220,19 @@ const EditorTimeline = memo(function EditorTimeline({
                     title={`${ov.text || "Text"} (${ov.startSec}s–${ov.endSec}s)`}
                   >
                     <span className="pp-tl-block-title">{ov.text || "Text"}</span>
+                    <button
+                      type="button"
+                      data-del="1"
+                      className="pp-tl-corner-x"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteOverlay?.(ov.id);
+                      }}
+                      title="Delete text overlay"
+                      aria-label="Delete text overlay"
+                    >
+                      <X size={9} strokeWidth={2.3} />
+                    </button>
                     <div
                       data-handle="left"
                       className="pp-tl-handle is-left"
@@ -1112,7 +1284,7 @@ const EditorTimeline = memo(function EditorTimeline({
                     className={`pp-tl-block is-sticker${selected ? " is-selected" : ""}`}
                     style={{ left: `${left}px`, width: `${width}px` }}
                     onPointerDown={(e) => {
-                      if (e.target.dataset.handle) return;
+                      if (e.target.dataset.handle || e.target.dataset.del) return;
                       startRangeBlockDrag(e, {
                         startSec: st.startSec,
                         endSec: st.endSec,
@@ -1125,6 +1297,19 @@ const EditorTimeline = memo(function EditorTimeline({
                     <span className="pp-tl-block-title">
                       {st.glyph} {st.caption || st.label}
                     </span>
+                    <button
+                      type="button"
+                      data-del="1"
+                      className="pp-tl-corner-x"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteSticker?.(st.id);
+                      }}
+                      title="Delete sticker"
+                      aria-label="Delete sticker"
+                    >
+                      <X size={9} strokeWidth={2.3} />
+                    </button>
                     <div
                       data-handle="left"
                       className="pp-tl-handle is-left"
@@ -1169,7 +1354,7 @@ const EditorTimeline = memo(function EditorTimeline({
                     )}px`,
                   }}
                   onPointerDown={(e) => {
-                    if (e.target.dataset.handle) return;
+                    if (e.target.dataset.handle || e.target.dataset.del) return;
                     startRangeBlockDrag(e, {
                       startSec: musicTrack.startSec ?? 0,
                       endSec: musicTrack.endSec ?? totalDuration,
@@ -1197,6 +1382,19 @@ const EditorTimeline = memo(function EditorTimeline({
                     {musicTrack.name}
                     {musicTrack.beats?.length ? ` (${musicTrack.beats.length} beats)` : ""}
                   </span>
+                  <button
+                    type="button"
+                    data-del="1"
+                    className="pp-tl-corner-x"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveMusic?.();
+                    }}
+                    title="Remove music / audio track"
+                    aria-label="Remove music track"
+                  >
+                    <X size={9} strokeWidth={2.3} />
+                  </button>
                   <div
                     data-handle="left"
                     className="pp-tl-handle is-left"
@@ -1225,11 +1423,11 @@ const EditorTimeline = memo(function EditorTimeline({
               ) : (
                 <button
                   type="button"
-                  className="pp-tl-empty-music"
+                  className="pp-tl-empty-music is-prominent"
                   onClick={onRequestAddMusic}
                 >
-                  <Plus size={11} aria-hidden="true" />
-                  <span>Add background music or record voiceover</span>
+                  <Upload size={12} strokeWidth={1.7} aria-hidden="true" />
+                  <span>Upload MP3 / Audio Track</span>
                 </button>
               )}
             </div>
