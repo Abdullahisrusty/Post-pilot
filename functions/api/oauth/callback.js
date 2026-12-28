@@ -1,8 +1,9 @@
 import { buildAllowedOriginsSet } from "../../lib/brand.js";
+import { invalidateUserCaches } from "../../lib/cache.js";
 import { ensureD1Schema } from "../../lib/db.js";
 import { createUserSession } from "../../lib/auth.js";
 import { encryptSecret, timingSafeEqualStr } from "../../lib/crypto.js";
-import { cleanupExpiredRows, getClientIp } from "../../lib/http.js";
+import { cleanupExpiredRows, getClientIp, sanitizeInternalRedirect } from "../../lib/http.js";
 import { logSecurityEvent } from "../../lib/logger.js";
 import { translatePlatformError } from "../../lib/oauthTokens.js";
 
@@ -13,8 +14,9 @@ function sanitizeRedirectOrigin(candidate, fallbackUrl, env) {
 }
 
 function redirectTo(origin, path, paramsObj, extraHeaders = {}) {
+  const safePath = sanitizeInternalRedirect(path, "/");
   const sp = new URLSearchParams(paramsObj);
-  const location = sp.toString() ? `${origin}${path}?${sp.toString()}` : `${origin}${path}`;
+  const location = sp.toString() ? `${origin}${safePath}?${sp.toString()}` : `${origin}${safePath}`;
   return new Response(null, {
     status: 302,
     headers: {
@@ -165,7 +167,9 @@ export async function onRequestGet({ request, env }) {
         ]);
       }
 
-      await logSecurityEvent(env, {
+      await invalidateUserCaches(env, userId);
+
+    await logSecurityEvent(env, {
         request,
         eventType: "login_success",
         userId,
@@ -353,6 +357,8 @@ export async function onRequestGet({ request, env }) {
         .bind(JSON.stringify(list), now, userId)
         .run();
     }
+
+    await invalidateUserCaches(env, userId);
 
     await logSecurityEvent(env, {
       request,

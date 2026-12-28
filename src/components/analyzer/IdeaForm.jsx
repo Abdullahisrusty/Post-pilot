@@ -108,7 +108,7 @@ export default function IdeaForm({
     {
       role: "assistant",
       content:
-        "Hey! I'm your Post Pilot Creator Assistant. Ask what's missing in your videos, compare your top vs bottom performers, or brainstorm your next video.",
+        "Hey! I'm your GritReach Creator Assistant. Ask what's missing in your videos, compare your top vs bottom performers, or brainstorm your next video.",
     },
   ]);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.32);
@@ -257,7 +257,7 @@ export default function IdeaForm({
     } catch {
       setChatMessages((prev) => [
         ...prev,
-        { role: "assistant", content: "Network issue reaching Post Pilot Assistant. Try again shortly." },
+        { role: "assistant", content: "Network issue reaching GritReach Assistant. Try again shortly." },
       ]);
     } finally {
       setChatBusy(false);
@@ -299,7 +299,7 @@ export default function IdeaForm({
               type="button"
               className="pp-flip-assistant-btn"
               onClick={() => setAssistantFlipped(true)}
-              title="Flip card to chat with the Post Pilot AI Assistant about the app, Reels, Shorts & videos"
+              title="Flip card to chat with the GritReach AI Assistant about the app, Reels, Shorts & videos"
             >
               <Bot size={12} aria-hidden="true" />
               <span>Flip · AI Assistant</span>
@@ -637,7 +637,7 @@ export default function IdeaForm({
       </div>
     </form>
 
-          {/* BACK FACE: Post Pilot AI Creator Assistant Chatbot */}
+          {/* BACK FACE: GritReach AI Creator Assistant Chatbot */}
           <div className="pp-composer pp-glass pp-composer-face is-back pp-assistant-card">
             <div className="pp-assistant-head">
               <div className="pp-assistant-title-row">
@@ -645,7 +645,7 @@ export default function IdeaForm({
                   <Sparkles size={14} />
                 </span>
                 <div>
-                  <h2 className="pp-assistant-title">Post Pilot AI Assistant</h2>
+                  <h2 className="pp-assistant-title">GritReach AI Assistant</h2>
                   <p className="pp-assistant-sub">
                     {assistantContextLabel ||
                       (authUser && connectedPlatforms.length > 0
@@ -717,7 +717,7 @@ export default function IdeaForm({
               <input
                 type="text"
                 className="pp-input"
-                placeholder="Ask anything about Post Pilot, hooks, Reels, editing..."
+                placeholder="Ask anything about GritReach, hooks, Reels, editing..."
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 onKeyDown={(e) => {

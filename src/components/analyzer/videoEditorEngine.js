@@ -2148,7 +2148,7 @@ async function exportAsGif({
     gif.finish();
     const bytes = gif.bytes();
     const blob = new Blob([bytes], { type: "image/gif" });
-    const filename = `postpilot-edit-${Date.now()}.gif`;
+    const filename = `gritreach-edit-${Date.now()}.gif`;
     const file = new File([blob], filename, { type: "image/gif" });
     const url = URL.createObjectURL(blob);
     onProgress?.(100);
@@ -2558,7 +2558,7 @@ async function exportAsWebCodecsMp4({
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: "video/mp4" });
-    const filename = `postpilot-edit-${Date.now()}.mp4`;
+    const filename = `gritreach-edit-${Date.now()}.mp4`;
     const file = new File([blob], filename, { type: "video/mp4" });
     const url = URL.createObjectURL(blob);
     onProgress?.(100);
@@ -2836,7 +2836,7 @@ export async function exportEditedProject({
       cleanup();
       const finalType = mimeType || chunks[0]?.type || "video/webm";
       const blob = new Blob(chunks, { type: finalType });
-      const filename = `postpilot-edit-${Date.now()}.${ext}`;
+      const filename = `gritreach-edit-${Date.now()}.${ext}`;
       const file = new File([blob], filename, { type: finalType });
       const url = URL.createObjectURL(blob);
       resolve({

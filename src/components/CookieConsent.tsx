@@ -11,7 +11,11 @@ import {
  * reopened from the footer ("Cookie settings").
  */
 export default function CookieConsent() {
-  const [open, setOpen] = useState(() => getCookieConsent() === null);
+  const [open, setOpen] = useState(() => {
+    const p = typeof window !== "undefined" ? window.location.pathname : "";
+    if (p === "/" || p === "/get-started") return false;
+    return getCookieConsent() === null;
+  });
   const [showDetails, setShowDetails] = useState(false);
   const [embeds, setEmbeds] = useState(() => getCookieConsent()?.embeds ?? false);
 

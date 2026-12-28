@@ -206,7 +206,7 @@ export default function SafeZonePreviewModal({ isOpen, clip, igHandle, onClose }
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const baseName = (clip.name || "postpilot").replace(/\.[^.]+$/, "");
+      const baseName = (clip.name || "gritreach").replace(/\.[^.]+$/, "");
       a.href = url;
       a.download = `${baseName}-cover-1080x1920.png`;
       a.click();

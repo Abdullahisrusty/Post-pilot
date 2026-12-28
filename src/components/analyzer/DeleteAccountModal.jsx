@@ -68,7 +68,7 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
 
         <form onSubmit={handleDelete} className="pp-delete-acct-form">
           <p className="pp-modal-desc">
-            This permanently deletes your Post Pilot cloud account (<strong>{authUser.email}</strong>).
+            This permanently deletes your GritReach cloud account (<strong>{authUser.email}</strong>).
           </p>
 
           <ul className="pp-delete-acct-list">

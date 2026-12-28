@@ -122,7 +122,7 @@ export async function getSessionUser(request, env) {
     const tokenHash = await sha256Hex(rawToken);
     const nowSec = Math.floor(Date.now() / 1000);
     const row = await env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.plan, u.plan_status, u.age_confirmed_18_plus, u.consent_version, u.consented_at, u.created_at, s.expires_at
+      `SELECT u.id, u.email, u.name, u.plan, u.plan_status, u.plan_provider, u.plan_renews_at, u.cancel_at_period_end, u.canceled_at, u.age_confirmed_18_plus, u.consent_version, u.consented_at, u.created_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -142,6 +142,10 @@ export async function getSessionUser(request, env) {
       name: row.name,
       plan: row.plan || "free",
       planStatus: row.plan_status || "active",
+      planProvider: row.plan_provider || null,
+      planRenewsAt: row.plan_renews_at || null,
+      cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+      canceledAt: row.canceled_at || null,
       ageConfirmed18Plus: Boolean(row.age_confirmed_18_plus),
       consentVersion: row.consent_version || null,
       consentedAt: row.consented_at || null,

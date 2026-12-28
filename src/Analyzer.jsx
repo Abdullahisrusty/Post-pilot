@@ -35,6 +35,7 @@ import AgeConsentModal from "./components/analyzer/AgeConsentModal.jsx";
 import DeleteAccountModal from "./components/analyzer/DeleteAccountModal.jsx";
 import { clearEditorDraft } from "./components/analyzer/editorStorage.js";
 import LegalFooter from "./components/LegalFooter";
+import { clearClientQueryCache } from "./lib/queryCache";
 import ProjectsView from "./components/analyzer/ProjectsView.jsx";
 import BackgroundWatermark from "./components/analyzer/BackgroundWatermark.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -255,6 +256,7 @@ export default function Analyzer() {
   const [platformConnections, setPlatformConnections] = useState([]);
   const [cloudReady, setCloudReady] = useState(false);
   const [editorMounted, setEditorMounted] = useState(false);
+  const [mobileEditorFullscreen, setMobileEditorFullscreen] = useState(false);
 
   const textareaRef = useRef(null);
   const clipUrlRef = useRef(null);
@@ -835,7 +837,7 @@ export default function Analyzer() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `postpilot-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `gritreach-workspace-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast("Workspace JSON exported");
@@ -885,13 +887,16 @@ export default function Analyzer() {
     setPublishTarget({ file: null, title: activeProject?.title || "", caption: "" });
   }
 
+  const isMobileEditsActive = activeView === "editor" && mobileEditorFullscreen;
+
   return (
-    <div className="pp-page">
+    <div className={`pp-page${isMobileEditsActive ? " is-mobile-edits-fullscreen" : ""}`}>
       <BackgroundWatermark
         handle={igProfile?.handle}
         niche={niche || settings.defaultNiche}
       />
       <div className={`pp-container${activeView === "editor" ? " is-editor-wide" : ""}`}>
+        {!isMobileEditsActive && (
         <header className="pp-header">
           <Link
             to="/"
@@ -970,9 +975,11 @@ export default function Analyzer() {
             </button>
           </div>
         </header>
+        )}
 
         <div className="pp-workspace-shell">
           {/* Left Sidebar with 3D Pop-Out Hover Effects */}
+          {!isMobileEditsActive && (
           <aside className="pp-sidebar" aria-label="Workspace navigation">
             {[
               { id: "analyzer", label: "Check Idea", sub: "Free test", icon: Wand2, free: true, tip: "Free — check your idea before posting" },
@@ -987,12 +994,20 @@ export default function Analyzer() {
               const Icon = item.icon;
               const locked = !item.free && !authUser;
               const isActive = activeView === item.id;
+              const prefetchEditor =
+                item.id === "editor"
+                  ? () => {
+                      import("./components/analyzer/VideoEditorView.jsx").catch(() => {});
+                    }
+                  : undefined;
               return (
                 <button
                   key={item.id}
                   type="button"
                   style={{ "--side-i": idx }}
                   className={`pp-side-btn${isActive ? " is-active" : ""}${locked ? " is-locked" : ""}`}
+                  onMouseEnter={prefetchEditor}
+                  onFocus={prefetchEditor}
                   onClick={() => navigateView(item.id)}
                   title={locked ? `${item.tip} (Sign in required)` : item.tip}
                 >
@@ -1012,13 +1027,15 @@ export default function Analyzer() {
               );
             })}
           </aside>
+          )}
 
           <main className="pp-workspace-main">
             {/* Clean, Self-Explanatory Quick Actions Bar */}
+            {!isMobileEditsActive && (
             <div className="pp-window-quickbar" role="toolbar" aria-label="Quick workspace actions">
               <button
                 type="button"
-                className="pp-quickbar-btn is-primary"
+                className={`pp-quickbar-btn is-publish${publishTarget ? " is-active" : ""}`}
                 onClick={handleOpenPublishQuickAction}
               >
                 <Send size={13} aria-hidden="true" />
@@ -1026,7 +1043,10 @@ export default function Analyzer() {
               </button>
               <button
                 type="button"
-                className={`pp-quickbar-btn${activeView === "editor" ? " is-active" : ""}`}
+                className={`pp-quickbar-btn is-mobile-dup${activeView === "editor" ? " is-active" : ""}`}
+                onMouseEnter={() => {
+                  import("./components/analyzer/VideoEditorView.jsx").catch(() => {});
+                }}
                 onClick={() => navigateView("editor")}
               >
                 <SlidersHorizontal size={13} aria-hidden="true" />
@@ -1034,7 +1054,7 @@ export default function Analyzer() {
               </button>
               <button
                 type="button"
-                className={`pp-quickbar-btn${activeView === "projects" ? " is-active" : ""}`}
+                className={`pp-quickbar-btn is-mobile-dup${activeView === "projects" ? " is-active" : ""}`}
                 onClick={() => navigateView("projects")}
               >
                 <FolderKanban size={13} aria-hidden="true" />
@@ -1042,6 +1062,7 @@ export default function Analyzer() {
                 {projects.length > 0 && <span className="pp-nav-count">{projects.length}</span>}
               </button>
             </div>
+            )}
 
             <div key={activeView} className="pp-view-transition">
           {activeView === "connect" ? (
@@ -1052,7 +1073,7 @@ export default function Analyzer() {
               onSyncAuth={syncSessionFromServer}
               onOpenAuth={(reasonMsg) => {
                 setAuthReason(
-                  reasonMsg || "Sign in to your Post Pilot account first to connect your YouTube channel."
+                  reasonMsg || "Sign in to your GritReach account first to connect your YouTube channel."
                 );
                 setAuthOpen(true);
               }}
@@ -1264,6 +1285,7 @@ export default function Analyzer() {
                       initialFile={editorFile}
                       externalEditorMode={editorSubView}
                       onChangeEditorMode={handleChangeEditorSubView}
+                      onMobileFullscreenChange={setMobileEditorFullscreen}
                       onUnsavedChange={setEditorDirty}
                       maxExportResolution={planPolicy?.maxExportResolution || "1080p"}
                       onClearInitialFile={() => setEditorFile(null)}
@@ -1306,6 +1328,7 @@ export default function Analyzer() {
           }).catch(() => {});
           setAuthUser(null);
           setPlatformConnections([]);
+          clearClientQueryCache();
           showToast("Signed out of Cloud Sync");
         }}
         igProfile={igProfile}
@@ -1340,6 +1363,7 @@ export default function Analyzer() {
           }).catch(() => {});
           setAuthUser(null);
           setPlatformConnections([]);
+          clearClientQueryCache();
           showToast("Signed out — parental consent required under 18");
         }}
       />
@@ -1356,6 +1380,7 @@ export default function Analyzer() {
           setHistory([]);
           setIgProfile(null);
           setEditorMounted(false);
+          clearClientQueryCache();
           await clearEditorDraft();
           try {
             localStorage.removeItem(PROJECTS_STORAGE_KEY);
@@ -1406,7 +1431,17 @@ export default function Analyzer() {
           <PricingModal
             isOpen={pricingOpen}
             selectedPlanId={settings.selectedPlanId || "free"}
-            onSelectPlan={(planId) => updateSettings({ selectedPlanId: planId })}
+            authUser={authUser}
+            onPlanUpdated={(data) => {
+              if (data?.cancelAtPeriodEnd) {
+                setAuthUser((prev) =>
+                  prev
+                    ? { ...prev, cancelAtPeriodEnd: true, canceledAt: data.canceledAt || prev.canceledAt }
+                    : prev
+                );
+                showToast("Subscription renewal canceled");
+              }
+            }}
             onClose={() => setPricingOpen(false)}
           />
         </Suspense>

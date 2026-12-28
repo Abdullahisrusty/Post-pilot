@@ -250,7 +250,7 @@ function LinkAccountModal({
         {!authUser || oauthState.requiresSignIn ? (
           <div className="pp-modal-form" style={{ marginTop: 12 }}>
             <p className="pp-modal-desc" style={{ margin: 0 }}>
-              Sign in to your Post Pilot account first to connect your <strong>{app.name}</strong>{" "}
+              Sign in to your GritReach account first to connect your <strong>{app.name}</strong>{" "}
               channel.
             </p>
             <div className="pp-modal-actions">
@@ -263,12 +263,12 @@ function LinkAccountModal({
                 onClick={() => {
                   onClose();
                   onOpenAuth?.(
-                    `Sign in to your Post Pilot account first to connect your ${app.name} channel.`
+                    `Sign in to your GritReach account first to connect your ${app.name} channel.`
                   );
                 }}
               >
                 <LogIn size={14} />
-                <span>Sign In to Post Pilot</span>
+                <span>Sign In to GritReach</span>
               </button>
             </div>
           </div>
@@ -569,7 +569,7 @@ export default function ConnectAccountsView({
         <div>
           <h1 className="pp-title">Connect your accounts.</h1>
           <p className="pp-subtitle">
-            Pull a string down from the Post Pilot logo to connect your YouTube channel, Instagram,
+            Pull a string down from the GritReach logo to connect your YouTube channel, Instagram,
             or Facebook Page.
           </p>
         </div>
@@ -649,7 +649,7 @@ export default function ConnectAccountsView({
               <span className="pp-rig-anchor-mark">
                 <PostPilotLogo size={17} />
               </span>
-              <span className="pp-connect-logo-title">Post Pilot</span>
+              <span className="pp-connect-logo-title">GritReach</span>
             </div>
 
             <button
@@ -658,7 +658,7 @@ export default function ConnectAccountsView({
               className={`pp-cord-port${dragState ? " is-dragging" : ""}`}
               onPointerDown={handleStartDrag}
               title="Drag string down to an app below"
-              aria-label="Pull string from Post Pilot logo to connect an app"
+              aria-label="Pull string from GritReach logo to connect an app"
             >
               <Plug size={12} aria-hidden="true" />
               <span>{dragState ? "Drop onto an app…" : "Pull string to connect"}</span>

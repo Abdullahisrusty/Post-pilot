@@ -1,7 +1,7 @@
 // Flip CUSTOM_DOMAIN to "gritreach.com" once the custom domain is purchased & DNS verified.
 const CUSTOM_DOMAIN = "";
 
-export const BRAND_NAME = "Post Pilot";
+export const BRAND_NAME = "GritReach";
 export const BRAND_TAGLINE = "Know before you post.";
 export const PAGES_PREVIEW_ORIGIN = "https://post-pilot-3vm.pages.dev";
 export const SITE_DOMAIN = CUSTOM_DOMAIN || "post-pilot-3vm.pages.dev";

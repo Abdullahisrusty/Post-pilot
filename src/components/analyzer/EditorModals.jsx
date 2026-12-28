@@ -8,10 +8,12 @@ import {
   Keyboard,
   Loader2,
   Mic,
+  Plus,
   Scissors,
   Snowflake,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { formatDuration } from "./videoUtils.js";
@@ -46,8 +48,10 @@ export function CommandBarModal({
   onRunCommand,
   onConfirmPlan,
   onCancelPlan,
+  onAttachMedia,
 }) {
   const [prompt, setPrompt] = useState("");
+  const [attachOpen, setAttachOpen] = useState(false);
   if (!isOpen) return null;
 
   const submit = (text) => {
@@ -62,19 +66,63 @@ export function CommandBarModal({
       className="pp-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Edit with AI"
+      aria-label="Tweak with AI"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className="pp-modal pp-command-modal">
         <div className="pp-command-input-row">
-          <Sparkles size={16} className="pp-card-icon" />
+          {onAttachMedia && (
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className="pp-icon-btn"
+                onClick={() => setAttachOpen((v) => !v)}
+                aria-label="Attach clip or audio"
+                title="Attach clip or audio"
+                style={{ minWidth: 36, minHeight: 36, borderRadius: "999px" }}
+              >
+                <Plus size={15} />
+              </button>
+              {attachOpen && (
+                <div
+                  className="pp-gemini-plus-menu"
+                  style={{ bottom: "calc(100% + 8px)", left: 0 }}
+                >
+                  <button
+                    type="button"
+                    className="pp-gemini-menu-item"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      onClose();
+                      onAttachMedia("video");
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>Add video or image</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-gemini-menu-item"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      onClose();
+                      onAttachMedia("music");
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>Add audio track</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <input
             type="text"
             autoFocus
-            className="pp-command-input"
-            placeholder='Tell Post Pilot how to edit… (e.g. "Make this a 9:16 Short with bold yellow captions")'
+            className="pp-command-input pp-tweak-input"
+            placeholder="Tweak your edit"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -179,7 +227,7 @@ export function BranchesModal({
           <input
             type="text"
             className="pp-input pp-input-xs"
-            placeholder="Version name (e.g. Fast Hook Cut)"
+            placeholder="Version name"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />

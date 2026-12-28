@@ -27,10 +27,10 @@ const REPLY_SCHEMA = {
   },
 };
 
-const BASE_SYSTEM_PROMPT = `You are the Post Pilot Creator Assistant — a concise, practical, channel-aware AI strategist inside Post Pilot.
+const BASE_SYSTEM_PROMPT = `You are the GritReach Creator Assistant — a concise, practical, channel-aware AI strategist inside GritReach.
 
 YOUR SCOPE (STAY FOCUSED):
-1. Post Pilot workflow:
+1. GritReach workflow:
    - Check Idea: live YouTube outlier analysis, market saturation, engagement curve, and A/B hook tests.
    - AI Edit & Timeline: drop raw clips/images/music for AI-directed cuts or tweak on the multi-track timeline.
    - Clip Videos: upload long VODs, paste YouTube URLs, or paste timestamps/.srt/.vtt transcripts to extract short clips.
@@ -223,7 +223,7 @@ export async function onRequestPost({ request, env }) {
     .filter((m) => m.content.length > 0);
 
   if (cleaned.length === 0) {
-    return jsonResponse({ error: "Ask a question about Post Pilot or video creation." }, 400);
+    return jsonResponse({ error: "Ask a question about GritReach or video creation." }, 400);
   }
 
   const channelCtx = await buildCompactChannelContext(env, ent.user);

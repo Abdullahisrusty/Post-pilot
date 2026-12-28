@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowUp,
   Check,
+  ChevronRight,
   Film,
   Image as ImageIcon,
   Layers,
   Loader2,
   Music,
+  Plus,
   RefreshCw,
   Sparkles,
   Sticker,
-  Upload,
-  Wand2,
+  Video,
   X,
 } from "lucide-react";
 import { transcribeVideoAssetsWithCache } from "./audioStitcher.js";
@@ -23,40 +25,12 @@ import { formatDuration } from "./videoUtils.js";
 const MAX_VIDEOS = 8;
 const MAX_IMAGES = 16;
 
-const EDIT_RECIPES = [
-  {
-    id: "viral-short",
-    label: "Viral Short (9:16)",
-    desc: "Fast hook first, pauses trimmed, bold Shorts captions",
-  },
-  {
-    id: "clean-youtube",
-    label: "Clean YouTube (16:9)",
-    desc: "Crisp 16:9 cut, smooth dissolves, minimal studio captions",
-  },
-  {
-    id: "meme-commentary",
-    label: "Fast Commentary / Meme",
-    desc: "Punchy pace, pill captions, expressive overlays & stickers",
-  },
-  {
-    id: "talking-head",
-    label: "Talking Head / Podcast",
-    desc: "Tight dialogue flow, editorial captions, soft background music",
-  },
-];
-
-const QUICK_CHIPS = [
-  "Under 30s",
-  "Under 60s",
-  "Keep full length",
-  "Bold yellow captions",
-  "Minimal captions",
-  "No captions",
-  "Add music low",
-  "Use my stickers",
-  "Cinematic look",
-  "Blur background",
+const STYLE_OPTIONS = [
+  { id: "auto", label: "Auto" },
+  { id: "viral-short", label: "Viral Short (9:16)" },
+  { id: "clean-youtube", label: "Clean YouTube (16:9)" },
+  { id: "meme-commentary", label: "Fast Commentary" },
+  { id: "talking-head", label: "Talking Head" },
 ];
 
 // Minimalist monochrome SVG vector stickers (rendered to transparent PNG data when added)
@@ -103,25 +77,35 @@ export default function AiAutoEditPanel({
   loadedClips = [],
   loadedMediaLayers = [],
   loadedMusicTrack = null,
+  variant = "light",
   onTrackUrls,
   onApplyBuiltState,
   onSwitchToTimeline,
   pushToast,
 }) {
-  const fileInputRef = useRef(null);
+  const mediaInputRef = useRef(null);
+  const audioInputRef = useRef(null);
+  const textareaRef = useRef(null);
+  const menuWrapRef = useRef(null);
+  const streamEndRef = useRef(null);
   const ownedUrlsRef = useRef(new Set());
   const mountedRef = useRef(true);
 
   const [videoAssets, setVideoAssets] = useState([]);
   const [imageAssets, setImageAssets] = useState([]);
   const [musicAsset, setMusicAsset] = useState(null);
-  const [recipeId, setRecipeId] = useState("viral-short");
+  const [recipeId, setRecipeId] = useState("auto");
   const [prompt, setPrompt] = useState("");
   const [dragOver, setDragOver] = useState(false);
 
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [plusSubMenu, setPlusSubMenu] = useState(""); // '' | 'beats' | 'stickers'
+  const [editingChipId, setEditingChipId] = useState("");
+  const [historyItems, setHistoryItems] = useState([]);
+
   const [loadingAssets, setLoadingAssets] = useState(false);
   const [loadingBeatId, setLoadingBeatId] = useState("");
-  const [buildStepIdx, setBuildStepIdx] = useState(-1); // -1 idle, 0 decode, 1 listen, 2 plan
+  const [buildStepIdx, setBuildStepIdx] = useState(-1); // -1 idle, 0 prepare, 1 listen, 2 plan
   const [buildStepNote, setBuildStepNote] = useState("");
   const [planResult, setPlanResult] = useState(null);
   const [cachedTranscripts, setCachedTranscripts] = useState(() => new Map());
@@ -133,8 +117,29 @@ export default function AiAutoEditPanel({
     };
   }, []);
 
+  useEffect(() => {
+    if (!plusMenuOpen) return undefined;
+    const onOutside = (e) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target)) {
+        setPlusMenuOpen(false);
+        setPlusSubMenu("");
+      }
+    };
+    window.addEventListener("pointerdown", onOutside);
+    return () => window.removeEventListener("pointerdown", onOutside);
+  }, [plusMenuOpen]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(120, Math.max(40, el.scrollHeight))}px`;
+  }, [prompt]);
+
   const hasLoadedTimelineMedia =
     loadedClips.length > 0 || loadedMediaLayers.length > 0 || Boolean(loadedMusicTrack);
+  const hasAttachments = videoAssets.length > 0 || imageAssets.length > 0 || Boolean(musicAsset);
+  const canSend = (hasAttachments || prompt.trim().length > 0) && buildStepIdx < 0;
 
   function importLoadedMedia() {
     const nextVids = [];
@@ -186,7 +191,10 @@ export default function AiAutoEditPanel({
     setImageAssets(nextImgs);
     if (loadedMusicTrack) setMusicAsset(loadedMusicTrack);
     setPlanResult(null);
-    pushToast?.("Loaded project media into AI Edit", "info");
+    setPlusMenuOpen(false);
+    setPlusSubMenu("");
+    pushToast?.("Loaded project media", "info");
+    return { nextVids, nextImgs };
   }
 
   async function ingestFiles(fileList) {
@@ -283,6 +291,8 @@ export default function AiAutoEditPanel({
       pushToast?.(`Max ${MAX_IMAGES} images per AI Edit batch.`, "info");
       return;
     }
+    setPlusMenuOpen(false);
+    setPlusSubMenu("");
     setLoadingAssets(true);
     try {
       const file = await renderMonoStickerToFile(sticker);
@@ -309,6 +319,8 @@ export default function AiAutoEditPanel({
   }
 
   async function pickBuiltInBeat(disc) {
+    setPlusMenuOpen(false);
+    setPlusSubMenu("");
     setLoadingBeatId(disc.id);
     try {
       const wavFile = await renderBeatDiscToFile(disc.id);
@@ -330,29 +342,67 @@ export default function AiAutoEditPanel({
     }
   }
 
-  function appendPromptChip(chip) {
-    setPrompt((prev) => {
-      const trimmed = prev.trim();
-      if (!trimmed) return chip;
-      if (trimmed.toLowerCase().includes(chip.toLowerCase())) return prev;
-      return `${trimmed}, ${chip}`.slice(0, 800);
-    });
+  function resolveEffectiveRecipe(activeVids) {
+    if (recipeId !== "auto") return recipeId;
+    const firstVid = activeVids[0];
+    if (firstVid && firstVid.width > firstVid.height) {
+      return "clean-youtube";
+    }
+    return "viral-short";
   }
 
-  async function runBuildPlan() {
-    if (videoAssets.length === 0 && imageAssets.length === 0) {
-      pushToast?.("Add at least one video or image first.", "error");
+  async function runBuildPlan(isReplan = false) {
+    let activeVideos = videoAssets;
+    let activeImages = imageAssets;
+    let activeMusic = musicAsset;
+
+    if (activeVideos.length === 0 && activeImages.length === 0) {
+      if (hasLoadedTimelineMedia) {
+        const imported = importLoadedMedia();
+        activeVideos = imported.nextVids;
+        activeImages = imported.nextImgs;
+        if (!activeMusic && loadedMusicTrack) activeMusic = loadedMusicTrack;
+      }
+    }
+
+    if (activeVideos.length === 0 && activeImages.length === 0) {
+      setPlusMenuOpen(true);
+      pushToast?.("Attach a video or image with + first.", "info");
       return;
     }
 
+    const instructionText = prompt.trim();
+    const styleLabel = STYLE_OPTIONS.find((s) => s.id === recipeId)?.label || "Auto";
+    if (!isReplan) {
+      const assetSummary = [
+        activeVideos.length ? `${activeVideos.length} video${activeVideos.length > 1 ? "s" : ""}` : "",
+        activeImages.length ? `${activeImages.length} image${activeImages.length > 1 ? "s" : ""}` : "",
+        activeMusic ? activeMusic.name : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      setHistoryItems((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}`,
+          styleLabel,
+          assetSummary,
+          text: instructionText || "Cut pauses, lead with the strongest hook, and sync captions.",
+        },
+      ]);
+      window.setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: "smooth" }), 40);
+    }
+
+    const effectiveRecipe = resolveEffectiveRecipe(activeVideos);
     setBuildStepIdx(0);
-    setBuildStepNote("Checking media & transcript cache...");
+    setBuildStepNote("Preparing audio & media...");
 
     try {
       let tMap = cachedTranscripts;
-      if (videoAssets.some((v) => v.file)) {
+      if (activeVideos.some((v) => v.file)) {
         setBuildStepIdx(1);
-        tMap = await transcribeVideoAssetsWithCache(videoAssets, {
+        tMap = await transcribeVideoAssetsWithCache(activeVideos, {
           onProgress: (msg) => setBuildStepNote(msg),
         });
         if (!mountedRef.current) return;
@@ -360,9 +410,9 @@ export default function AiAutoEditPanel({
       }
 
       setBuildStepIdx(2);
-      setBuildStepNote("Planning cuts, framing, captions & music...");
+      setBuildStepNote("Planning cuts, framing & captions...");
 
-      const compactVideos = videoAssets.map((v) => {
+      const compactVideos = activeVideos.map((v) => {
         const t = tMap.get(v.id);
         return {
           id: v.id,
@@ -376,7 +426,7 @@ export default function AiAutoEditPanel({
         };
       });
 
-      const compactImages = imageAssets.map((img) => ({
+      const compactImages = activeImages.map((img) => ({
         id: img.id,
         name: img.name,
         label: img.label,
@@ -391,14 +441,15 @@ export default function AiAutoEditPanel({
       try {
         const res = await fetch("/api/ai-edit-plan", {
           method: "POST",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            recipeId,
-            prompt,
+            recipeId: effectiveRecipe,
+            prompt: instructionText,
             videos: compactVideos,
             images: compactImages,
-            music: musicAsset
-              ? { name: musicAsset.name, durationSec: musicAsset.duration || 30 }
+            music: activeMusic
+              ? { name: activeMusic.name, durationSec: activeMusic.duration || 30 }
               : null,
           }),
         });
@@ -406,7 +457,7 @@ export default function AiAutoEditPanel({
           const data = await res.json();
           if (data?.plan && !data.fallbackToLocal) {
             finalPlan = data.plan;
-            modeLabel = `AI Director (${data.modelUsed || "Groq"})`;
+            modeLabel = `GritReach AI (${data.modelUsed || "Director"})`;
           }
         }
       } catch {
@@ -415,19 +466,19 @@ export default function AiAutoEditPanel({
 
       if (!finalPlan) {
         finalPlan = buildLocalAutoEditPlan({
-          recipeId,
-          prompt,
+          recipeId: effectiveRecipe,
+          prompt: instructionText,
           videos: compactVideos,
           images: compactImages,
-          hasMusic: Boolean(musicAsset),
+          hasMusic: Boolean(activeMusic),
         });
       }
 
       const builtState = buildTimelineStateFromPlan(finalPlan, {
-        videoAssets,
-        imageAssets,
+        videoAssets: activeVideos,
+        imageAssets: activeImages,
         transcriptsById: tMap,
-        musicTrack: musicAsset,
+        musicTrack: activeMusic,
       });
 
       if (!mountedRef.current) return;
@@ -436,6 +487,8 @@ export default function AiAutoEditPanel({
         builtState,
         modeLabel,
       });
+      if (!isReplan) setPrompt("");
+      window.setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
     } catch (err) {
       pushToast?.(err?.message || "Could not build edit plan.", "error");
     } finally {
@@ -446,395 +499,523 @@ export default function AiAutoEditPanel({
     }
   }
 
+  function handleComposerKeyDown(e) {
+    const isCoarseMobile =
+      typeof window !== "undefined" &&
+      (window.innerWidth <= 768 || window.matchMedia?.("(pointer: coarse)")?.matches);
+    if (e.key === "Enter" && !e.shiftKey && !isCoarseMobile) {
+      e.preventDefault();
+      if (canSend) runBuildPlan(false);
+    }
+  }
+
+  const editingVideo = videoAssets.find((v) => v.id === editingChipId);
+  const editingImage = imageAssets.find((i) => i.id === editingChipId);
+  const showActiveFeed = historyItems.length > 0 || buildStepIdx >= 0 || Boolean(planResult);
+
   return (
-    <div className="pp-ai-edit-shell">
-      <div className="pp-ai-edit-grid">
-        {/* LEFT COLUMN: ASSETS + RECIPES + DIRECTION */}
-        <div className="pp-ai-edit-main">
-          <div
-            className={`pp-ai-dropzone${dragOver ? " is-over" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              ingestFiles(e.dataTransfer?.files);
-            }}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="video/*,image/png,image/jpeg,image/webp,audio/*,.mp3,.wav,.m4a"
-              className="pp-sr-only"
-              onChange={(e) => {
-                ingestFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <div className="pp-ai-dropzone-head">
-              <div>
-                <strong>1. Drop Raw Clips, Images &amp; Music</strong>
-                <span>Up to 8 videos, 16 images/stickers, 1 optional track</span>
-              </div>
-              <div className="pp-editor-clip-btns">
-                {hasLoadedTimelineMedia && (
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-xs"
-                    onClick={importLoadedMedia}
-                  >
-                    <Layers size={12} />
-                    <span>Use loaded media</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="pp-btn-primary pp-btn-sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={loadingAssets}
-                >
-                  {loadingAssets ? <Loader2 size={13} className="pp-spin" /> : <Upload size={13} />}
-                  <span>Add Files</span>
-                </button>
-              </div>
-            </div>
+    <div
+      className={`pp-gemini-edit-shell${variant === "dark" ? " is-dark-surface" : ""}${
+        dragOver ? " is-over" : ""
+      }`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        ingestFiles(e.dataTransfer?.files);
+      }}
+    >
+      {/* Hidden native inputs triggered directly inside tap handlers for iOS/Android compatibility */}
+      <input
+        ref={mediaInputRef}
+        type="file"
+        multiple
+        accept="video/*,image/png,image/jpeg,image/webp,image/gif"
+        className="pp-sr-only"
+        onChange={(e) => {
+          ingestFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={audioInputRef}
+        type="file"
+        accept="audio/mpeg,audio/wav,audio/m4a,audio/aac,audio/ogg,audio/*"
+        className="pp-sr-only"
+        onChange={(e) => {
+          ingestFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
 
-            {(videoAssets.length > 0 || imageAssets.length > 0 || musicAsset) && (
-              <div className="pp-ai-asset-chips">
-                {videoAssets.map((v) => (
-                  <div key={v.id} className="pp-ai-asset-chip">
-                    <div className="pp-ai-asset-thumb">
-                      {v.thumbnailUrl ? (
-                        <img src={v.thumbnailUrl} alt="" />
-                      ) : (
-                        <Film size={14} />
-                      )}
-                    </div>
-                    <div className="pp-ai-asset-meta">
-                      <strong>{v.name}</strong>
-                      <span>{formatDuration(v.duration)}</span>
-                      <input
-                        type="text"
-                        placeholder="Tag (intro, b-roll...)"
-                        value={v.label || ""}
-                        maxLength={40}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setVideoAssets((prev) =>
-                            prev.map((x) => (x.id === v.id ? { ...x, label: val } : x))
-                          );
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="pp-corner-x"
-                      onClick={() =>
-                        setVideoAssets((prev) => prev.filter((x) => x.id !== v.id))
-                      }
-                      aria-label={`Remove ${v.name}`}
-                    >
-                      <X size={10} strokeWidth={2.4} />
-                    </button>
-                  </div>
-                ))}
-
-                {imageAssets.map((img) => (
-                  <div key={img.id} className="pp-ai-asset-chip">
-                    <div className="pp-ai-asset-thumb">
-                      {img.objectUrl ? (
-                        <img src={img.objectUrl} alt="" />
-                      ) : (
-                        <ImageIcon size={14} />
-                      )}
-                    </div>
-                    <div className="pp-ai-asset-meta">
-                      <strong>{img.name}</strong>
-                      <div className="pp-pill-group">
-                        {["auto", "overlay", "background", "slide"].map((roleOpt) => (
-                          <button
-                            key={roleOpt}
-                            type="button"
-                            className={`pp-view-pill${
-                              (img.intendedRole || "auto") === roleOpt ? " is-active" : ""
-                            }`}
-                            onClick={() =>
-                              setImageAssets((prev) =>
-                                prev.map((x) =>
-                                  x.id === img.id ? { ...x, intendedRole: roleOpt } : x
-                                )
-                              )
-                            }
-                          >
-                            {roleOpt}
-                          </button>
-                        ))}
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Tag (logo, reaction...)"
-                        value={img.label || ""}
-                        maxLength={40}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setImageAssets((prev) =>
-                            prev.map((x) => (x.id === img.id ? { ...x, label: val } : x))
-                          );
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="pp-corner-x"
-                      onClick={() =>
-                        setImageAssets((prev) => prev.filter((x) => x.id !== img.id))
-                      }
-                      aria-label={`Remove ${img.name}`}
-                    >
-                      <X size={10} strokeWidth={2.4} />
-                    </button>
-                  </div>
-                ))}
-
-                {musicAsset && (
-                  <div className="pp-ai-asset-chip is-music">
-                    <div className="pp-ai-asset-thumb">
-                      <Music size={14} />
-                    </div>
-                    <div className="pp-ai-asset-meta">
-                      <strong>{musicAsset.name}</strong>
-                      <span>{formatDuration(musicAsset.duration)} · Music</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="pp-corner-x"
-                      onClick={() => setMusicAsset(null)}
-                      aria-label={`Remove ${musicAsset.name}`}
-                    >
-                      <X size={10} strokeWidth={2.4} />
-                    </button>
+      {/* CLEAN OPEN UPPER AREA */}
+      <div className="pp-gemini-stage">
+        {!showActiveFeed ? (
+          <div className="pp-gemini-empty">
+            <h2 className="pp-gemini-heading">GritReach AI Edit</h2>
+            <p className="pp-gemini-sub">
+              Add clips, audio, or images and say how to cut them.
+            </p>
+            {onSwitchToTimeline && (
+              <button
+                type="button"
+                className="pp-gemini-blank-link"
+                onClick={onSwitchToTimeline}
+              >
+                Open blank timeline
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="pp-gemini-feed">
+            {historyItems.map((item) => (
+              <div key={item.id} className="pp-gemini-user-bubble">
+                {item.assetSummary && (
+                  <div className="pp-gemini-bubble-meta">
+                    <span>{item.assetSummary}</span>
+                    <span>· {item.styleLabel}</span>
                   </div>
                 )}
+                <p>{item.text}</p>
+              </div>
+            ))}
+
+            {buildStepIdx >= 0 && (
+              <div className="pp-gemini-progress-card" role="status">
+                <div className="pp-gemini-progress-head">
+                  <Loader2 size={14} className="pp-spin" />
+                  <span>{buildStepNote || "Building your cut..."}</span>
+                </div>
+                <div className="pp-ai-steps-strip">
+                  {["1. Prepare audio", "2. Listen & cache words", "3. Plan timeline"].map(
+                    (label, idx) => (
+                      <span
+                        key={label}
+                        className={`pp-ai-step-pill${
+                          idx === buildStepIdx
+                            ? " is-current"
+                            : idx < buildStepIdx
+                              ? " is-done"
+                              : ""
+                        }`}
+                      >
+                        {label}
+                      </span>
+                    )
+                  )}
+                </div>
               </div>
             )}
 
-            <div className="pp-ai-extras-bar">
-              <div className="pp-ai-extra-group">
-                <span className="pp-label">
-                  <Sticker size={11} /> Quick Stickers
-                </span>
-                <div className="pp-pill-group">
-                  {MONO_STICKERS.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      className="pp-view-pill"
-                      onClick={() => addBuiltInSticker(st)}
-                    >
-                      + {st.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="pp-ai-extra-group">
-                <span className="pp-label">
-                  <Music size={11} /> Built-in Beats
-                </span>
-                <div className="pp-pill-group">
-                  {BEAT_CD_DISCS.map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      className={`pp-view-pill${
-                        musicAsset?.name?.includes(d.title) ? " is-active" : ""
-                      }`}
-                      disabled={Boolean(loadingBeatId)}
-                      onClick={() => pickBuiltInBeat(d)}
-                    >
-                      {loadingBeatId === d.id ? "..." : d.title}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. RECIPE + PLAIN ENGLISH */}
-          <div className="pp-ai-recipe-block">
-            <span className="pp-label">2. Pick an Edit Style</span>
-            <div className="pp-ai-recipe-grid">
-              {EDIT_RECIPES.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  className={`pp-ai-recipe-card${recipeId === r.id ? " is-active" : ""}`}
-                  onClick={() => {
-                    setRecipeId(r.id);
-                    setPlanResult(null);
-                  }}
-                >
-                  <strong>{r.label}</strong>
-                  <span>{r.desc}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="pp-ai-prompt-block">
-            <span className="pp-label">3. Extra Notes (Optional Plain English)</span>
-            <textarea
-              className="pp-input"
-              rows={2}
-              maxLength={800}
-              placeholder="e.g. Start with the strongest hook, trim quiet pauses, put my logo top right, add bold yellow captions..."
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-            <div className="pp-ai-chips-row">
-              {QUICK_CHIPS.map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  className={`pp-view-pill${
-                    prompt.toLowerCase().includes(ch.toLowerCase()) ? " is-active" : ""
-                  }`}
-                  onClick={() => appendPromptChip(ch)}
-                >
-                  {ch}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="pp-ai-build-bar">
-            <button
-              type="button"
-              className="pp-btn-primary pp-btn-md"
-              onClick={runBuildPlan}
-              disabled={buildStepIdx >= 0 || (videoAssets.length === 0 && imageAssets.length === 0)}
-            >
-              {buildStepIdx >= 0 ? (
-                <Loader2 size={15} className="pp-spin" />
-              ) : (
-                <Wand2 size={15} />
-              )}
-              <span>{buildStepIdx >= 0 ? buildStepNote || "Building..." : "Build My Edit"}</span>
-            </button>
-            <button
-              type="button"
-              className="pp-btn-ghost pp-btn-md"
-              onClick={onSwitchToTimeline}
-            >
-              Open Blank Timeline
-            </button>
-          </div>
-
-          {buildStepIdx >= 0 && (
-            <div className="pp-ai-steps-strip" role="status">
-              {["1. Prepare audio", "2. Listen & cache words", "3. Plan timeline"].map(
-                (label, idx) => (
-                  <span
-                    key={label}
-                    className={`pp-ai-step-pill${
-                      idx === buildStepIdx
-                        ? " is-current"
-                        : idx < buildStepIdx
-                          ? " is-done"
-                          : ""
-                    }`}
-                  >
-                    {label}
-                  </span>
-                )
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* RIGHT COLUMN: PLAN REVIEW & ONE-TAP APPLY */}
-        <aside className="pp-ai-edit-review">
-          {!planResult ? (
-            <div className="pp-ai-review-empty">
-              <Sparkles size={22} strokeWidth={1.6} />
-              <strong>Your Editable Cut Preview</strong>
-              <p>
-                Drop raw clips, images, and an optional beat. Post Pilot trims quiet spots, orders
-                hooks, adds captions and layers—and hands you a full editable timeline.
-              </p>
-            </div>
-          ) : (
-            <div className="pp-ai-review-card">
-              <div className="pp-ai-review-head">
-                <span className="pp-optional-badge">{planResult.modeLabel}</span>
-                <strong>
-                  {planResult.builtState.aspectId} · {formatDuration(planResult.builtState.totalDuration)}
-                </strong>
-              </div>
-              <p className="pp-ai-review-summary">{planResult.plan.summary}</p>
-
-              <div className="pp-ai-review-stats">
-                <div>
-                  <small>Clips / Slides</small>
-                  <strong>{planResult.builtState.clips.length}</strong>
-                </div>
-                <div>
-                  <small>Images</small>
-                  <strong>{planResult.builtState.mediaLayers.length}</strong>
-                </div>
-                <div>
-                  <small>Captions</small>
+            {planResult && (
+              <div className="pp-gemini-plan-card">
+                <div className="pp-ai-review-head">
+                  <span className="pp-optional-badge">{planResult.modeLabel}</span>
                   <strong>
-                    {planResult.builtState.autoCaptions.enabled
-                      ? `${planResult.builtState.transcriptWords.length} words`
-                      : "Off"}
+                    {planResult.builtState.aspectId} ·{" "}
+                    {formatDuration(planResult.builtState.totalDuration)}
                   </strong>
                 </div>
-                <div>
-                  <small>Music</small>
-                  <strong>{planResult.builtState.musicTrack ? "Ducked" : "None"}</strong>
+
+                <p className="pp-ai-review-summary">{planResult.plan.summary}</p>
+
+                <div className="pp-ai-review-stats">
+                  <div>
+                    <small>Clips / Slides</small>
+                    <strong>{planResult.builtState.clips.length}</strong>
+                  </div>
+                  <div>
+                    <small>Overlays</small>
+                    <strong>{planResult.builtState.mediaLayers.length}</strong>
+                  </div>
+                  <div>
+                    <small>Captions</small>
+                    <strong>
+                      {planResult.builtState.autoCaptions.enabled
+                        ? `${planResult.builtState.transcriptWords.length}w`
+                        : "Off"}
+                    </strong>
+                  </div>
+                  <div>
+                    <small>Music</small>
+                    <strong>{planResult.builtState.musicTrack ? "Ducked" : "None"}</strong>
+                  </div>
+                </div>
+
+                <div className="pp-ai-review-segs">
+                  {planResult.builtState.clips.slice(0, 5).map((c, idx) => (
+                    <div key={c.id} className="pp-ai-review-seg-row">
+                      <span>
+                        {idx + 1}. {c.mediaType === "image" ? "IMG · " : ""}
+                        {c.name}
+                      </span>
+                      <span>
+                        {formatDuration((c.trimEnd ?? c.duration) - (c.trimStart ?? 0))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pp-gemini-plan-actions">
+                  <button
+                    type="button"
+                    className="pp-gemini-apply-btn"
+                    onClick={() => onApplyBuiltState?.(planResult.builtState)}
+                  >
+                    <Check size={15} />
+                    <span>Apply to Timeline</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-gemini-replan-btn"
+                    onClick={() => runBuildPlan(true)}
+                    disabled={buildStepIdx >= 0}
+                  >
+                    <RefreshCw size={13} />
+                    <span>Re-Plan</span>
+                  </button>
                 </div>
               </div>
+            )}
+            <div ref={streamEndRef} />
+          </div>
+        )}
+      </div>
 
-              <div className="pp-ai-review-segs">
-                {planResult.builtState.clips.slice(0, 6).map((c, idx) => (
-                  <div key={c.id} className="pp-ai-review-seg-row">
-                    <span>
-                      {idx + 1}. {c.mediaType === "image" ? "IMG · " : ""}
-                      {c.name}
-                    </span>
-                    <span>
-                      {formatDuration((c.trimEnd ?? c.duration) - (c.trimStart ?? 0))}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pp-ai-review-actions">
+      {/* UNIFIED ASK-GEMINI STYLE COMPOSER BOX */}
+      <div className="pp-gemini-composer-dock">
+        <div className="pp-gemini-composer-box">
+          {/* Chip metadata popover when tapping an attachment chip */}
+          {(editingVideo || editingImage) && (
+            <div className="pp-gemini-chip-editor">
+              <div className="pp-gemini-chip-editor-head">
+                <strong>{editingVideo ? editingVideo.name : editingImage.name}</strong>
                 <button
                   type="button"
-                  className="pp-btn-primary pp-btn-md pp-btn-full"
-                  onClick={() => onApplyBuiltState?.(planResult.builtState)}
+                  className="pp-icon-btn"
+                  onClick={() => setEditingChipId("")}
+                  aria-label="Close chip editor"
                 >
-                  <Check size={15} />
-                  <span>Apply to Timeline</span>
-                </button>
-                <button
-                  type="button"
-                  className="pp-btn-ghost pp-btn-sm pp-btn-full"
-                  onClick={runBuildPlan}
-                  disabled={buildStepIdx >= 0}
-                >
-                  <RefreshCw size={13} />
-                  <span>Adjust &amp; Re-Plan</span>
+                  <X size={12} />
                 </button>
               </div>
+              {editingImage && (
+                <div className="pp-pill-group">
+                  {["auto", "overlay", "background", "slide"].map((roleOpt) => (
+                    <button
+                      key={roleOpt}
+                      type="button"
+                      className={`pp-view-pill${
+                        (editingImage.intendedRole || "auto") === roleOpt ? " is-active" : ""
+                      }`}
+                      onClick={() =>
+                        setImageAssets((prev) =>
+                          prev.map((x) =>
+                            x.id === editingImage.id ? { ...x, intendedRole: roleOpt } : x
+                          )
+                        )
+                      }
+                    >
+                      {roleOpt}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input
+                type="text"
+                className="pp-input pp-input-xs"
+                maxLength={28}
+                placeholder="Optional tag"
+                value={editingVideo ? editingVideo.label || "" : editingImage.label || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (editingVideo) {
+                    setVideoAssets((prev) =>
+                      prev.map((x) => (x.id === editingVideo.id ? { ...x, label: val } : x))
+                    );
+                  } else if (editingImage) {
+                    setImageAssets((prev) =>
+                      prev.map((x) => (x.id === editingImage.id ? { ...x, label: val } : x))
+                    );
+                  }
+                }}
+              />
             </div>
           )}
-        </aside>
+
+          {/* Top attachment strip ONLY when >= 1 file attached */}
+          {hasAttachments && (
+            <div className="pp-gemini-attach-strip">
+              {videoAssets.map((v) => (
+                <div key={v.id} className="pp-gemini-chip">
+                  <button
+                    type="button"
+                    className="pp-gemini-chip-main"
+                    onClick={() => setEditingChipId((prev) => (prev === v.id ? "" : v.id))}
+                    title="Tap to add a short tag"
+                  >
+                    <span className="pp-gemini-chip-thumb">
+                      {v.thumbnailUrl ? <img src={v.thumbnailUrl} alt="" /> : <Film size={13} />}
+                    </span>
+                    <span className="pp-gemini-chip-copy">
+                      <strong>{v.name}</strong>
+                      <small>
+                        {formatDuration(v.duration)}
+                        {v.label ? ` · ${v.label}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-gemini-chip-x"
+                    onClick={() => {
+                      setVideoAssets((prev) => prev.filter((x) => x.id !== v.id));
+                      if (editingChipId === v.id) setEditingChipId("");
+                    }}
+                    aria-label={`Remove ${v.name}`}
+                  >
+                    <X size={10} strokeWidth={2.5} />
+                  </button>
+                </div>
+              ))}
+
+              {imageAssets.map((img) => (
+                <div key={img.id} className="pp-gemini-chip">
+                  <button
+                    type="button"
+                    className="pp-gemini-chip-main"
+                    onClick={() => setEditingChipId((prev) => (prev === img.id ? "" : img.id))}
+                    title="Tap to set image placement or tag"
+                  >
+                    <span className="pp-gemini-chip-thumb">
+                      {img.objectUrl ? <img src={img.objectUrl} alt="" /> : <ImageIcon size={13} />}
+                    </span>
+                    <span className="pp-gemini-chip-copy">
+                      <strong>{img.name}</strong>
+                      <small>
+                        {img.intendedRole || "auto"}
+                        {img.label ? ` · ${img.label}` : ""}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-gemini-chip-x"
+                    onClick={() => {
+                      setImageAssets((prev) => prev.filter((x) => x.id !== img.id));
+                      if (editingChipId === img.id) setEditingChipId("");
+                    }}
+                    aria-label={`Remove ${img.name}`}
+                  >
+                    <X size={10} strokeWidth={2.5} />
+                  </button>
+                </div>
+              ))}
+
+              {musicAsset && (
+                <div className="pp-gemini-chip">
+                  <div className="pp-gemini-chip-main">
+                    <span className="pp-gemini-chip-thumb">
+                      <Music size={13} />
+                    </span>
+                    <span className="pp-gemini-chip-copy">
+                      <strong>{musicAsset.name}</strong>
+                      <small>{formatDuration(musicAsset.duration)} · Audio</small>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="pp-gemini-chip-x"
+                    onClick={() => setMusicAsset(null)}
+                    aria-label={`Remove ${musicAsset.name}`}
+                  >
+                    <X size={10} strokeWidth={2.5} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Middle compact 1-line auto-growing textarea (16px mobile, zero e.g. clutter) */}
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            maxLength={800}
+            className="pp-gemini-textarea"
+            placeholder="Describe your edit"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={handleComposerKeyDown}
+          />
+
+          {/* Bottom single-line control row */}
+          <div className="pp-gemini-controls-row">
+            <div className="pp-gemini-controls-left">
+              <div ref={menuWrapRef} className="pp-gemini-plus-wrap">
+                <button
+                  type="button"
+                  className={`pp-gemini-plus-btn${plusMenuOpen ? " is-open" : ""}`}
+                  onClick={() => {
+                    setPlusMenuOpen((v) => !v);
+                    setPlusSubMenu("");
+                  }}
+                  aria-expanded={plusMenuOpen}
+                  aria-label="Attach videos, images, audio, beats, or stickers"
+                  disabled={loadingAssets}
+                >
+                  {loadingAssets ? (
+                    <Loader2 size={17} className="pp-spin" />
+                  ) : (
+                    <Plus size={18} strokeWidth={2.1} />
+                  )}
+                </button>
+
+                {plusMenuOpen && (
+                  <div className="pp-gemini-plus-menu" role="menu">
+                    {plusSubMenu === "" && (
+                      <>
+                        <button
+                          type="button"
+                          className="pp-gemini-menu-item"
+                          onClick={() => {
+                            setPlusMenuOpen(false);
+                            mediaInputRef.current?.click();
+                          }}
+                        >
+                          <Video size={15} />
+                          <span>Videos &amp; Images</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="pp-gemini-menu-item"
+                          onClick={() => {
+                            setPlusMenuOpen(false);
+                            audioInputRef.current?.click();
+                          }}
+                        >
+                          <Music size={15} />
+                          <span>Audio / Music</span>
+                        </button>
+                        {hasLoadedTimelineMedia && (
+                          <button
+                            type="button"
+                            className="pp-gemini-menu-item"
+                            onClick={importLoadedMedia}
+                          >
+                            <Layers size={15} />
+                            <span>Use loaded project media</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="pp-gemini-menu-item is-sub"
+                          onClick={() => setPlusSubMenu("beats")}
+                        >
+                          <Sparkles size={15} />
+                          <span>Built-in beats</span>
+                          <ChevronRight size={14} className="pp-menu-chevron" />
+                        </button>
+                        <button
+                          type="button"
+                          className="pp-gemini-menu-item is-sub"
+                          onClick={() => setPlusSubMenu("stickers")}
+                        >
+                          <Sticker size={15} />
+                          <span>Quick stickers</span>
+                          <ChevronRight size={14} className="pp-menu-chevron" />
+                        </button>
+                      </>
+                    )}
+
+                    {plusSubMenu === "beats" && (
+                      <>
+                        <button
+                          type="button"
+                          className="pp-gemini-menu-back"
+                          onClick={() => setPlusSubMenu("")}
+                        >
+                          ← Built-in beats
+                        </button>
+                        {BEAT_CD_DISCS.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            className="pp-gemini-menu-item"
+                            disabled={Boolean(loadingBeatId)}
+                            onClick={() => pickBuiltInBeat(d)}
+                          >
+                            <Music size={14} />
+                            <span>{loadingBeatId === d.id ? "Generating..." : d.title}</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+
+                    {plusSubMenu === "stickers" && (
+                      <>
+                        <button
+                          type="button"
+                          className="pp-gemini-menu-back"
+                          onClick={() => setPlusSubMenu("")}
+                        >
+                          ← Quick stickers
+                        </button>
+                        {MONO_STICKERS.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            className="pp-gemini-menu-item"
+                            onClick={() => addBuiltInSticker(st)}
+                          >
+                            <Sticker size={14} />
+                            <span>{st.label}</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <select
+                aria-label="Edit style"
+                className="pp-gemini-style-pill"
+                value={recipeId}
+                onChange={(e) => {
+                  setRecipeId(e.target.value);
+                  setPlanResult(null);
+                }}
+              >
+                {STYLE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="pp-gemini-send-btn"
+              disabled={!canSend}
+              onClick={() => runBuildPlan(false)}
+              aria-label="Build edit"
+              title="Build edit"
+            >
+              {buildStepIdx >= 0 ? (
+                <Loader2 size={17} className="pp-spin" />
+              ) : (
+                <ArrowUp size={18} strokeWidth={2.3} />
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

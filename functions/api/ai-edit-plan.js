@@ -348,7 +348,7 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ error: "Add at least one video or image asset to plan an edit." }, 400);
   }
 
-  const systemPrompt = `You are Post Pilot's Senior Video Director. Convert raw creator assets (videos with spoken timestamps/pauses, tagged images, optional music) plus a recipe or plain-English instruction into a tight, editable timeline JSON plan.
+  const systemPrompt = `You are GritReach AI's Senior Video Director. Convert raw creator assets (videos with spoken timestamps/pauses, tagged images, optional music) plus a recipe or plain-English instruction into a tight, editable timeline JSON plan.
 Rules:
 1. NEVER invent asset IDs. Only use exact sourceId values from "videos" or "images", and assetId values from "images".
 2. Only add segments referencing uploaded videos (kind="video") or images with intendedRole "slide" or "auto" suitable as standalone visual beats (kind="image", 1.8s..4s).

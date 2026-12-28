@@ -29,7 +29,7 @@ function PageFallback() {
 
 export default function AppRoutes() {
   return (
-    <ErrorBoundary label="Post Pilot">
+    <ErrorBoundary label="GritReach">
       <BrowserRouter>
         <Suspense fallback={<PageFallback />}>
           <Routes>

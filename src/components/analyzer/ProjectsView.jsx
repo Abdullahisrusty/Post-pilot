@@ -65,7 +65,7 @@ function VideoProjectCard({
               loading="lazy"
             />
             <span className="pp-silver-corner-mark" aria-hidden="true">
-              POST PILOT
+              GRITREACH
             </span>
           </>
         ) : rawThumb && isLegacyLowResThumb ? (
@@ -76,12 +76,12 @@ function VideoProjectCard({
               aria-hidden="true"
               className="pp-silver-cover-ambient"
             />
-            <span className="pp-silver-cover-wordmark">POST PILOT</span>
+            <span className="pp-silver-cover-wordmark">GRITREACH</span>
             <small className="pp-silver-cover-sub">STUDIO MASTER · TAP TO REVIEW</small>
           </div>
         ) : (
           <div className="pp-silver-cover-plate">
-            <span className="pp-silver-cover-wordmark">POST PILOT</span>
+            <span className="pp-silver-cover-wordmark">GRITREACH</span>
             <small className="pp-silver-cover-sub">TAP TO UPLOAD OR REVIEW</small>
           </div>
         )}

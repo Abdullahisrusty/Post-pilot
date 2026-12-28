@@ -208,7 +208,7 @@ function pickRecorderMime() {
  */
 export function exportTrimmedVideo({
   sourceUrl,
-  baseName = "postpilot-clip",
+  baseName = "gritreach-clip",
   startSec,
   endSec,
   aspectRatio,

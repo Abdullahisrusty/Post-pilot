@@ -16,6 +16,8 @@ import {
   Sticker,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -312,6 +314,9 @@ const EditorTimeline = memo(function EditorTimeline({
   onSplitAtPlayhead,
   onSnapFeedback,
   onAppendMediaClick,
+  mobileEditsMode = false,
+  allClipsMuted = false,
+  onToggleMuteAll,
 }) {
   const scrollWrapRef = useRef(null);
   const minimapRef = useRef(null);
@@ -762,11 +767,11 @@ const EditorTimeline = memo(function EditorTimeline({
   const showImagesRow = proMode || mediaLayers.length > 0;
   const showTextRow = proMode || overlays.length > 0;
   const showStickersRow = proMode || stickers.length > 0;
-  const showMusicRow = proMode || Boolean(musicTrack);
+  const showMusicRow = proMode || mobileEditsMode || Boolean(musicTrack);
 
   return (
     <div
-      className="pp-card pp-glass pp-tl-shell"
+      className={`pp-card pp-glass pp-tl-shell${mobileEditsMode ? " is-mobile-edits" : ""}`}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -781,6 +786,7 @@ const EditorTimeline = memo(function EditorTimeline({
       }}
     >
       {/* Timeline Toolbar */}
+      {!mobileEditsMode && (
       <div className="pp-tl-toolbar">
         <div className="pp-tl-toolbar-left">
           <span className="pp-label">
@@ -895,14 +901,30 @@ const EditorTimeline = memo(function EditorTimeline({
           </button>
         </div>
       </div>
+      )}
 
       {/* Multi-Track Canvas */}
       <div className="pp-tl-body">
               <div className="pp-tl-labels" aria-hidden="true">
                 <div className="pp-tl-label-ruler">Time</div>
                 <div className="pp-tl-label-row is-video">
-                  <Film size={12} strokeWidth={1.5} />
-                  <span>Video</span>
+                  {mobileEditsMode && onToggleMuteAll ? (
+                    <button
+                      type="button"
+                      className={`pp-tl-mute-btn${allClipsMuted ? " is-muted" : ""}`}
+                      onClick={onToggleMuteAll}
+                      title={allClipsMuted ? "Unmute clips" : "Mute clips"}
+                      aria-label={allClipsMuted ? "Unmute clips" : "Mute clips"}
+                    >
+                      {allClipsMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                      <span>{allClipsMuted ? "Unmute" : "Mute"}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <Film size={12} strokeWidth={1.5} />
+                      <span>Video</span>
+                    </>
+                  )}
                 </div>
                 {proMode && (
                   <div className="pp-tl-label-row is-fx">

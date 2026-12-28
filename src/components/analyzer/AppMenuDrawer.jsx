@@ -59,7 +59,28 @@ export default function AppMenuDrawer({
   onClose,
 }) {
   const [clearedNote, setClearedNote] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.2);
+
+  async function handleDownloadMyData() {
+    if (!authUser || exportingData) return;
+    setExportingData(true);
+    try {
+      const res = await fetch("/api/account/export", { credentials: "same-origin" });
+      if (!res.ok) throw new Error("Export failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `gritreach-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+    } finally {
+      setExportingData(false);
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -150,7 +171,10 @@ export default function AppMenuDrawer({
           <div className="pp-drawer-plan-card pp-stair-item" style={{ "--st": 1 }}>
             <div className="pp-drawer-plan-info">
               <span className="pp-drawer-section-label">Your Plan</span>
-              <div className="pp-drawer-plan-name">{planLabel}</div>
+              <div className="pp-drawer-plan-name">
+                {planLabel}
+                {authUser?.cancelAtPeriodEnd ? " · Ending" : ""}
+              </div>
             </div>
             <button
               type="button"
@@ -161,7 +185,7 @@ export default function AppMenuDrawer({
               }}
             >
               <CreditCard size={13} aria-hidden="true" />
-              <span>Plans</span>
+              <span>{selectedPlanId === "pro" || selectedPlanId === "studio" ? "Manage Plan" : "Plans"}</span>
             </button>
           </div>
 
@@ -395,20 +419,35 @@ export default function AppMenuDrawer({
             </button>
 
             {authUser && (
-              <button
-                type="button"
-                className="pp-drawer-link-row is-danger"
-                onClick={() => {
-                  onClose();
-                  onOpenDeleteAccount?.();
-                }}
-              >
-                <span className="pp-drawer-link-left">
-                  <Trash2 size={14} aria-hidden="true" />
-                  <span>Delete My Account</span>
-                </span>
-                <span className="pp-drawer-link-meta">Erase data</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="pp-drawer-link-row"
+                  disabled={exportingData}
+                  onClick={handleDownloadMyData}
+                >
+                  <span className="pp-drawer-link-left">
+                    <Download size={14} aria-hidden="true" />
+                    <span>{exportingData ? "Preparing data..." : "Download My Data"}</span>
+                  </span>
+                  <span className="pp-drawer-link-meta">JSON</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="pp-drawer-link-row is-danger"
+                  onClick={() => {
+                    onClose();
+                    onOpenDeleteAccount?.();
+                  }}
+                >
+                  <span className="pp-drawer-link-left">
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>Delete My Account</span>
+                  </span>
+                  <span className="pp-drawer-link-meta">Erase data</span>
+                </button>
+              </>
             )}
           </div>
 

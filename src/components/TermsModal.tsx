@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, FileText, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Cookie, ExternalLink, FileText, ShieldCheck, X } from "lucide-react";
 import { BRAND_NAME } from "../config/brand";
+import { getCookieConsent, saveCookieConsent } from "../lib/consent";
 
-export type LegalTab = "terms" | "privacy";
+export type LegalTab = "terms" | "privacy" | "cookies";
 
 interface TermsModalProps {
   isOpen: boolean;
@@ -84,10 +86,14 @@ export default function TermsModal({
 }: TermsModalProps) {
   const titleId = useId();
   const [activeTab, setActiveTab] = useState<LegalTab>(initialTab);
+  const [allowEmbeds, setAllowEmbeds] = useState<boolean>(() => getCookieConsent()?.embeds ?? false);
+  const [cookieSavedMsg, setCookieSavedMsg] = useState("");
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setAllowEmbeds(getCookieConsent()?.embeds ?? false);
+      setCookieSavedMsg("");
     }
   }, [isOpen, initialTab]);
 
@@ -143,6 +149,8 @@ export default function TermsModal({
                   <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/18 bg-white/8 text-[#F4F3EF]">
                     {activeTab === "terms" ? (
                       <FileText className="h-4 w-4" />
+                    ) : activeTab === "cookies" ? (
+                      <Cookie className="h-4 w-4" />
                     ) : (
                       <ShieldCheck className="h-4 w-4" />
                     )}
@@ -157,7 +165,9 @@ export default function TermsModal({
                     >
                       {activeTab === "terms"
                         ? "Terms & Conditions"
-                        : "Privacy Policy"}
+                        : activeTab === "cookies"
+                          ? "Cookies & Storage"
+                          : "Privacy Policy"}
                     </h2>
                   </div>
                 </div>
@@ -172,25 +182,12 @@ export default function TermsModal({
                 </button>
               </div>
 
-              {/* Segmented Tab Switcher: Terms & Conditions | Privacy Policy */}
+              {/* Segmented Tab Switcher: Privacy | Terms | Cookies */}
               <div
                 role="tablist"
                 aria-label="Legal document tabs"
-                className="mt-3.5 grid grid-cols-2 rounded-full border border-white/22 bg-white/10 p-1"
+                className="mt-3.5 grid grid-cols-3 rounded-full border border-white/22 bg-white/10 p-1"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "terms"}
-                  onClick={() => setActiveTab("terms")}
-                  className={`rounded-full py-1.5 text-xs font-semibold tracking-wide transition ${
-                    activeTab === "terms"
-                      ? "bg-[#F4F3EF] text-[#111318] shadow-sm"
-                      : "text-white/80 hover:text-white"
-                  }`}
-                >
-                  Terms &amp; Conditions
-                </button>
                 <button
                   type="button"
                   role="tab"
@@ -202,51 +199,134 @@ export default function TermsModal({
                       : "text-white/80 hover:text-white"
                   }`}
                 >
-                  Privacy Policy
+                  Privacy
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "terms"}
+                  onClick={() => setActiveTab("terms")}
+                  className={`rounded-full py-1.5 text-xs font-semibold tracking-wide transition ${
+                    activeTab === "terms"
+                      ? "bg-[#F4F3EF] text-[#111318] shadow-sm"
+                      : "text-white/80 hover:text-white"
+                  }`}
+                >
+                  Terms
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "cookies"}
+                  onClick={() => setActiveTab("cookies")}
+                  className={`rounded-full py-1.5 text-xs font-semibold tracking-wide transition ${
+                    activeTab === "cookies"
+                      ? "bg-[#F4F3EF] text-[#111318] shadow-sm"
+                      : "text-white/80 hover:text-white"
+                  }`}
+                >
+                  Cookies
                 </button>
               </div>
             </div>
 
             {/* Scrollable Sections */}
             <div className="space-y-4 overflow-y-auto px-6 py-4">
-              <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/30 bg-amber-400/12 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <div>
-                  <span className="font-semibold text-amber-200">
-                    Draft Placeholder Copy:
-                  </span>{" "}
-                  Starter {activeTab === "terms" ? "terms" : "privacy disclosures"}{" "}
-                  for {BRAND_NAME} — review and finalize before public launch.
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                {sections.map((section) => (
-                  <section
-                    key={`${activeTab}-${section.id}`}
-                    className="rounded-2xl border border-white/18 bg-white/10 p-3.5"
-                  >
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-[#94A3B8]">
-                        {section.id}
+              {activeTab === "cookies" ? (
+                <div className="space-y-3">
+                  <p className="text-xs leading-relaxed text-[#CBD5E1]">
+                    {BRAND_NAME} uses essential storage for sign-in sessions, theme preferences, and
+                    local editor crash recovery. No ad pixels or analytics trackers are loaded.
+                  </p>
+                  <label className="flex items-start gap-2.5 rounded-2xl border border-white/18 bg-white/10 p-3.5 text-xs">
+                    <input type="checkbox" checked disabled className="mt-0.5" />
+                    <span>
+                      <span className="font-semibold text-white">Essential storage (always on)</span>
+                      <span className="mt-0.5 block text-[#CBD5E1]">
+                        HTTP-only login session cookie and browser draft recovery.
                       </span>
-                      <h3 className="text-sm font-semibold text-[#F8FAFC]">
-                        {section.title}
-                      </h3>
+                    </span>
+                  </label>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-white/18 bg-white/10 p-3.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={allowEmbeds}
+                      onChange={(e) => {
+                        setAllowEmbeds(e.target.checked);
+                        setCookieSavedMsg("");
+                      }}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="font-semibold text-white">Embedded YouTube previews</span>
+                      <span className="mt-0.5 block text-[#CBD5E1]">
+                        Optional YouTube player previews inside Clip Videos.
+                      </span>
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveCookieConsent(allowEmbeds);
+                        setCookieSavedMsg("Cookie preferences saved.");
+                      }}
+                      className="rounded-full bg-[#F4F3EF] px-4 py-1.5 text-xs font-bold text-[#0B131A] hover:bg-white"
+                    >
+                      Save preferences
+                    </button>
+                    {cookieSavedMsg && (
+                      <span className="text-xs font-medium text-emerald-300">{cookieSavedMsg}</span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/30 bg-amber-400/12 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                    <div>
+                      <span className="font-semibold text-amber-200">
+                        Draft Placeholder Copy:
+                      </span>{" "}
+                      Starter {activeTab === "terms" ? "terms" : "privacy disclosures"}{" "}
+                      for {BRAND_NAME} — review and finalize before public launch.
                     </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#CBD5E1]">
-                      {section.body}
-                    </p>
-                  </section>
-                ))}
-              </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {sections.map((section) => (
+                      <section
+                        key={`${activeTab}-${section.id}`}
+                        className="rounded-2xl border border-white/18 bg-white/10 p-3.5"
+                      >
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-[#94A3B8]">
+                            {section.id}
+                          </span>
+                          <h3 className="text-sm font-semibold text-[#F8FAFC]">
+                            {section.title}
+                          </h3>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#CBD5E1]">
+                          {section.body}
+                        </p>
+                      </section>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Footer */}
             <div className="flex items-center justify-between gap-3 border-t border-white/16 bg-white/6 px-6 py-3.5">
-              <span className="font-mono text-[10px] tracking-wider text-[#94A3B8] uppercase">
-                Draft v0.1 · Review prior to launch
-              </span>
+              <Link
+                to={activeTab === "terms" ? "/terms" : activeTab === "cookies" ? "/privacy#cookies" : "/privacy"}
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E2E8F0] underline-offset-2 hover:text-white hover:underline"
+              >
+                <span>Open full page</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </Link>
               <button
                 type="button"
                 onClick={onClose}

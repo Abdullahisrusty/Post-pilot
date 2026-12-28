@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
+import { clearClientQueryCache } from "../lib/queryCache";
 
 export type AuthMode = "login" | "signup";
 
@@ -258,6 +259,7 @@ export default function AuthModal({
       setPassword("");
       setConfirmPassword("");
       setResetToken("");
+      clearClientQueryCache();
       setMode("login");
       setStep("gmail");
       setStatusMessage(

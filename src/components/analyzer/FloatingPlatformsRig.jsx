@@ -170,7 +170,7 @@ export default function FloatingPlatformsRig() {
   return (
     <div
       className="pp-rig"
-      aria-label="Post Pilot logo tethered to floating Instagram, YouTube, and Facebook icons"
+      aria-label="GritReach logo tethered to floating Instagram, YouTube, and Facebook icons"
     >
       <div className="pp-rig-grid-bg" aria-hidden="true" />
 
@@ -220,12 +220,12 @@ export default function FloatingPlatformsRig() {
         })}
       </svg>
 
-      {/* PostPilot central anchor badge */}
+      {/* GritReach central anchor badge */}
       <div className="pp-rig-anchor">
         <span className="pp-rig-anchor-mark">
           <PostPilotLogo size={16} />
         </span>
-        <span className="pp-rig-anchor-name">Post Pilot</span>
+        <span className="pp-rig-anchor-name">GritReach</span>
       </div>
 
       {/* Floating tethered platform charms */}

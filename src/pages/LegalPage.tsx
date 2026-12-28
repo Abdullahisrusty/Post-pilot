@@ -161,10 +161,12 @@ export default function LegalPage({ kind }: LegalPageProps) {
                     (IndexedDB).
                   </li>
                   <li>
-                    <strong>Security Logs (365-Day Retention):</strong> Non-identifying SHA-256
-                    salted hashes of security events (sign-in outcome, OAuth link/unlink, rate-limit
-                    blocks, account erasure) are retained for at least 365 days under Indian DPDP
-                    safeguards with zero plain emails or tokens.
+                    <strong>Automatic Data Retention &amp; Purging (Zero Hoarding):</strong>{" "}
+                    Expired sign-in sessions, OAuth states, and rate-limit buckets are purged
+                    automatically on expiration. Password reset tokens are deleted after
+                    expiration or 24 hours after use. Non-identifying SHA-256 salted{" "}
+                    <code>security_logs</code> are retained for the mandatory 365-day minimum
+                    under India DPDP Rules, 2025 and automatically purged past 370 days.
                   </li>
                 </ul>
               </Section>
@@ -230,7 +232,9 @@ export default function LegalPage({ kind }: LegalPageProps) {
                     tokens immediately via <strong>Menu → Delete My Account</strong>.
                   </li>
                   <li>
-                    <strong>Access, Correction &amp; Nomination:</strong> Email{" "}
+                    <strong>Access, Download My Data &amp; Correction:</strong> Signed-in creators
+                    can download a full JSON copy of their stored profile, synced projects, notes,
+                    and AI reviews anytime via <strong>Menu → Download My Data</strong>, or email{" "}
                     <a className="text-white underline" href={`mailto:${LEGAL.privacyEmail}`}>
                       {LEGAL.privacyEmail}
                     </a>{" "}

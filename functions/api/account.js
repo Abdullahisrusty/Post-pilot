@@ -4,6 +4,7 @@ import {
   isSecureRequest,
 } from "../lib/auth.js";
 import { decryptSecret } from "../lib/crypto.js";
+import { invalidateUserCaches } from "../lib/cache.js";
 import { ensureD1Schema } from "../lib/db.js";
 import {
   checkBurstAndRateLimit,
@@ -207,6 +208,8 @@ export async function onRequestDelete({ request, env }) {
     env.DB.prepare("DELETE FROM billing_events WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
   ]);
+
+  await invalidateUserCaches(env, user.id);
 
   // 3. Record minimal non-PII erasure audit row (hashed actor ID, timestamp — zero PII)
   await logSecurityEvent(env, {

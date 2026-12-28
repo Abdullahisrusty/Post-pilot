@@ -5,6 +5,7 @@ import {
   sha256Hex,
 } from "./auth.js";
 import { BRAND_NAME, SITE_ORIGIN, buildAllowedOriginsSet } from "./brand.js";
+import { invalidateUserCaches } from "./cache.js";
 import { timingSafeEqualStr } from "./crypto.js";
 import { ensureD1Schema } from "./db.js";
 import {
@@ -256,6 +257,8 @@ export async function handleResetPassword({ request, env }) {
     ).bind(nowSec, row.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.user_id),
   ]);
+
+  await invalidateUserCaches(env, row.user_id);
 
   await logSecurityEvent(env, {
     request,

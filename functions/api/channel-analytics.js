@@ -1,5 +1,11 @@
 import { ensureD1Schema } from "../lib/db.js";
 import { getSessionUser } from "../lib/auth.js";
+import {
+  cacheGetJson,
+  cacheSetJson,
+  invalidateUserCaches,
+  userCacheKey,
+} from "../lib/cache.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
 import { callGroqJson } from "../lib/groq.js";
 import {
@@ -474,6 +480,12 @@ export async function onRequestGet({ request, env }) {
     });
   }
 
+  const cacheKey = userCacheKey(user.id, "analytics:all");
+  const cachedPayload = await cacheGetJson(env, cacheKey);
+  if (cachedPayload && typeof cachedPayload === "object") {
+    return jsonResponse(cachedPayload);
+  }
+
   const [platforms, revRows, noteRows] = await Promise.all([
     loadPlatformStatsForUser(env, user.id),
     env.DB.prepare(
@@ -500,12 +512,15 @@ export async function onRequestGet({ request, env }) {
     notes[n.platform] = { noteText: n.note_text || "", updatedAt: n.updated_at || "" };
   }
 
-  return jsonResponse({
+  const responsePayload = {
     signedIn: true,
     platforms,
     reviewedVideoIds,
     notes,
-  });
+  };
+
+  await cacheSetJson(env, cacheKey, responsePayload, 180);
+  return jsonResponse(responsePayload);
 }
 
 export async function onRequestPut({ request, env }) {
@@ -547,6 +562,7 @@ export async function onRequestPut({ request, env }) {
     .bind(`note_${crypto.randomUUID()}`, user.id, platform, noteText, nowIso)
     .run();
 
+  await invalidateUserCaches(env, user.id);
   return jsonResponse({ ok: true, platform, noteText, updatedAt: nowIso });
 }
 
@@ -610,7 +626,9 @@ export async function onRequestPost({ request, env }) {
     burstSeconds: 15,
   });
   if (!rl.allowed) {
-    await logSecurityEvent(env, {
+    await invalidateUserCaches(env, user.id);
+
+  await logSecurityEvent(env, {
       request,
       eventType: "rate_limit_hit",
       userId: user.id,
@@ -744,6 +762,8 @@ Rules:
       nowIso
     )
     .run();
+
+  await invalidateUserCaches(env, user.id);
 
   await logSecurityEvent(env, {
     request,

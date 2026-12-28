@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { MotionConfig, motion } from "motion/react";
-import { ArrowRight, LogIn, ShieldCheck, UserPlus, X } from "lucide-react";
+import { ArrowRight, LogIn, UserPlus, X } from "lucide-react";
 import { BRAND_NAME } from "../config/brand";
+import BrandLogo from "../components/ui/BrandLogo";
 import AuthModal, { type AuthMode } from "../components/AuthModal";
 import TermsModal, { type LegalTab } from "../components/TermsModal";
 import PullOutGuide from "../components/PullOutGuide";
@@ -82,7 +83,7 @@ export default function GetStarted() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="pp-landing-root pp-editorial-sans relative flex min-h-[100svh] w-full flex-col justify-between overflow-x-hidden bg-[#6897C8] selection:bg-[#0B131A] selection:text-[#F4F3EF]">
+      <div className="pp-landing-root pp-editorial-sans relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden bg-[#6897C8] selection:bg-[#0B131A] selection:text-[#F4F3EF]">
         {/* LAYER 1 (z-0): Full-bleed Grand Tetons sky + mountain + meadow base */}
         <img
           src="/assets/hero-mountains.webp?v=4k"
@@ -122,20 +123,25 @@ export default function GetStarted() {
           className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-32 bg-gradient-to-t from-[#070F17]/42 via-[#070F17]/12 to-transparent"
         />
 
+        {/* Subtle top-left beveled monogram */}
+        <div className="pointer-events-none fixed top-3.5 left-4 z-30 flex items-center gap-2 opacity-90 sm:top-5 sm:left-6">
+          <BrandLogo size={26} theme="dark" />
+        </div>
+
         {/* Spacer keeping upper & central mountain scene clear */}
         <div aria-hidden="true" className="pointer-events-none flex-1" />
 
         {/* LAYER 4 (z-30): LOWER MEADOW GROUND CONTROLS */}
         <section
           aria-label="Workspace actions, quick-start guide, and legal links"
-          className="relative z-30 flex w-full flex-col gap-2.5 px-3.5 pb-3 sm:px-5 sm:pb-4 md:flex-row md:items-end md:justify-between"
+          className="relative z-30 flex w-full flex-col gap-3 px-3.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] sm:px-5 sm:pb-4 md:flex-row md:items-end md:justify-between"
         >
-          {/* FAR LEFT: Tactile Upward-Pull Quick-Start Booklet */}
-          <div className="flex justify-start md:w-[348px] md:shrink-0">
+          {/* FAR LEFT: Tactile Upward-Pull Quick-Start Booklet (desktop/tablet) */}
+          <div className="hidden justify-start md:flex md:w-[348px] md:shrink-0">
             <PullOutGuide onStartCreating={goToStudio} />
           </div>
 
-          {/* CENTER: Frosted-Glass Action Dock */}
+          {/* CENTER: Frosted-Glass Action Dock (Thumb-zone on phone) */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -149,7 +155,7 @@ export default function GetStarted() {
                 <MagneticButton
                   onClick={goToStudio}
                   maxPullPx={3}
-                  className="group inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F4F3EF] px-4 py-2 text-xs font-bold tracking-wide text-[#0B131A] shadow-sm transition duration-150 hover:bg-white active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:px-5 sm:text-[13px]"
+                  className="group inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full bg-[#F4F3EF] px-4 py-2 text-xs font-bold tracking-wide text-[#0B131A] shadow-sm transition duration-150 hover:bg-white active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:px-5 sm:text-[13px]"
                 >
                   <span>Get Started</span>
                   <ArrowRight
@@ -161,7 +167,7 @@ export default function GetStarted() {
                 <button
                   type="button"
                   onClick={() => openAuth("signup")}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
                 >
                   <UserPlus className="h-3.5 w-3.5 text-[#E2E8F0]" aria-hidden="true" />
                   <span>Sign Up</span>
@@ -170,7 +176,7 @@ export default function GetStarted() {
                 <button
                   type="button"
                   onClick={() => openAuth("login")}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.10] px-3.5 py-2 text-xs font-semibold text-[#F1F5F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition duration-150 hover:border-white/40 hover:bg-white/[0.18] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:outline-none sm:px-4 sm:text-[13px]"
                 >
                   <LogIn className="h-3.5 w-3.5 text-[#E2E8F0]" aria-hidden="true" />
                   <span>Login</span>
@@ -179,31 +185,40 @@ export default function GetStarted() {
             </SpotlightSurface>
           </motion.div>
 
-          {/* FAR RIGHT: High-contrast Terms & Privacy Policy Pill */}
+          {/* FAR RIGHT / BOTTOM: Quiet single-line plain-text row: Privacy · Terms · Cookies */}
           <div className="flex justify-center md:w-[348px] md:shrink-0 md:justify-end">
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-white/30 bg-[#0A131C]/84 px-4 py-2 text-xs text-[#F1F5F9] shadow-lg backdrop-blur-md">
-              <ShieldCheck
-                className="h-3.5 w-3.5 shrink-0 text-[#CBD5E1]"
-                aria-hidden="true"
-              />
+            <nav
+              aria-label="Legal & cookie popups"
+              className="inline-flex items-center gap-3 px-2 py-1 text-xs font-medium text-[#E2E8F0]/90"
+            >
               <button
                 type="button"
-                onClick={() => openLegal("terms")}
-                className="bg-transparent font-semibold text-[#FFFFFF] transition hover:text-[#CBD5E1] hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
+                onClick={() => openLegal("privacy")}
+                className="bg-transparent p-0 text-xs font-medium text-[#F1F5F9]/90 underline-offset-2 transition hover:text-white hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
               >
-                Terms &amp; Conditions
+                Privacy
               </button>
               <span aria-hidden="true" className="text-white/45">
                 ·
               </span>
               <button
                 type="button"
-                onClick={() => openLegal("privacy")}
-                className="bg-transparent font-semibold text-[#FFFFFF] transition hover:text-[#CBD5E1] hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
+                onClick={() => openLegal("terms")}
+                className="bg-transparent p-0 text-xs font-medium text-[#F1F5F9]/90 underline-offset-2 transition hover:text-white hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
               >
-                Privacy Policy
+                Terms
               </button>
-            </div>
+              <span aria-hidden="true" className="text-white/45">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={() => openLegal("cookies")}
+                className="bg-transparent p-0 text-xs font-medium text-[#F1F5F9]/90 underline-offset-2 transition hover:text-white hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
+              >
+                Cookies
+              </button>
+            </nav>
           </div>
         </section>
 

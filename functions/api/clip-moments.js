@@ -1,3 +1,4 @@
+import { edgeCacheFetchJson } from "../lib/cache.js";
 import { callGroqJson } from "../lib/groq.js";
 import { checkAiEntitlement } from "../lib/entitlements.js";
 import { getValidAccessToken } from "../lib/oauthTokens.js";
@@ -212,25 +213,25 @@ async function fetchYouTubeDataMetadata(env, user, videoId) {
 }
 
 async function fetchYouTubeOEmbed(rawUrl) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const res = await fetch(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`,
-      { signal: controller.signal, redirect: "manual" }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return {
-      title: String(data.title || "").slice(0, 180),
-      author: String(data.author_name || "").slice(0, 100),
-      thumbnailUrl: String(data.thumbnail_url || ""),
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const cleanEndpoint = `https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`;
+  return edgeCacheFetchJson(cleanEndpoint, 3600, async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(cleanEndpoint, { signal: controller.signal, redirect: "manual" });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        title: String(data.title || "").slice(0, 180),
+        author: String(data.author_name || "").slice(0, 100),
+        thumbnailUrl: String(data.thumbnail_url || ""),
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 function decodeHtmlEntities(str) {

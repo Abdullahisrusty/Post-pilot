@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   ChevronLeft,
@@ -78,6 +78,7 @@ import EditorInspector from "./EditorInspector.jsx";
 import WorkMiniGamesModal from "./WorkMiniGamesModal.jsx";
 import EditorTimeline from "./EditorTimeline.jsx";
 import { EditorBottomDock, EditorToolSheet } from "./EditorSimpleStudio.jsx";
+const MobileEditsStudio = lazy(() => import("./MobileEditsStudio.jsx"));
 import {
   BranchesModal,
   ClipContextMenu,
@@ -187,6 +188,7 @@ export default function VideoEditorView({
   initialFile = null,
   externalEditorMode = "ai_edit",
   onChangeEditorMode,
+  onMobileFullscreenChange,
   onUnsavedChange,
   maxExportResolution = "1080p",
   onClearInitialFile,
@@ -302,6 +304,20 @@ export default function VideoEditorView({
   const [editorMode, setEditorMode] = useState(() =>
     externalEditorMode === "timeline" ? "timeline" : "ai_edit"
   );
+  const [mobileStudioActive, setMobileStudioActive] = useState(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("ui") === "mobile") return true;
+      const saved =
+        localStorage.getItem("gr_editor_mobile_mode") ||
+        localStorage.getItem("pp_editor_mobile_mode");
+      return saved === "mobile";
+    } catch {
+      return false;
+    }
+  });
+  const [showPhonePrompt, setShowPhonePrompt] = useState(false);
+  const [phonePromptDismissedSession, setPhonePromptDismissedSession] = useState(false);
   const [leftTabTarget, setLeftTabTarget] = useState("media");
   const [showEnergyHeatmap, setShowEnergyHeatmap] = useState(true);
   const [timeBrushActive, setTimeBrushActive] = useState(false);
@@ -920,12 +936,89 @@ export default function VideoEditorView({
     };
   }, [mediaLayers, clips]);
 
-  // Sync controlled editorMode from URL/history & notify browser beforeunload when unsaved media exists
+  // Sync controlled editorMode & phone-editor URL/prompt state
   useEffect(() => {
     if (externalEditorMode === "ai_edit" || externalEditorMode === "timeline") {
       setEditorMode(externalEditorMode);
     }
   }, [externalEditorMode]);
+
+  useEffect(() => {
+    onMobileFullscreenChange?.(Boolean(isVisible && mobileStudioActive));
+  }, [isVisible, mobileStudioActive, onMobileFullscreenChange]);
+
+  useEffect(() => {
+    if (!isVisible) return undefined;
+    const isPhone =
+      window.innerWidth <= 768 ||
+      (Boolean(window.matchMedia?.("(pointer: coarse)")?.matches) && window.innerWidth <= 900);
+    if (!isPhone || mobileStudioActive || phonePromptDismissedSession) return undefined;
+    let saved = "";
+    try {
+      saved =
+        localStorage.getItem("gr_editor_mobile_mode") ||
+        localStorage.getItem("pp_editor_mobile_mode") ||
+        "";
+    } catch {
+      saved = "";
+    }
+    if (!saved) {
+      setShowPhonePrompt(true);
+    }
+    return undefined;
+  }, [isVisible, mobileStudioActive, phonePromptDismissedSession]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("tab") === "editor") {
+        setMobileStudioActive(sp.get("ui") === "mobile");
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const enterPhoneEditor = useCallback(() => {
+    try {
+      localStorage.setItem("gr_editor_mobile_mode", "mobile");
+    } catch {
+      // Ignore storage errors
+    }
+    setShowPhonePrompt(false);
+    setMobileStudioActive(true);
+    updatePrefs({ proMode: false });
+    setEditorMode("timeline");
+    const u = new URL(window.location.href);
+    u.searchParams.set("tab", "editor");
+    u.searchParams.set("ui", "mobile");
+    window.history.pushState({ tab: "editor", ui: "mobile" }, "", `${u.pathname}${u.search}`);
+  }, [updatePrefs]);
+
+  const exitPhoneEditor = useCallback((rememberStandard = true) => {
+    if (rememberStandard) {
+      try {
+        localStorage.setItem("gr_editor_mobile_mode", "standard");
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setMobileStudioActive(false);
+    const u = new URL(window.location.href);
+    u.searchParams.delete("ui");
+    window.history.replaceState({ tab: "editor", editorView: "timeline" }, "", `${u.pathname}${u.search}`);
+  }, []);
+
+  const allClipsMuted =
+    clips.length > 0 && clips.every((c) => Number(c.volume ?? 1) === 0);
+
+  const handleToggleMuteAll = useCallback(() => {
+    if (clips.length === 0) return;
+    commitHistorySnapshot();
+    const targetVol = allClipsMuted ? 1 : 0;
+    setClips((prev) => prev.map((c) => ({ ...c, volume: targetVol })));
+    pushToast(targetVol === 0 ? "Muted all clips" : "Unmuted clips", "info");
+  }, [clips.length, allClipsMuted, commitHistorySnapshot, pushToast]);
 
   const hasUnsavedEditorState = Boolean(
     clips.length > 0 ||
@@ -4056,6 +4149,7 @@ export default function VideoEditorView({
             {splitFlash && <div className="pp-split-flash" aria-hidden="true" />}
           </div>
 
+          {!mobileStudioActive && (
           <div className="pp-editor-transport">
             <button
               type="button"
@@ -4166,6 +4260,7 @@ export default function VideoEditorView({
               </div>
             )}
           </div>
+          )}
         </>
       )}
     </EditorErrorBoundary>
@@ -4297,7 +4392,7 @@ export default function VideoEditorView({
   return (
     <MotionConfig reducedMotion="user">
     <section
-      className="pp-editor-app-shell pp-studio-hardware"
+      className={`pp-editor-app-shell pp-studio-hardware${mobileStudioActive ? " is-mob-fullscreen" : ""}`}
       aria-label="Creator Studio Video Editor"
       onDragEnter={(e) => {
         if (e.dataTransfer?.types?.includes("Files")) {
@@ -4408,7 +4503,8 @@ export default function VideoEditorView({
         className="pp-sr-only"
       />
 
-      {/* Slim Single-Line Top App Bar */}
+      {/* Slim Single-Line Top App Bar (hidden inside true-black Phone Editor) */}
+      {!mobileStudioActive && (
       <header className="pp-editor-topbar pp-glass">
         <div className="pp-topbar-left">
           <input
@@ -4647,6 +4743,7 @@ export default function VideoEditorView({
           </div>
         </div>
       </header>
+      )}
 
       {/* Crash Recovery & Re-link Banner */}
       {recoverableDraft && clips.length === 0 && (
@@ -4712,7 +4809,188 @@ export default function VideoEditorView({
         </div>
       )}
 
-      {editorMode === "ai_edit" && !prefs.proMode ? (
+      {mobileStudioActive && !prefs.proMode ? (
+        <Suspense fallback={<div className="pp-mob-studio" />}>
+          <MobileEditsStudio
+            projectName={projectName}
+            onChangeProjectName={setProjectName}
+            onExitMobileStudio={() => exitPhoneEditor(true)}
+            aspectId={aspectId}
+            clips={clips}
+            mediaLayers={mediaLayers}
+            musicTrack={musicTrack}
+            selectedClip={selectedClip}
+            playing={playing}
+            playhead={playhead}
+            totalDuration={totalDuration}
+            transportClockRef={transportClockRef}
+            historyCounts={historyCounts}
+            cropEditMode={cropEditMode}
+            exporting={exporting}
+            exportProgress={exportProgress}
+            exportFormat={exportFormat}
+            exportResolution={exportResolution}
+            exportFps={exportFps}
+            maxExportResolution={maxExportResolution}
+            exported={exported}
+            onChangeExportFormat={setExportFormat}
+            onChangeExportResolution={setExportResolution}
+            onChangeExportFps={setExportFps}
+            onExport={handleExport}
+            onCancelExport={() => abortExportRef.current?.abort()}
+            onPublishExported={() => {
+              if (!exported?.file) return;
+              onPublishVideo?.({
+                file: exported.file,
+                title: projectName,
+                caption: overlays.map((o) => o.text).filter(Boolean).slice(0, 2).join(" "),
+              });
+            }}
+            onTogglePlayPause={togglePlayPause}
+            onToggleCropMode={() => setCropEditMode((v) => !v)}
+            onAddMarker={() => timelineProps.onAddMarkerAt?.(playheadRef.current)}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onSplitAtPlayhead={handleSplitAtPlayhead}
+            onDeleteClip={deleteClip}
+            onUpdateClip={updateSelectedClip}
+            stickers={stickers}
+            onAddSticker={(presetItem) => handleAddStickerAt(playheadRef.current, presetItem)}
+            onDeleteSticker={deleteSticker}
+            onRequestAddBehindLayer={() => {
+              pendingImageRoleRef.current = "background";
+              imageInputRef.current?.click();
+            }}
+            onTrackUrls={(kind, url) => {
+              if (!url) return;
+              if (kind === "music") trackedMusicUrlsRef.current.add(url);
+              else trackedClipUrlsRef.current.add(url);
+            }}
+            onApplyAiBuiltState={handleApplyAiBuiltState}
+            onSwitchToStandardDesktop={() => exitPhoneEditor(true)}
+            pushToast={pushToast}
+            previewStageContent={previewStageContent}
+            timelineProps={timelineProps}
+            allClipsMuted={allClipsMuted}
+            onToggleMuteAll={handleToggleMuteAll}
+            toolSheetProps={{
+              clipsCount: clips.length,
+              selectedClip,
+              activeSeamClip,
+              aspectId,
+              onChangeAspectId: (nextAspect) => {
+                if (aspectId !== nextAspect) {
+                  commitHistorySnapshot();
+                  setAspectId(nextAspect);
+                }
+              },
+              showSafeZones,
+              onToggleSafeZones: () => setShowSafeZones((s) => !s),
+              cropEditMode,
+              onToggleCropEditMode: () => {
+                setCropEditMode((v) => !v);
+                setInspectorTab("clip");
+              },
+              onUpdateClip: updateSelectedClip,
+              musicTrack,
+              totalDuration,
+              autoDucking,
+              recordingVoiceover,
+              voiceoverSec,
+              onRequestAddMusic: () => musicInputRef.current?.click(),
+              onLoadMusicFile: (wavFile) => handleAddMusic(wavFile),
+              onUpdateMusic: (patch, cont) => {
+                if (cont) {
+                  if (transactionBaseRef.current) transactionDirtyRef.current = true;
+                } else {
+                  commitHistorySnapshot();
+                }
+                setMusicTrack((prev) => (prev ? { ...prev, ...patch } : prev));
+              },
+              onRemoveMusic: () => {
+                commitHistorySnapshot();
+                setMusicTrack(null);
+              },
+              onToggleAutoDucking: setAutoDucking,
+              onStartVoiceover: handleStartVoiceover,
+              onStopVoiceover: handleStopVoiceover,
+              autoCaptions,
+              captionChunks,
+              transcriptWords,
+              aiBusy,
+              onGenerateAutoCaptions: handleGenerateAutoCaptions,
+              onUpdateAutoCaptions: handleUpdateAutoCaptions,
+              onUpdateTranscriptWord: handleUpdateTranscriptWord,
+              onDeleteTranscriptWord: (wordId) => {
+                commitHistorySnapshot();
+                setTranscriptWords((prev) => prev.filter((w) => w.id !== wordId));
+              },
+              overlays,
+              selectedOverlay,
+              onAddOverlay: () => handleAddOverlayAt(playheadRef.current),
+              onApplyTextTemplate: (tpl) => handleAddOverlayAt(playheadRef.current, tpl),
+              onSelectOverlay: setSelectedOverlayId,
+              onUpdateOverlay: (patch, cont) => {
+                if (!selectedOverlay) return;
+                if (cont) {
+                  if (transactionBaseRef.current) transactionDirtyRef.current = true;
+                } else {
+                  commitHistorySnapshot();
+                }
+                setOverlays((prev) =>
+                  prev.map((o) => (o.id === selectedOverlay.id ? { ...o, ...patch } : o))
+                );
+              },
+              onDeleteOverlay: deleteOverlay,
+              mediaLayers,
+              selectedLayer,
+              imageCropLayerId,
+              onToggleLayerCropMode: (id) =>
+                setImageCropLayerId((prev) => (prev === id ? null : id)),
+              onRequestAddImageLayer: (role = "overlay") => {
+                pendingImageRoleRef.current = role;
+                imageInputRef.current?.click();
+              },
+              onRequestAddImageSlide: () => {
+                pendingImageRoleRef.current = "slide";
+                imageInputRef.current?.click();
+              },
+              onSelectMediaLayer: (id) => {
+                setSelectedLayerId(id);
+                setCanvasSelectionKind("layer");
+                setImageCropLayerId(null);
+              },
+              onUpdateMediaLayer: updateMediaLayer,
+              onReorderMediaLayer: reorderMediaLayer,
+              onDeleteMediaLayer: deleteMediaLayer,
+              stickers,
+              onAddSticker: (presetItem) => handleAddStickerAt(playheadRef.current, presetItem),
+              onDeleteSticker: deleteSticker,
+              instantPreview,
+              onToggleInstantPreview: setInstantPreview,
+              onPreviewColorLook: handlePreviewStyle,
+              silenceSensitivity,
+              silencePreview,
+              onChangeSilenceSensitivity: (id) => {
+                setSilenceSensitivity(id);
+                setSilencePreview(null);
+              },
+              onScanSilences: runSilenceScan,
+              onApplySilenceCuts: () => applySilencePreviewToTimeline(silencePreview),
+              onClearSilencePreview: () => setSilencePreview(null),
+              onMakeItShort: handleMakeItShort,
+              onOpenEditByText: () => setShowEditByText(true),
+              onAutoReframe: handleAutoReframe,
+              onApplyTransitionToSeam: handleApplyTransitionToSeam,
+              onClearTransition: handleClearTransition,
+              onApplyTransitionAll: handleApplyTransitionAll,
+              onOpenSavedVersions: () => setShowBranchesModal(true),
+              onOpenShortcuts: () => setShowShortcutsModal(true),
+              onSeekTo: seekToTime,
+            }}
+          />
+        </Suspense>
+      ) : editorMode === "ai_edit" && !prefs.proMode ? (
         <AiAutoEditPanel
           loadedClips={clips}
           loadedMediaLayers={mediaLayers}
@@ -4867,6 +5145,7 @@ export default function VideoEditorView({
               onApplyTransitionAll={handleApplyTransitionAll}
               onOpenSavedVersions={() => setShowBranchesModal(true)}
               onOpenShortcuts={() => setShowShortcutsModal(true)}
+              onOpenPhoneEditor={enterPhoneEditor}
               onSwitchToPro={() => {
                 setActiveSimpleTool("");
                 updatePrefs({ proMode: true });
@@ -5530,12 +5809,51 @@ export default function VideoEditorView({
         pendingPlan={pendingAiPlan}
         onConfirmPlan={() => executeAiPlan(pendingAiPlan)}
         onCancelPlan={() => setPendingAiPlan(null)}
+        onAttachMedia={(kind) => {
+          if (kind === "music") musicInputRef.current?.click();
+          else fileInputRef.current?.click();
+        }}
         onClose={() => {
           setShowCommandBar(false);
           setPendingAiPlan(null);
         }}
         onRunCommand={handleRunAiCommand}
       />
+
+      {showPhonePrompt && (
+        <div
+          className="pp-mob-prompt-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pp-phone-prompt-title"
+        >
+          <div className="pp-mob-prompt-card">
+            <h2 id="pp-phone-prompt-title">Switch to Phone Editor?</h2>
+            <p>
+              Use our true-black full-screen mobile editor designed for thumb control and AI Edit.
+            </p>
+            <div className="pp-mob-prompt-actions">
+              <button
+                type="button"
+                className="pp-mob-export-primary"
+                onClick={enterPhoneEditor}
+              >
+                Open Phone Editor
+              </button>
+              <button
+                type="button"
+                className="pp-mob-chip-btn"
+                onClick={() => {
+                  setPhonePromptDismissedSession(true);
+                  setShowPhonePrompt(false);
+                }}
+              >
+                Stay in Standard View
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <BranchesModal
         isOpen={showBranchesModal}
         branches={ensureMainInBranches(branches)}

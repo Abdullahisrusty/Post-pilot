@@ -1,4 +1,5 @@
 import { buildAllowedOriginsSet } from "./brand.js";
+import { checkRateLimitRedis } from "./cache.js";
 import { ensureD1Schema } from "./db.js";
 import { pruneOldSecurityLogs } from "./logger.js";
 
@@ -49,6 +50,26 @@ export function sanitizeUrl(rawUrl, maxLen = 400) {
     return parsed.toString();
   } catch {
     return "";
+  }
+}
+
+/**
+ * Allows ONLY relative same-origin paths starting with "/" (blocks //evil.com, https:, /\, control chars).
+ */
+export function sanitizeInternalRedirect(rawPath, fallback = "/") {
+  const val = String(rawPath ?? "").trim();
+  if (!val || !val.startsWith("/")) return fallback;
+  if (val.startsWith("//") || val.startsWith("/\\") || val.includes("\\")) return fallback;
+  for (let i = 0; i < val.length; i += 1) {
+    const code = val.charCodeAt(i);
+    if (code <= 31 || code === 127) return fallback;
+  }
+  try {
+    const parsed = new URL(val, "https://post-pilot-3vm.pages.dev");
+    if (parsed.origin !== "https://post-pilot-3vm.pages.dev") return fallback;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
   }
 }
 
@@ -140,6 +161,9 @@ export function formatSessionCookie(name, value, { maxAge = 60 * 60 * 24 * 30, s
  * Eliminates SELECT+UPDATE race conditions under concurrent traffic.
  */
 export async function checkRateLimit(env, bucketKey, maxRequests = 60, windowSeconds = 60) {
+  const redisHit = await checkRateLimitRedis(env, bucketKey, maxRequests, windowSeconds);
+  if (redisHit) return redisHit;
+
   if (!env?.DB) return { allowed: true };
   const nowSec = Math.floor(Date.now() / 1000);
   const nextReset = nowSec + windowSeconds;

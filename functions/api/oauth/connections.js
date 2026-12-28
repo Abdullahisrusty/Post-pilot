@@ -1,3 +1,4 @@
+import { invalidateUserCaches } from "../../lib/cache.js";
 import { ensureD1Schema } from "../../lib/db.js";
 import { getSessionUser } from "../../lib/auth.js";
 import { encryptSecret } from "../../lib/crypto.js";
@@ -121,6 +122,8 @@ export async function onRequestPost({ request, env }) {
     .bind(connId)
     .first();
 
+  await invalidateUserCaches(env, user.id);
+
   return jsonResponse({
     ok: true,
     connection: toPublicConnection(saved),
@@ -142,6 +145,8 @@ export async function onRequestDelete({ request, env }) {
   await env.DB.prepare("DELETE FROM platform_connections WHERE user_id = ? AND platform = ?")
     .bind(user.id, platform)
     .run();
+
+  await invalidateUserCaches(env, user.id);
 
   await logSecurityEvent(env, {
     request,

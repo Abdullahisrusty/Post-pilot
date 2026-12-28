@@ -1,7 +1,7 @@
 import { Component } from "react";
 
 /**
- * Lightweight React ErrorBoundary matching the minimalist off-white/grey Post Pilot palette.
+ * Lightweight React ErrorBoundary matching the minimalist off-white/grey GritReach palette.
  * Isolates crashes in heavy views (e.g., VideoEditorView, ClipperView) without taking down the app.
  */
 export default class ErrorBoundary extends Component {

@@ -9,7 +9,7 @@ import ViewsEstimateCard from "./ViewsEstimateCard.jsx";
 
 function formatBriefText(result, showViewsEstimate) {
   const lines = [
-    `Post Pilot Brief`,
+    `GritReach Brief`,
     `Niche: ${result.niche || "—"} | Tone: ${result.tone || "—"}`,
   ];
 

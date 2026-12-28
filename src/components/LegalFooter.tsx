@@ -23,7 +23,7 @@ export default function LegalFooter({ variant = "app" }: LegalFooterProps) {
     <footer
       className={`pp-landing-root pp-editorial-sans w-full text-[11px] leading-relaxed ${
         isLanding
-          ? "relative z-30 border-t border-white/15 bg-[#081018]/72 px-4 py-2 text-[#CBD5E1] backdrop-blur-md"
+          ? "relative z-30 hidden border-t border-white/15 bg-[#081018]/72 px-4 py-2 text-[#CBD5E1] backdrop-blur-md md:block"
           : "mt-10 border-t border-[var(--border-subtle,rgba(15,23,42,0.08))] px-1 py-5 text-[var(--text-muted,#767c8a)]"
       }`}
     >

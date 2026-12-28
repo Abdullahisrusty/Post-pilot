@@ -2,7 +2,7 @@ let schemaInitialized = false;
 let schemaPromise = null;
 
 const SCHEMA_STATEMENTS = [
-  `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'free', plan_status TEXT NOT NULL DEFAULT 'active', age_confirmed_18_plus INTEGER DEFAULT 0, consent_version TEXT, consented_at TEXT, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'free', plan_status TEXT NOT NULL DEFAULT 'active', plan_provider TEXT, plan_customer_id TEXT, plan_renews_at TEXT, cancel_at_period_end INTEGER NOT NULL DEFAULT 0, canceled_at TEXT, age_confirmed_18_plus INTEGER DEFAULT 0, consent_version TEXT, consented_at TEXT, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
@@ -50,8 +50,8 @@ async function ensureColumnsExist(env, tableName, columnSpecs) {
 }
 
 /**
- * Ensures all PostPilot D1 tables and columns exist across fresh or migrated databases.
- * Stays in sync with migrations/0001 through 0007.
+ * Ensures all GritReach D1 tables and columns exist across fresh or migrated databases.
+ * Stays in sync with migrations/0001 through 0008.
  */
 export async function ensureD1Schema(env) {
   if (!env?.DB || schemaInitialized) return;
@@ -71,6 +71,8 @@ export async function ensureD1Schema(env) {
         { name: "plan_provider", sql: "plan_provider TEXT" },
         { name: "plan_customer_id", sql: "plan_customer_id TEXT" },
         { name: "plan_renews_at", sql: "plan_renews_at TEXT" },
+        { name: "cancel_at_period_end", sql: "cancel_at_period_end INTEGER NOT NULL DEFAULT 0" },
+        { name: "canceled_at", sql: "canceled_at TEXT" },
         { name: "age_confirmed_18_plus", sql: "age_confirmed_18_plus INTEGER DEFAULT 0" },
         { name: "consent_version", sql: "consent_version TEXT" },
         { name: "consented_at", sql: "consented_at TEXT" },

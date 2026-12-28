@@ -1,7 +1,18 @@
 import { isTrustedOrigin } from "./lib/http.js";
 import { createRequestLogger } from "./lib/logger.js";
+import { pruneExpiredRecords } from "./lib/retention.js";
 
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function resolveMaxBodyBytes(pathname) {
+  if (pathname === "/api/publish" || pathname === "/api/media-upload") {
+    return 105 * 1024 * 1024;
+  }
+  if (pathname === "/api/transcribe") {
+    return 25 * 1024 * 1024;
+  }
+  return 1536 * 1024; // 1.5 MB cap for JSON API endpoints
+}
 
 function applyBaselineSecurityHeaders(headers, isApi, isMedia = false) {
   headers.set("X-Content-Type-Options", "nosniff");
@@ -38,21 +49,46 @@ export async function onRequest(context) {
 
   const logger = createRequestLogger(request, url.pathname);
 
-  if (STATE_CHANGING_METHODS.has(request.method.toUpperCase()) && !isTrustedOrigin(request, env)) {
-    logger.done(403, "csrf_origin_rejected");
-    const headers = new Headers({
-      "Content-Type": "application/json; charset=utf-8",
-      "X-Request-Id": logger.requestId,
-    });
-    applyBaselineSecurityHeaders(headers, true, false);
-    return new Response(
-      JSON.stringify({
-        error: "Cross-origin state-changing request rejected.",
-        code: "csrf_rejected",
-        requestId: logger.requestId,
-      }),
-      { status: 403, headers }
-    );
+  if (typeof context.waitUntil === "function" && env?.DB && url.pathname === "/api/health") {
+    context.waitUntil(pruneExpiredRecords(env));
+  }
+
+  if (STATE_CHANGING_METHODS.has(request.method.toUpperCase())) {
+    if (!isTrustedOrigin(request, env)) {
+      logger.done(403, "csrf_origin_rejected");
+      const headers = new Headers({
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Request-Id": logger.requestId,
+      });
+      applyBaselineSecurityHeaders(headers, true, false);
+      return new Response(
+        JSON.stringify({
+          error: "Cross-origin state-changing request rejected.",
+          code: "csrf_rejected",
+          requestId: logger.requestId,
+        }),
+        { status: 403, headers }
+      );
+    }
+
+    const declaredBytes = Number(request.headers.get("Content-Length") || 0);
+    const maxBytes = resolveMaxBodyBytes(url.pathname);
+    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      logger.done(413, "payload_too_large");
+      const headers = new Headers({
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Request-Id": logger.requestId,
+      });
+      applyBaselineSecurityHeaders(headers, true, false);
+      return new Response(
+        JSON.stringify({
+          error: "Request payload too large.",
+          code: "payload_too_large",
+          requestId: logger.requestId,
+        }),
+        { status: 413, headers }
+      );
+    }
   }
 
   try {

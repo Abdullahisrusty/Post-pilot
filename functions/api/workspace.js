@@ -18,6 +18,26 @@ function safeParse(str, fallback) {
   }
 }
 
+const SETTINGS_ALLOWLIST = new Set([
+  "theme",
+  "themeExplicit",
+  "glassMotion",
+  "defaultNiche",
+  "defaultBand",
+  "autoOpenLab",
+]);
+
+function sanitizeWorkspaceSettings(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const clean = {};
+  for (const key of SETTINGS_ALLOWLIST) {
+    if (Object.hasOwn(raw, key)) {
+      clean[key] = raw[key];
+    }
+  }
+  return clean;
+}
+
 export async function onRequestGet({ request, env }) {
   if (!env?.DB) {
     return jsonResponse({ error: "Database binding (DB) not configured." }, 503);
@@ -107,7 +127,9 @@ export async function onRequestPut({ request, env }) {
       .first();
 
     const nextSettings =
-      body.settings !== undefined ? JSON.stringify(body.settings) : existing?.settings_json || "{}";
+      body.settings !== undefined
+        ? JSON.stringify(sanitizeWorkspaceSettings(body.settings))
+        : existing?.settings_json || "{}";
     const nextIg =
       body.igProfile !== undefined
         ? body.igProfile

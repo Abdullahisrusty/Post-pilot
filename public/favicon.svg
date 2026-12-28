@@ -1,6 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="7" fill="#111111"/>
-  <path d="M7 8H16V11.5H10.5V21.5H20.5V16H24V25H7V8Z" fill="#F5F5F3"/>
-  <path d="M17.5 7H25V14.5L21.5 18V10.5H14L17.5 7Z" fill="#F5F5F3"/>
-  <path d="M14.5 17.5L20.5 11.5" stroke="#F5F5F3" stroke-width="2.5" stroke-linecap="square"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#000000"/>
+  <!-- Outer crisp white keyline silhouette for beveled interlocked GR -->
+  <path
+    d="M11 22L21 11L32 19L39 14L53 16L48 25L53 33L44 40L52 53H41L35 42H29V53H19V45L11 38V22Z"
+    fill="#0A0A0A"
+    stroke="#FFFFFF"
+    stroke-width="2.4"
+    stroke-linejoin="miter"
+  />
+  <!-- G Upper Peaked Roof Crest & Hexagonal-Left Spine (bright top bevel + silver lower facet) -->
+  <polygon points="13,22 21,13 31,20 26,25 18,22" fill="#FFFFFF"/>
+  <polygon points="13,22 18,22 18,36 13,38" fill="#D4D4D8"/>
+  <polygon points="13,38 18,36 27,36 27,44 21,44" fill="#A1A1AA"/>
+  <!-- G Stepped Inner Hook & Dropped Vertical Lower Stem -->
+  <polygon points="21,31 31,31 31,38 27,38 27,51 21,51" fill="#FFFFFF"/>
+  <!-- Interlocked Angular R: Upper-Right Wing Ear, Spine, Triangular Counter & Diagonal Leg -->
+  <polygon points="32,20 40,15 51,17 45,24 36,24" fill="#FFFFFF"/>
+  <polygon points="32,20 36,24 36,41 32,41" fill="#D4D4D8"/>
+  <polygon points="45,24 51,17 47,26 51,32 42,38 36,34 43,29" fill="#D4D4D8"/>
+  <polygon points="36,36 42,36 50,51 42,51 35,40" fill="#FFFFFF"/>
+  <!-- Crisp Triangular Counter Cutout inside R -->
+  <polygon points="37,25 43,25 37,31" fill="#0A0A0A"/>
 </svg>

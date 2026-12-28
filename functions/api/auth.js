@@ -1,3 +1,4 @@
+import { invalidateUserCaches } from "../lib/cache.js";
 import { ensureD1Schema } from "../lib/db.js";
 import { getUserPlanPolicy } from "../lib/entitlements.js";
 import {
@@ -81,6 +82,10 @@ export async function onRequestPost({ request, env }) {
   const action = String(body.action || "").toLowerCase();
 
   if (action === "logout") {
+    const sessionUser = await getSessionUser(request, env);
+    if (sessionUser?.id) {
+      await invalidateUserCaches(env, sessionUser.id);
+    }
     const expiredCookie = await destroyUserSession(request, env);
     return jsonResponse(
       { authenticated: false, user: null },
@@ -95,6 +100,7 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ error: "Sign in required." }, 401);
     }
     await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(sessionUser.id).run();
+    await invalidateUserCaches(env, sessionUser.id);
     const expiredCookie = formatSessionCookie(SESSION_COOKIE_NAME, "", {
       maxAge: 0,
       secure: isSecureRequest(request),
@@ -126,6 +132,7 @@ export async function onRequestPost({ request, env }) {
       env.DB.prepare("DELETE FROM billing_events WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(sessionUser.id),
     ]);
+    await invalidateUserCaches(env, sessionUser.id);
     await logSecurityEvent(env, {
       request,
       eventType: "account_deleted",
@@ -157,10 +164,10 @@ export async function onRequestPost({ request, env }) {
 
   // Per-account brute-force protection in addition to IP rate limit
   const acctRl = await checkBurstAndRateLimit(env, `auth_email:${email}`, {
-    maxRequests: 12,
-    windowSeconds: 300,
-    burstMax: 5,
-    burstSeconds: 10,
+    maxRequests: 8,
+    windowSeconds: 600,
+    burstMax: 3,
+    burstSeconds: 30,
   });
   if (!acctRl.allowed) {
     await logSecurityEvent(env, {

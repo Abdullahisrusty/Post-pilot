@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Mail, X } from "lucide-react";
 import BrandLogo from "../ui/BrandLogo";
+import { clearClientQueryCache } from "../../lib/queryCache";
 
 /**
  * Minimal cylindrical bottom-sheet sign-in modal with tinted glass & blurred backdrop.
@@ -183,6 +184,7 @@ export default function AuthModal({
       setPassword("");
       setConfirmPassword("");
       setResetToken("");
+      clearClientQueryCache();
       setMode("login");
       setStep("gmail");
       setStatusMessage(data.message || "Password updated. Sign in with your new password.");

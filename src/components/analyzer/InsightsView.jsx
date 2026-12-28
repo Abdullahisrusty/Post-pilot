@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import CountUpNumber from "../ui/CountUpNumber.jsx";
+import { cachedFetchJson, invalidateQueryCache } from "../../lib/queryCache";
 
 const CHANNELS = [
   { id: "youtube", label: "YouTube Channel", short: "YT", accent: "#ef4444" },
@@ -80,23 +81,31 @@ export default function InsightsView({
   const [reviewData, setReviewData] = useState(null);
   const [reviewedMap, setReviewedMap] = useState({ youtube: [], instagram: [], facebook: [] });
 
-  const loadAnalytics = useCallback(async () => {
+  const loadAnalytics = useCallback(async (force = false) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
     setFetchErr("");
     try {
-      const res = await fetch("/api/channel-analytics", {
-        signal: controller.signal,
-        credentials: "same-origin",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        onOpenAuth?.();
-        return;
-      }
-      if (!res.ok) throw new Error(data.error || "Could not load channel analytics.");
+      const data = await cachedFetchJson(
+        "channel_analytics",
+        async () => {
+          const res = await fetch("/api/channel-analytics", {
+            signal: controller.signal,
+            credentials: "same-origin",
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            onOpenAuth?.();
+            return null;
+          }
+          if (!res.ok) throw new Error(json.error || "Could not load channel analytics.");
+          return json;
+        },
+        { ttlMs: 60_000, force }
+      );
+      if (!data) return;
       setAnalyticsData(data);
       if (data.reviewedVideoIds) {
         setReviewedMap(data.reviewedVideoIds);
@@ -151,6 +160,7 @@ export default function InsightsView({
         body: JSON.stringify({ platform: platformId, noteText: text }),
       });
       if (!res.ok) throw new Error("Save failed");
+      invalidateQueryCache("channel_analytics");
       setNoteStatus("saved");
     } catch {
       setNoteStatus("error");
@@ -202,6 +212,7 @@ export default function InsightsView({
       }
       if (!res.ok) throw new Error(data.error || "Could not review this video right now.");
       setReviewData({ ...data, videoId: video.id });
+      invalidateQueryCache("channel_analytics");
       setReviewedMap((prev) => {
         const list = prev[activePlatform] || [];
         return list.includes(video.id)
@@ -479,7 +490,7 @@ export default function InsightsView({
               </strong>
               <span className="pp-kpi-sub">
                 {livePlatform.live
-                  ? `On YouTube · ${platformUploads.length} in Post Pilot`
+                  ? `On YouTube · ${platformUploads.length} in GritReach`
                   : "Saved in Your YouTube Videos"}
               </span>
             </div>
@@ -598,7 +609,7 @@ export default function InsightsView({
             )}
           </strong>
           <span className="pp-kpi-sub">
-            From your Post Pilot AI reviews ({platformUploads.length} videos)
+            From your GritReach AI reviews ({platformUploads.length} videos)
           </span>
         </div>
       </div>

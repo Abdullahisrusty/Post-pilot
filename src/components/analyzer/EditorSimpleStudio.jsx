@@ -170,6 +170,7 @@ export function EditorToolSheet({
   onOpenSavedVersions,
   onOpenShortcuts,
   onSwitchToPro,
+  onOpenPhoneEditor,
   onSeekTo,
 }) {
   const [editingWordId, setEditingWordId] = useState(null);
@@ -1423,6 +1424,23 @@ export function EditorToolSheet({
                   <span>Open full multi-panel desktop layout</span>
                 </div>
               </button>
+
+              {onOpenPhoneEditor && (
+                <button
+                  type="button"
+                  className="pp-ai-action-card"
+                  onClick={() => {
+                    onClose();
+                    onOpenPhoneEditor();
+                  }}
+                >
+                  <Film size={15} />
+                  <div>
+                    <strong>Switch to Phone Editor</strong>
+                    <span>True-black full-screen vertical studio</span>
+                  </div>
+                </button>
+              )}
             </div>
           )}
 

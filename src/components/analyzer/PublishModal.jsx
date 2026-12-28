@@ -367,7 +367,7 @@ export default function PublishModal({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fileName: file.name || "postpilot-video.mp4",
+        fileName: file.name || "gritreach-video.mp4",
         contentType: file.type || "video/mp4",
       }),
     });
@@ -547,7 +547,7 @@ export default function PublishModal({
 
         setPlatProgress(pid, 45, `Uploading to ${pid === "instagram" ? "Instagram" : "Facebook"}...`);
         const fd = new FormData();
-        fd.append("file", file, file.name || "postpilot-video.mp4");
+        fd.append("file", file, file.name || "gritreach-video.mp4");
         fd.append("platforms", JSON.stringify([pid]));
         if (pid === "instagram") {
           fd.append("title", ytTitle.trim() || "New Reel");

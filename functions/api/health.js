@@ -1,3 +1,4 @@
+import { isRedisConfigured } from "../lib/cache.js";
 import { ensureD1Schema } from "../lib/db.js";
 import { jsonResponse } from "../lib/http.js";
 
@@ -13,8 +14,8 @@ export async function onRequestGet({ env }) {
       await env.DB.prepare("SELECT 1 AS ok").first();
       dbOk = true;
       d1LatencyMs = Date.now() - t0;
-    } catch (err) {
-      dbError = err?.message || "D1 query failed";
+    } catch {
+      dbError = "D1 query failed";
     }
   } else {
     dbError = "D1 binding (DB) not attached";
@@ -37,6 +38,7 @@ export async function onRequestGet({ env }) {
       githubOAuth: Boolean(env?.GITHUB_CLIENT_ID && env?.GITHUB_CLIENT_SECRET),
       passwordResetEmail: Boolean(String(env?.RESEND_API_KEY || "").trim()),
       tokenEncryption: Boolean(String(env?.TOKEN_ENCRYPTION_KEY || "").trim()),
+      redisCache: isRedisConfigured(env),
     },
     timestamp: new Date().toISOString(),
   });

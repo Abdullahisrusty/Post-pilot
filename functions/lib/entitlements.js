@@ -153,7 +153,7 @@ export async function checkAiEntitlement(request, env, { feature, requireAuth = 
             error:
               feature === "analyze"
                 ? "Sign in free for 10 daily idea checks."
-                : "Sign in free to continue using Post Pilot.",
+                : "Sign in free to continue using GritReach.",
             code: "auth_required",
             feature,
             limit,
@@ -281,6 +281,8 @@ export function normalizePlanState(userRow) {
     planProvider: String(userRow?.plan_provider ?? userRow?.planProvider ?? ""),
     planCustomerId: String(userRow?.plan_customer_id ?? userRow?.planCustomerId ?? ""),
     planRenewsAt: String(userRow?.plan_renews_at ?? userRow?.planRenewsAt ?? ""),
+    cancelAtPeriodEnd: Boolean(userRow?.cancel_at_period_end ?? userRow?.cancelAtPeriodEnd ?? false),
+    canceledAt: String(userRow?.canceled_at ?? userRow?.canceledAt ?? ""),
   };
 }
 
