@@ -1,26 +1,26 @@
-import { BRAND_NAME } from "./brand";
+import { BRAND_NAME, CONTACT_EMAIL, PRIVACY_EMAIL, SITE_DOMAIN, SITE_ORIGIN } from "./brand";
 
 /**
  * Single source of truth for legal / business identity details shown in the
  * footer, legal pages, and grievance section.
  *
- * Every value wrapped in [square brackets] is a PLACEHOLDER. Replace all of
- * them with your real, verified details before public launch. Do not publish
- * placeholder text: Indian law (IT Rules 2021, Consumer Protection
- * (E-Commerce) Rules 2020, DPDP Act 2023) expects real contact details.
+ * Values wrapped in [square brackets] are placeholders to verify before public launch.
+ * Live URLs remain anchored on post-pilot-3vm.pages.dev until a custom domain is verified.
  */
 export const LEGAL = {
   brandName: BRAND_NAME,
+  siteDomain: SITE_DOMAIN,
+  siteOrigin: SITE_ORIGIN,
   businessName: "[Registered business / proprietor name]",
   businessType: "[Sole proprietorship / LLP / Pvt Ltd]",
   address: "[Registered address, City, State, PIN code, India]",
-  supportEmail: "[support@yourdomain.com]",
-  privacyEmail: "[privacy@yourdomain.com]",
+  supportEmail: CONTACT_EMAIL,
+  privacyEmail: PRIVACY_EMAIL,
   jurisdictionCity: "[Your city]",
   grievanceOfficer: {
     name: "[Grievance Officer full name]",
     designation: "Grievance Officer",
-    email: "[grievance@yourdomain.com]",
+    email: PRIVACY_EMAIL,
     phone: "[+91 XXXXX XXXXX]",
     hours: "Monday to Friday, 10:00 to 18:00 IST",
   },

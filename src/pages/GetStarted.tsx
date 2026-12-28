@@ -16,12 +16,26 @@ export default function GetStarted() {
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("signup");
+  const [resetToken, setResetToken] = useState("");
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab>("terms");
   const [authNotice, setAuthNotice] = useState("");
 
   useEffect(() => {
+    document.title = `${BRAND_NAME} — Idea Truth, Script Director, Captions & Flip-Publish`;
     const params = new URLSearchParams(window.location.search);
+    const tokenParam = params.get("reset_token") || "";
+    if (tokenParam || window.location.pathname === "/reset-password") {
+      if (tokenParam) {
+        setResetToken(tokenParam);
+        setAuthMode("login");
+        setAuthModalOpen(true);
+      } else {
+        setAuthNotice("This password reset link is missing a token. Request a new one from Login.");
+      }
+      return;
+    }
+
     if (
       params.has("oauth_connected") ||
       params.has("oauth_error") ||
@@ -36,7 +50,20 @@ export default function GetStarted() {
       setAuthNotice(authErr);
       window.history.replaceState({}, "", window.location.pathname);
     }
-    document.title = `${BRAND_NAME} — Idea Truth, Script Director, Captions & Flip-Publish`;
+
+    let cancelled = false;
+    fetch("/api/auth", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.authenticated && data?.user) {
+          navigate("/studio", { replace: true });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [navigate]);
 
   const goToStudio = () => {
@@ -202,10 +229,15 @@ export default function GetStarted() {
         <AuthModal
           isOpen={authModalOpen}
           initialMode={authMode}
-          onClose={() => setAuthModalOpen(false)}
+          initialResetToken={resetToken}
+          onClose={() => {
+            setAuthModalOpen(false);
+            setResetToken("");
+          }}
           onSuccess={() => {
             setAuthModalOpen(false);
-            navigate("/studio");
+            setResetToken("");
+            navigate("/studio", { replace: true });
           }}
         />
 

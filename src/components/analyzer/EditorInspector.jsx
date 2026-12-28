@@ -185,9 +185,12 @@ export default function EditorInspector({
   clipsCount,
   cropEditMode = false,
   onToggleCropEditMode,
+  imageCropLayerId = null,
+  onToggleLayerCropMode,
   mediaLayers = [],
   selectedLayer = null,
   onRequestAddImageLayer,
+  onRequestAddImageSlide,
   onSelectMediaLayer,
   onUpdateMediaLayer,
   onDuplicateMediaLayer,
@@ -362,7 +365,46 @@ export default function EditorInspector({
               </button>
             </div>
 
-            {!selectedClip.isStillFrame ? (
+            {selectedClip.mediaType === "image" ? (
+              <CollapsibleSection title="Image Slide" defaultOpen>
+                <NumericSlider
+                  label="Slide Hold Length"
+                  value={Math.max(0.5, Number((selectedClip.trimEnd ?? 3) - (selectedClip.trimStart ?? 0)))}
+                  defaultValue={3}
+                  min={0.5}
+                  max={60}
+                  step={0.5}
+                  decimals={1}
+                  unit="s"
+                  onBeginTransaction={onBeginTransaction}
+                  onEndTransaction={onEndTransaction}
+                  onChange={(val, cont) =>
+                    onUpdateClip({ trimStart: 0, trimEnd: val, imageDuration: val }, cont)
+                  }
+                />
+                <div className="pp-field">
+                  <span className="pp-label">Slide Motion</span>
+                  <div className="pp-pill-group">
+                    {[
+                      { id: "none", label: "Still" },
+                      { id: "zoom-in", label: "Zoom In" },
+                      { id: "zoom-out", label: "Zoom Out" },
+                    ].map((mo) => (
+                      <button
+                        key={mo.id}
+                        type="button"
+                        className={`pp-view-pill${
+                          (selectedClip.imageMotion || "none") === mo.id ? " is-active" : ""
+                        }`}
+                        onClick={() => onUpdateClip({ imageMotion: mo.id }, false)}
+                      >
+                        {mo.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </CollapsibleSection>
+            ) : !selectedClip.isStillFrame ? (
               <CollapsibleSection title="Trim Start &amp; End" defaultOpen>
                 <NumericSlider
                   label="Start"
@@ -447,7 +489,7 @@ export default function EditorInspector({
                 return (
                   <>
                     <div className="pp-field">
-                      <span className="pp-label">Framing Mode</span>
+                      <span className="pp-label">Fit or Fill Inside Canvas</span>
                       <div className="pp-pill-group">
                         {FRAMING_MODES.map((m) => (
                           <button
@@ -667,7 +709,7 @@ export default function EditorInspector({
               )}
             </CollapsibleSection>
 
-            <CollapsibleSection title="Crop &amp; Reframe Video" defaultOpen={cropEditMode}>
+            <CollapsibleSection title="Crop This Item (Edges Only)" defaultOpen={cropEditMode}>
               <div className="pp-editor-clip-btns">
                 <button
                   type="button"
@@ -675,7 +717,7 @@ export default function EditorInspector({
                   onClick={() => onToggleCropEditMode?.(!cropEditMode)}
                 >
                   <Crop size={12} strokeWidth={1.6} />
-                  <span>{cropEditMode ? "Done Cropping" : "Crop Video"}</span>
+                  <span>{cropEditMode ? "Done Cropping" : "Crop Item"}</span>
                 </button>
                 <button
                   type="button"
@@ -1966,7 +2008,7 @@ export default function EditorInspector({
               <p className="pp-setting-sub">
                 Place PNG/JPG images over your video or use them as custom backdrops behind it.
               </p>
-              <div className="pp-project-row-2">
+              <div className="pp-pill-group">
                 <button
                   type="button"
                   className="pp-btn-primary pp-btn-sm"
@@ -1983,6 +2025,16 @@ export default function EditorInspector({
                   <ImageIcon size={12} />
                   <span>Behind Video</span>
                 </button>
+                {onRequestAddImageSlide && (
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() => onRequestAddImageSlide?.()}
+                  >
+                    <ImageIcon size={12} />
+                    <span>Image Slide</span>
+                  </button>
+                )}
               </div>
 
               {selectedClip && (
@@ -2092,6 +2144,37 @@ export default function EditorInspector({
                     </button>
                     <button
                       type="button"
+                      className={`pp-btn-xs ${
+                        imageCropLayerId === selectedLayer.id ? "pp-btn-primary" : "pp-btn-ghost"
+                      }`}
+                      onClick={() => onToggleLayerCropMode?.(selectedLayer.id)}
+                      title="Crop this image"
+                    >
+                      <Crop size={12} />
+                      <span>{imageCropLayerId === selectedLayer.id ? "Done Crop" : "Crop"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-xs"
+                      onClick={() =>
+                        onUpdateMediaLayer?.(
+                          selectedLayer.id,
+                          {
+                            xPct: 50,
+                            yPct: 50,
+                            scale: 1,
+                            rotation: 0,
+                            crop: { x: 0, y: 0, width: 1, height: 1 },
+                          },
+                          false
+                        )
+                      }
+                      title="Reset position, scale and crop"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
                       className="pp-icon-btn"
                       onClick={() => onReorderMediaLayer?.(selectedLayer.id, 1)}
                       title="Move layer up"
@@ -2181,8 +2264,8 @@ export default function EditorInspector({
                     label="Scale"
                     value={Math.round((selectedLayer.scale ?? 1) * 100)}
                     defaultValue={100}
-                    min={25}
-                    max={250}
+                    min={10}
+                    max={400}
                     unit="%"
                     onBeginTransaction={onBeginTransaction}
                     onEndTransaction={onEndTransaction}
@@ -2217,19 +2300,35 @@ export default function EditorInspector({
                     }
                   />
                   {selectedLayer.role !== "background" && (
-                    <NumericSlider
-                      label="Rounded Corners"
-                      value={selectedLayer.borderRadius ?? 8}
-                      defaultValue={8}
-                      min={0}
-                      max={100}
-                      unit="%"
-                      onBeginTransaction={onBeginTransaction}
-                      onEndTransaction={onEndTransaction}
-                      onChange={(val, cont) =>
-                        onUpdateMediaLayer?.(selectedLayer.id, { borderRadius: val }, cont)
-                      }
-                    />
+                    <>
+                      <NumericSlider
+                        label="Rounded Corners"
+                        value={selectedLayer.borderRadius ?? 8}
+                        defaultValue={8}
+                        min={0}
+                        max={100}
+                        unit="%"
+                        onBeginTransaction={onBeginTransaction}
+                        onEndTransaction={onEndTransaction}
+                        onChange={(val, cont) =>
+                          onUpdateMediaLayer?.(selectedLayer.id, { borderRadius: val }, cont)
+                        }
+                      />
+                      <label className="pp-clipper-loop-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedLayer.shadow)}
+                          onChange={(e) =>
+                            onUpdateMediaLayer?.(
+                              selectedLayer.id,
+                              { shadow: e.target.checked },
+                              false
+                            )
+                          }
+                        />
+                        <span>Soft Drop Shadow</span>
+                      </label>
+                    </>
                   )}
                   <div className="pp-field">
                     <span className="pp-label">Blend Mode</span>

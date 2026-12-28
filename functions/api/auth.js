@@ -113,6 +113,7 @@ export async function onRequestPost({ request, env }) {
     }
     await env.DB.batch([
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(sessionUser.id),
+      env.DB.prepare("DELETE FROM password_reset_tokens WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM oauth_states WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM workspace_state WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM projects WHERE user_id = ?").bind(sessionUser.id),

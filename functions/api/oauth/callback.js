@@ -1,3 +1,4 @@
+import { buildAllowedOriginsSet } from "../../lib/brand.js";
 import { ensureD1Schema } from "../../lib/db.js";
 import { createUserSession } from "../../lib/auth.js";
 import { encryptSecret, timingSafeEqualStr } from "../../lib/crypto.js";
@@ -6,20 +7,7 @@ import { logSecurityEvent } from "../../lib/logger.js";
 import { translatePlatformError } from "../../lib/oauthTokens.js";
 
 function sanitizeRedirectOrigin(candidate, fallbackUrl, env) {
-  const allowed = new Set([fallbackUrl.origin]);
-  if (env?.CF_PAGES_URL) {
-    try {
-      allowed.add(new URL(env.CF_PAGES_URL).origin);
-    } catch {
-      // Ignore malformed CF_PAGES_URL
-    }
-  }
-  if (fallbackUrl.hostname === "localhost" || fallbackUrl.hostname === "127.0.0.1") {
-    allowed.add("http://localhost:5173");
-    allowed.add("http://127.0.0.1:5173");
-    allowed.add("http://localhost:8788");
-    allowed.add("http://127.0.0.1:8788");
-  }
+  const allowed = buildAllowedOriginsSet(fallbackUrl, env);
   if (candidate && allowed.has(candidate)) return candidate;
   return fallbackUrl.origin;
 }

@@ -138,9 +138,13 @@ export function EditorToolSheet({
   // Overlays & Stickers
   mediaLayers = [],
   selectedLayer = null,
+  imageCropLayerId = null,
   onRequestAddImageLayer,
+  onRequestAddImageSlide,
   onSelectMediaLayer,
   onUpdateMediaLayer,
+  onReorderMediaLayer,
+  onToggleLayerCropMode,
   onDeleteMediaLayer,
   stickers = [],
   onAddSticker,
@@ -161,6 +165,7 @@ export function EditorToolSheet({
   onAutoReframe,
   // More & Transitions
   onApplyTransitionToSeam,
+  onClearTransition,
   onApplyTransitionAll,
   onOpenSavedVersions,
   onOpenShortcuts,
@@ -176,8 +181,9 @@ export function EditorToolSheet({
   if (!activeTool) return null;
 
   const toolMeta = SIMPLE_DOCK_TOOLS.find((t) => t.id === activeTool);
-  const titleText =
-    activeTool === "more" && showTransitionsSub ? "Cut Transitions" : toolMeta?.label || "Tool";
+  const showTransitionsView =
+    activeTool === "transitions" || (activeTool === "more" && showTransitionsSub);
+  const titleText = showTransitionsView ? "Transitions" : toolMeta?.label || "Tool";
 
   const seamTarget = activeSeamClip || selectedClip;
   const activeSeamTr = seamTarget?.transitionIn || {
@@ -714,17 +720,17 @@ export function EditorToolSheet({
             </div>
           )}
 
-          {/* OVERLAY SHEET (Images Over/Behind Video + Stickers) */}
+          {/* OVERLAY SHEET (Images Over/Behind Video, Image Slides & Stickers) */}
           {activeTool === "overlay" && (
             <div className="pp-sheet-stack">
-              <div className="pp-project-row-2">
+              <div className="pp-pill-group">
                 <button
                   type="button"
                   className="pp-btn-primary pp-btn-sm"
                   onClick={() => onRequestAddImageLayer?.("overlay")}
                 >
                   <Plus size={12} />
-                  <span>Image Over Video</span>
+                  <span>Over Video</span>
                 </button>
                 <button
                   type="button"
@@ -732,8 +738,18 @@ export function EditorToolSheet({
                   onClick={() => onRequestAddImageLayer?.("background")}
                 >
                   <ImageIcon size={12} />
-                  <span>Background Behind</span>
+                  <span>Behind Video</span>
                 </button>
+                {onRequestAddImageSlide && (
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() => onRequestAddImageSlide?.()}
+                  >
+                    <Film size={12} />
+                    <span>Image Slide</span>
+                  </button>
+                )}
               </div>
 
               {selectedClip && (
@@ -797,34 +813,83 @@ export function EditorToolSheet({
 
               {selectedLayer && (
                 <div className="pp-overlay-editor">
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-btn-xs"
-                    onClick={() =>
-                      onUpdateMediaLayer?.(
-                        selectedLayer.id,
-                        {
-                          role: selectedLayer.role === "background" ? "overlay" : "background",
-                          zIndex: selectedLayer.role === "background" ? 10 : 1,
-                        },
-                        false
-                      )
-                    }
-                  >
-                    <Layers size={12} />
-                    <span>
-                      {selectedLayer.role === "background"
-                        ? "Bring Over Video"
-                        : "Send Behind Video"}
-                    </span>
-                  </button>
+                  <div className="pp-pill-group">
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-xs"
+                      onClick={() =>
+                        onUpdateMediaLayer?.(
+                          selectedLayer.id,
+                          {
+                            role: selectedLayer.role === "background" ? "overlay" : "background",
+                            zIndex: selectedLayer.role === "background" ? 10 : 1,
+                          },
+                          false
+                        )
+                      }
+                    >
+                      <Layers size={12} />
+                      <span>
+                        {selectedLayer.role === "background" ? "Over Video" : "Behind Video"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`pp-btn-xs ${
+                        imageCropLayerId === selectedLayer.id ? "pp-btn-primary" : "pp-btn-ghost"
+                      }`}
+                      onClick={() => onToggleLayerCropMode?.(selectedLayer.id)}
+                    >
+                      <Crop size={12} />
+                      <span>{imageCropLayerId === selectedLayer.id ? "Done Crop" : "Crop Image"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-xs"
+                      onClick={() =>
+                        onUpdateMediaLayer?.(
+                          selectedLayer.id,
+                          {
+                            xPct: 50,
+                            yPct: 50,
+                            scale: 1,
+                            rotation: 0,
+                            crop: { x: 0, y: 0, width: 1, height: 1 },
+                          },
+                          false
+                        )
+                      }
+                    >
+                      <span>Reset</span>
+                    </button>
+                    {onReorderMediaLayer && (
+                      <>
+                        <button
+                          type="button"
+                          className="pp-btn-ghost pp-btn-xs"
+                          onClick={() => onReorderMediaLayer(selectedLayer.id, 1)}
+                          title="Bring forward"
+                        >
+                          Up
+                        </button>
+                        <button
+                          type="button"
+                          className="pp-btn-ghost pp-btn-xs"
+                          onClick={() => onReorderMediaLayer(selectedLayer.id, -1)}
+                          title="Send backward"
+                        >
+                          Down
+                        </button>
+                      </>
+                    )}
+                  </div>
                   <div className="pp-project-row-2">
                     <div className="pp-field">
                       <span className="pp-label">Scale ({Math.round((selectedLayer.scale ?? 1) * 100)}%)</span>
                       <input
                         type="range"
-                        min={25}
-                        max={220}
+                        min={10}
+                        max={400}
                         value={Math.round((selectedLayer.scale ?? 1) * 100)}
                         onChange={(e) =>
                           onUpdateMediaLayer?.(
@@ -839,7 +904,7 @@ export function EditorToolSheet({
                       <span className="pp-label">Opacity ({Math.round((selectedLayer.opacity ?? 1) * 100)}%)</span>
                       <input
                         type="range"
-                        min={15}
+                        min={10}
                         max={100}
                         value={Math.round((selectedLayer.opacity ?? 1) * 100)}
                         onChange={(e) =>
@@ -852,6 +917,40 @@ export function EditorToolSheet({
                       />
                     </div>
                   </div>
+                  {selectedLayer.role !== "background" && (
+                    <div className="pp-project-row-2">
+                      <div className="pp-field">
+                        <span className="pp-label">Radius ({Math.round(selectedLayer.borderRadius ?? 8)}%)</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round(selectedLayer.borderRadius ?? 8)}
+                          onChange={(e) =>
+                            onUpdateMediaLayer?.(
+                              selectedLayer.id,
+                              { borderRadius: Number(e.target.value) },
+                              true
+                            )
+                          }
+                        />
+                      </div>
+                      <label className="pp-clipper-loop-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedLayer.shadow)}
+                          onChange={(e) =>
+                            onUpdateMediaLayer?.(
+                              selectedLayer.id,
+                              { shadow: e.target.checked },
+                              false
+                            )
+                          }
+                        />
+                        <span>Soft Shadow</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -894,11 +993,11 @@ export function EditorToolSheet({
             </div>
           )}
 
-          {/* RATIO & CROP SHEET */}
+          {/* RATIO & CROP SHEET (Strictly separated: Project Ratio + Fit/Fill vs Per-Item Crop) */}
           {activeTool === "ratio" && (
             <div className="pp-sheet-stack">
               <div className="pp-field">
-                <span className="pp-label">Canvas Size</span>
+                <span className="pp-label">Canvas Ratio (Project Frame)</span>
                 <div className="pp-pill-group">
                   {ASPECT_RATIOS.map((ar) => (
                     <button
@@ -916,7 +1015,7 @@ export function EditorToolSheet({
               {selectedClip && (
                 <>
                   <div className="pp-field">
-                    <span className="pp-label">How Video Fits</span>
+                    <span className="pp-label">Fit or Fill Inside Canvas</span>
                     <div className="pp-pill-group">
                       {FRAMING_MODES.map((m) => {
                         const active =
@@ -967,33 +1066,80 @@ export function EditorToolSheet({
                     </div>
                   )}
 
-                  <div className="pp-editor-clip-btns">
-                    <button
-                      type="button"
-                      className={`pp-btn-sm ${cropEditMode ? "pp-btn-primary" : "pp-btn-ghost"}`}
-                      onClick={() => onToggleCropEditMode?.(!cropEditMode)}
-                    >
-                      <Crop size={12} />
-                      <span>{cropEditMode ? "Done Cropping" : "Crop Frame"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="pp-btn-ghost pp-btn-sm"
-                      onClick={() =>
-                        onUpdateClip?.(
-                          {
-                            videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
-                            cropLeft: 0,
-                            cropRight: 0,
-                            cropTop: 0,
-                            cropBottom: 0,
-                          },
-                          false
-                        )
-                      }
-                    >
-                      Reset Crop
-                    </button>
+                  {selectedClip.mediaType === "image" && (
+                    <div className="pp-project-row-2">
+                      <div className="pp-field">
+                        <span className="pp-label">
+                          Slide Hold ({Number((selectedClip.trimEnd ?? 3) - (selectedClip.trimStart ?? 0)).toFixed(1)}s)
+                        </span>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={20}
+                          step={0.5}
+                          value={Math.max(0.5, Number((selectedClip.trimEnd ?? 3) - (selectedClip.trimStart ?? 0)))}
+                          onChange={(e) => {
+                            const dur = Number(e.target.value);
+                            onUpdateClip?.({ trimStart: 0, trimEnd: dur, imageDuration: dur }, true);
+                          }}
+                        />
+                      </div>
+                      <div className="pp-field">
+                        <span className="pp-label">Slide Motion</span>
+                        <div className="pp-pill-group">
+                          {[
+                            { id: "none", label: "Still" },
+                            { id: "zoom-in", label: "Zoom In" },
+                            { id: "zoom-out", label: "Zoom Out" },
+                          ].map((mo) => (
+                            <button
+                              key={mo.id}
+                              type="button"
+                              className={`pp-view-pill${
+                                (selectedClip.imageMotion || "none") === mo.id ? " is-active" : ""
+                              }`}
+                              onClick={() => onUpdateClip?.({ imageMotion: mo.id }, false)}
+                            >
+                              {mo.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pp-field">
+                    <span className="pp-label">
+                      Crop This {selectedClip.mediaType === "image" ? "Image" : "Video"} (Edges Only)
+                    </span>
+                    <div className="pp-editor-clip-btns">
+                      <button
+                        type="button"
+                        className={`pp-btn-sm ${cropEditMode ? "pp-btn-primary" : "pp-btn-ghost"}`}
+                        onClick={() => onToggleCropEditMode?.(!cropEditMode)}
+                      >
+                        <Crop size={12} />
+                        <span>{cropEditMode ? "Done Cropping" : "Crop Item"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pp-btn-ghost pp-btn-sm"
+                        onClick={() =>
+                          onUpdateClip?.(
+                            {
+                              videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
+                              cropLeft: 0,
+                              cropRight: 0,
+                              cropTop: 0,
+                              cropBottom: 0,
+                            },
+                            false
+                          )
+                        }
+                      >
+                        Reset Crop
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -1280,7 +1426,7 @@ export function EditorToolSheet({
             </div>
           )}
 
-          {activeTool === "more" && showTransitionsSub && (
+          {showTransitionsView && (
             <div className="pp-sheet-stack">
               <div className="pp-field">
                 <div className="pp-field-header">
@@ -1297,7 +1443,7 @@ export function EditorToolSheet({
                   value={activeSeamTr.durationSec ?? 0.45}
                   onChange={(e) =>
                     onApplyTransitionToSeam?.(seamTarget?.id, {
-                      type: activeSeamTr.type || "crossfade",
+                      type: activeSeamTr.type && activeSeamTr.type !== "none" ? activeSeamTr.type : "crossfade",
                       durationSec: Number(e.target.value),
                       easing: activeSeamTr.easing || "smooth",
                       audioCrossfade: true,
@@ -1315,7 +1461,7 @@ export function EditorToolSheet({
                     }`}
                     onClick={() =>
                       onApplyTransitionToSeam?.(seamTarget?.id, {
-                        type: activeSeamTr.type || "crossfade",
+                        type: activeSeamTr.type && activeSeamTr.type !== "none" ? activeSeamTr.type : "crossfade",
                         durationSec: activeSeamTr.durationSec ?? 0.45,
                         easing: ez.id,
                         audioCrossfade: true,
@@ -1351,20 +1497,31 @@ export function EditorToolSheet({
                 ))}
               </div>
               {clipsCount > 1 && activeSeamTr.type !== "none" && (
-                <button
-                  type="button"
-                  className="pp-btn-ghost pp-btn-sm pp-btn-full"
-                  onClick={() =>
-                    onApplyTransitionAll?.({
-                      type: activeSeamTr.type,
-                      durationSec: activeSeamTr.durationSec ?? 0.45,
-                      easing: activeSeamTr.easing || "smooth",
-                      audioCrossfade: true,
-                    })
-                  }
-                >
-                  Apply to All Cuts
-                </button>
+                <div className="pp-project-row-2">
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() =>
+                      onApplyTransitionAll?.({
+                        type: activeSeamTr.type,
+                        durationSec: activeSeamTr.durationSec ?? 0.45,
+                        easing: activeSeamTr.easing || "smooth",
+                        audioCrossfade: true,
+                      })
+                    }
+                  >
+                    Apply to All Cuts
+                  </button>
+                  {onClearTransition && (
+                    <button
+                      type="button"
+                      className="pp-btn-ghost pp-btn-sm is-danger-text"
+                      onClick={() => onClearTransition?.(seamTarget?.id)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

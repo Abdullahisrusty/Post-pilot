@@ -1,0 +1,16 @@
+{
+  "name": "Post Pilot Studio",
+  "short_name": "Post Pilot",
+  "description": "Idea truth, script direction, captions, local 1080p video editing, and 1-flip social publishing.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F5F1",
+  "theme_color": "#111111",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { BRAND_NAME } from "../../config/brand";
 import PostPilotLogo from "./PostPilotLogo.jsx";
 import { VIEW_BANDS } from "./constants.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
@@ -92,7 +93,7 @@ export default function AppMenuDrawer({
             <span className="pp-brand-mark" aria-hidden="true">
               <PostPilotLogo size={14} />
             </span>
-            <span className="pp-brand-name">PostPilot Menu</span>
+            <span className="pp-brand-name">{BRAND_NAME} Menu</span>
           </div>
           <button
             type="button"

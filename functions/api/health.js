@@ -34,6 +34,8 @@ export async function onRequestGet({ env }) {
       whisperTranscription: Boolean(env?.GROQ_API_KEY),
       googleOAuth: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),
       metaOAuth: Boolean(env?.META_APP_ID && env?.META_APP_SECRET),
+      githubOAuth: Boolean(env?.GITHUB_CLIENT_ID && env?.GITHUB_CLIENT_SECRET),
+      passwordResetEmail: Boolean(String(env?.RESEND_API_KEY || "").trim()),
       tokenEncryption: Boolean(String(env?.TOKEN_ENCRYPTION_KEY || "").trim()),
     },
     timestamp: new Date().toISOString(),

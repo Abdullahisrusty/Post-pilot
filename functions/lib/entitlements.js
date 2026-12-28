@@ -11,6 +11,7 @@ export const FEATURE_LIMITS = {
   analyze: { period: "day", anon: 3, free: 10, pro: 100 },
   assistant: { period: "day", anon: 8, free: 10, pro: 150 },
   editor_ai: { period: "day", anon: 0, free: 10, pro: 150 },
+  ai_edit_plan: { period: "day", anon: 0, free: 12, pro: 150 },
   transcribe: { period: "month", anon: 0, free: 15, pro: 300 }, // minutes/month
   clip_moments: { period: "month", anon: 0, free: 3, pro: 30 },
   script_writer: { period: "month", anon: 0, free: 5, pro: 100 }, // blueprints/month

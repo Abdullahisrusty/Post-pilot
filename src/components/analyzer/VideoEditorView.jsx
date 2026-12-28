@@ -42,14 +42,17 @@ import {
   exportEditedProject,
   findActiveTransitionAtTime,
   findSegmentAtTime,
+  preloadImagesForExport,
   probeAudioTrack,
-  probeImageLayerFile,
+  probeImageFileAsClip,
   probeVideoFile,
   renderEditorFrame,
   trackPointInClip,
   transcribeClipWithWhisper,
 } from "./videoEditorEngine.js";
 import { computeEqualPowerCrossfadeGains } from "./transitions.js";
+import EditorCanvasOverlay from "./EditorCanvasOverlay.jsx";
+import AiAutoEditPanel from "./AiAutoEditPanel.jsx";
 import EditorErrorBoundary from "./EditorErrorBoundary.jsx";
 import StylePreviewOverlay from "./StylePreviewOverlay.jsx";
 import {
@@ -182,6 +185,9 @@ function sliceRangesOutOfClip(clip, removeRanges) {
 export default function VideoEditorView({
   isVisible = true,
   initialFile = null,
+  externalEditorMode = "ai_edit",
+  onChangeEditorMode,
+  onUnsavedChange,
   maxExportResolution = "1080p",
   onClearInitialFile,
   onSendToAnalyzer,
@@ -193,6 +199,7 @@ export default function VideoEditorView({
   const imageInputRef = useRef(null);
   const relinkInputRef = useRef(null);
   const pendingImageRoleRef = useRef("overlay");
+  const pendingImageAsSlideRef = useRef(false);
   const lastAddActionRef = useRef({});
   const previewStageWrapRef = useRef(null);
   const previewCanvasRef = useRef(null);
@@ -231,8 +238,6 @@ export default function VideoEditorView({
     compareSplitPct: 55,
   });
   const panDragRef = useRef({ active: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0, moved: false });
-  const itemDragRef = useRef({ active: false, kind: "", id: "", startX: 0, startY: 0, origX: 50, origY: 50 });
-  const cropDragRef = useRef({ active: false, handle: "", startX: 0, startY: 0, startCrop: null });
   const requestPreviewRenderRef = useRef(null);
   const mountedRef = useRef(true);
   const trackedClipUrlsRef = useRef(new Set());
@@ -277,6 +282,8 @@ export default function VideoEditorView({
   const [autoCaptions, setAutoCaptions] = useState(() => ({ ...DEFAULT_AUTO_CAPTIONS_CONFIG }));
   const [activeSeamClipId, setActiveSeamClipId] = useState(null);
   const [cropEditMode, setCropEditMode] = useState(false);
+  const [imageCropLayerId, setImageCropLayerId] = useState(null);
+  const [canvasSelectionKind, setCanvasSelectionKind] = useState("video");
   const [stylePreview, setStylePreview] = useState(null);
   const [compareSplitPct, setCompareSplitPct] = useState(55);
   const [instantPreview, setInstantPreview] = useState(() => loadInstantPreviewPref());
@@ -292,6 +299,9 @@ export default function VideoEditorView({
   const [mobilePanel, setMobilePanel] = useState("preview");
   const [editorGamesOpen, setEditorGamesOpen] = useState(false); useEffect(() => { const h = () => setEditorGamesOpen(true); window.addEventListener("pp:open-editor-games", h); return () => window.removeEventListener("pp:open-editor-games", h); }, []);
   const [studioMode, setStudioMode] = useState("edit"); // 'clips' | 'edit' | 'viral' | 'captions' | 'export'
+  const [editorMode, setEditorMode] = useState(() =>
+    externalEditorMode === "timeline" ? "timeline" : "ai_edit"
+  );
   const [leftTabTarget, setLeftTabTarget] = useState("media");
   const [showEnergyHeatmap, setShowEnergyHeatmap] = useState(true);
   const [timeBrushActive, setTimeBrushActive] = useState(false);
@@ -720,11 +730,11 @@ export default function VideoEditorView({
 
     if (trInfo && prevVid) {
       const targetPrevUrl = trInfo.clipA?.objectUrl || "";
-      if (targetPrevUrl && activePrevUrlRef.current !== targetPrevUrl) {
+      if (targetPrevUrl && activePrevUrlRef.current !== targetPrevUrl && !trInfo.clipA?.isStillFrame && trInfo.clipA?.mediaType !== "image") {
         activePrevUrlRef.current = targetPrevUrl;
         prevVid.src = targetPrevUrl;
       }
-      if (!trInfo.clipA?.isStillFrame && prevVid.readyState >= 1 && !prevVid.seeking) {
+      if (!trInfo.clipA?.isStillFrame && trInfo.clipA?.mediaType !== "image" && prevVid.readyState >= 1 && !prevVid.seeking) {
         const sA = getSafeSeekTime(prevVid, trInfo.sourceTimeA);
         if (Math.abs((prevVid.currentTime || 0) - sA) > 0.04) {
           try {
@@ -734,13 +744,14 @@ export default function VideoEditorView({
           }
         }
       }
-      if (trInfo.clipB && !trInfo.clipB.isStillFrame && vid && activeClipUrlRef.current !== trInfo.clipB.objectUrl) {
+      if (trInfo.clipB && !trInfo.clipB.isStillFrame && trInfo.clipB.mediaType !== "image" && vid && activeClipUrlRef.current !== trInfo.clipB.objectUrl) {
         activeClipUrlRef.current = trInfo.clipB.objectUrl;
         vid.src = trInfo.clipB.objectUrl;
       }
     }
 
-    if (!clip.isStillFrame && (!vid || activeClipUrlRef.current !== clip.objectUrl || vid.readyState < 2)) {
+    const clipIsStillOrImage = Boolean(clip.isStillFrame || clip.mediaType === "image");
+    if (!clipIsStillOrImage && (!vid || activeClipUrlRef.current !== clip.objectUrl || vid.readyState < 2)) {
       return;
     }
 
@@ -782,7 +793,7 @@ export default function VideoEditorView({
       }
 
       const clip = hit.segment.clip;
-      if (clip.isStillFrame) {
+      if (clip.isStillFrame || clip.mediaType === "image") {
         pendingSeekRef.current = null;
         paintCanvasForTime(targetTime, hit);
         return;
@@ -896,9 +907,105 @@ export default function VideoEditorView({
     }
   }, [paintCanvasForTime]);
 
+  useEffect(() => {
+    let active = true;
+    const hasImages =
+      mediaLayers.length > 0 || clips.some((c) => c.mediaType === "image" || c.isStillFrame);
+    if (!hasImages) return undefined;
+    preloadImagesForExport(mediaLayers, clips).then(() => {
+      if (active) requestPreviewRenderRef.current?.(playheadRef.current);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mediaLayers, clips]);
+
+  // Sync controlled editorMode from URL/history & notify browser beforeunload when unsaved media exists
+  useEffect(() => {
+    if (externalEditorMode === "ai_edit" || externalEditorMode === "timeline") {
+      setEditorMode(externalEditorMode);
+    }
+  }, [externalEditorMode]);
+
+  const hasUnsavedEditorState = Boolean(
+    clips.length > 0 ||
+      mediaLayers.length > 0 ||
+      overlays.length > 0 ||
+      stickers.length > 0 ||
+      musicTrack
+  );
+
+  useEffect(() => {
+    onUnsavedChange?.(hasUnsavedEditorState);
+  }, [hasUnsavedEditorState, onUnsavedChange]);
+
+  useEffect(() => {
+    if (!hasUnsavedEditorState) return undefined;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedEditorState]);
+
+  const onChangeEditorModeRef = useRef(onChangeEditorMode);
+  onChangeEditorModeRef.current = onChangeEditorMode;
+
+  const updateEditorMode = useCallback((nextMode) => {
+    const normalized = nextMode === "timeline" ? "timeline" : "ai_edit";
+    setEditorMode(normalized);
+    onChangeEditorModeRef.current?.(normalized);
+  }, []);
+
   const handlePreviewError = useCallback(() => {
     pendingSeekRef.current = null;
   }, []);
+
+  function handleApplyAiBuiltState(builtState) {
+    if (!builtState) return;
+    pausePlayback();
+    commitHistorySnapshot();
+
+    for (const c of builtState.clips || []) {
+      if (c?.objectUrl) trackedClipUrlsRef.current.add(c.objectUrl);
+    }
+    for (const l of builtState.mediaLayers || []) {
+      if (l?.objectUrl) trackedClipUrlsRef.current.add(l.objectUrl);
+    }
+    if (builtState.musicTrack?.objectUrl) {
+      trackedMusicUrlsRef.current.add(builtState.musicTrack.objectUrl);
+    }
+
+    setAspectId(builtState.aspectId || "9:16");
+    setClips(builtState.clips || []);
+    setMediaBin((prev) => {
+      const seen = new Set(prev.map((m) => m.objectUrl));
+      const additions = (builtState.clips || []).filter(
+        (c) => c.mediaType !== "image" && c.objectUrl && !seen.has(c.objectUrl)
+      );
+      return [...prev, ...additions];
+    });
+    setMediaLayers(builtState.mediaLayers || []);
+    setStickers(builtState.stickers || []);
+    setOverlays(builtState.overlays || []);
+    setTranscriptWords(builtState.transcriptWords || []);
+    setAutoCaptions(builtState.autoCaptions);
+    setAutoDucking(builtState.autoDucking !== false);
+    setMusicTrack(builtState.musicTrack || null);
+    setSelectedClipId(builtState.clips?.[0]?.id || null);
+    setSelectedClipIds(builtState.clips?.[0]?.id ? [builtState.clips[0].id] : []);
+    setSelectedLayerId(builtState.mediaLayers?.[0]?.id || null);
+    setCanvasSelectionKind("video");
+    playheadRef.current = 0;
+    setPlayhead(0);
+    updateEditorMode("timeline");
+
+    preloadImagesForExport(builtState.mediaLayers || [], builtState.clips || []).then(() =>
+      requestPreviewRenderRef.current?.(0)
+    );
+    pushToast("Applied AI Edit to timeline", "success", () => handleUndo());
+  }
 
   // Load external file (or pre-captioned clip bundle) sent from Clipper or Analyzer
   useEffect(() => {
@@ -944,6 +1051,7 @@ export default function VideoEditorView({
         setMediaBin((prev) => [...prev, probed]);
         setClips((prev) => [...prev, { ...probed }]);
         setSelectedClipId(probed.id);
+        updateEditorMode("timeline");
         if (payload.aspectId) {
           setAspectId(payload.aspectId);
         }
@@ -992,7 +1100,7 @@ export default function VideoEditorView({
     return () => {
       cancelled = true;
     };
-  }, [initialFile, onClearInitialFile, commitHistorySnapshot, pushToast]);
+  }, [initialFile, onClearInitialFile, commitHistorySnapshot, pushToast, updateEditorMode]);
 
   // Cleanup all resources on unmount
   useEffect(() => {
@@ -1083,7 +1191,7 @@ export default function VideoEditorView({
         return;
       }
       const hit = findSegmentAtTime(timeline.segments, playheadRef.current);
-      if (hit && vid && !hit.segment.clip.isStillFrame && !hit.segment.clip.reversed) {
+      if (hit && vid && !hit.segment.clip.isStillFrame && hit.segment.clip.mediaType !== "image" && !hit.segment.clip.reversed) {
         lastSegmentIndex = hit.index;
         if (activeClipUrlRef.current !== hit.segment.clip.objectUrl) {
           activeClipUrlRef.current = hit.segment.clip.objectUrl;
@@ -1144,13 +1252,17 @@ export default function VideoEditorView({
           const mStart = musicTrack.startSec ?? 0;
           const mEnd = musicTrack.endSec ?? totalDuration;
           const shouldPlayMusic = nextT >= mStart && nextT <= mEnd;
-          const isSpeech =
-            autoDucking &&
-            (clip.speechSlots || []).some(
-              (s) => hit.sourceTime >= s.startSec && hit.sourceTime <= s.endSec
-            );
+          const duckEnabled = musicTrack.duckUnderSpeech ?? autoDucking;
+          const isSpeechWindow = (musicTrack.speechWindows || []).some(
+            (w) => nextT >= w.startSec && nextT <= w.endSec
+          );
+          const isClipSpeech = (clip.speechSlots || []).some(
+            (s) => hit.sourceTime >= s.startSec && hit.sourceTime <= s.endSec
+          );
+          const isSpeech = duckEnabled && (isSpeechWindow || isClipSpeech);
+          const duckMult = Math.max(0.05, Math.min(1, Number(musicTrack.duckVolume ?? 0.25)));
           const targetVol = isSpeech
-            ? Math.max(0.05, (musicTrack.volume ?? 0.35) * 0.28)
+            ? (musicTrack.volume ?? 0.35) * duckMult
             : musicTrack.volume ?? 0.35;
           aud.volume = Math.min(1, Math.max(0, targetVol));
 
@@ -1165,7 +1277,7 @@ export default function VideoEditorView({
 
         if (vid && hit.index !== lastSegmentIndex) {
           lastSegmentIndex = hit.index;
-          if (clip.isStillFrame || clip.reversed) {
+          if (clip.isStillFrame || clip.mediaType === "image" || clip.reversed) {
             vid.pause();
           } else {
             if (activeClipUrlRef.current !== clip.objectUrl) {
@@ -1180,7 +1292,7 @@ export default function VideoEditorView({
         }
 
         // Equal-power audio crossfade attenuation at cut seams during live preview
-        if (vid && !clip.isStillFrame) {
+        if (vid && !clip.isStillFrame && clip.mediaType !== "image") {
           const trLive = findActiveTransitionAtTime(timeline.segments, nextT);
           const baseVidVol = Math.min(1, Math.max(0, clip.volume ?? 1));
           if (trLive && trLive.audioCrossfade !== false) {
@@ -1381,6 +1493,30 @@ export default function VideoEditorView({
     if (imgFiles.length === 0) return;
     setLoadingFiles(true);
     try {
+      if (role === "slide") {
+        const addedSlides = [];
+        for (const f of imgFiles) {
+          const slide = await probeImageFileAsClip(f, 3.0);
+          if (!mountedRef.current) {
+            URL.revokeObjectURL(slide.objectUrl);
+            continue;
+          }
+          trackedClipUrlsRef.current.add(slide.objectUrl);
+          addedSlides.push(slide);
+        }
+        if (!mountedRef.current || addedSlides.length === 0) return;
+        commitHistorySnapshot();
+        setMediaBin((prev) => [...prev, ...addedSlides]);
+        const copies = addedSlides.map((a) => ({ ...a }));
+        setClips((prev) => [...prev, ...copies]);
+        setSelectedClipId(copies[0].id);
+        setCanvasSelectionKind("video");
+        preloadImagesForExport(mediaLayers, copies).then(() =>
+          requestPreviewRenderRef.current?.(playheadRef.current)
+        );
+        pushToast(`Added ${addedSlides.length} image slide${addedSlides.length > 1 ? "s" : ""} to timeline`, "success");
+        return;
+      }
       const created = [];
       for (const f of imgFiles) {
         const layer = await probeImageLayerFile(f, role);
@@ -1414,7 +1550,12 @@ export default function VideoEditorView({
       commitHistorySnapshot();
       setMediaLayers((prev) => [...prev, ...created]);
       setSelectedLayerId(created[0].id);
+      setCanvasSelectionKind("layer");
+      setImageCropLayerId(null);
       setInspectorTab("layers");
+      preloadImagesForExport(created, clips).then(() =>
+        requestPreviewRenderRef.current?.(playheadRef.current)
+      );
       if (role === "background" && selectedClip && (selectedClip.videoLayout || "full") === "full") {
         updateClipById(selectedClip.id, { videoLayout: "card", videoCornerRadius: 24 });
       }
@@ -1431,7 +1572,7 @@ export default function VideoEditorView({
     }
   }
 
-  async function handleAddFiles(fileList) {
+  async function handleAddFiles(fileList, opts = {}) {
     const allFiles = Array.from(fileList || []);
     const videos = allFiles.filter(
       (f) => f.type?.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(f.name || "")
@@ -1452,7 +1593,9 @@ export default function VideoEditorView({
       await handleAddMusic(audios[0]);
     }
     if (images.length > 0) {
-      await addMediaLayersFromFiles(images, pendingImageRoleRef.current || "overlay");
+      const asSlide = Boolean(opts.imageAsSlide) || clips.length === 0;
+      const role = asSlide ? "slide" : pendingImageRoleRef.current || "overlay";
+      await addMediaLayersFromFiles(images, role);
       pendingImageRoleRef.current = "overlay";
     }
     if (videos.length === 0) return;
@@ -3314,6 +3457,8 @@ export default function VideoEditorView({
       });
     if (topImage) {
       setSelectedLayerId(topImage.id);
+      setCanvasSelectionKind("layer");
+      setImageCropLayerId(null);
       setInspectorTab("layers");
       return;
     }
@@ -3329,6 +3474,7 @@ export default function VideoEditorView({
       );
     if (topSticker) {
       setSelectedStickerId(topSticker.id);
+      setCanvasSelectionKind("sticker");
       setInspectorTab(prefs.proMode ? "sticker" : "text");
       return;
     }
@@ -3344,7 +3490,33 @@ export default function VideoEditorView({
       );
     if (topOverlay) {
       setSelectedOverlayId(topOverlay.id);
+      setCanvasSelectionKind("text");
       setInspectorTab("text");
+      return;
+    }
+
+    const activeBg = [...mediaLayers]
+      .filter(
+        (l) =>
+          l.role === "background" &&
+          nowT >= (l.startSec ?? 0) &&
+          nowT <= (l.endSec ?? 9999)
+      )
+      .sort((a, b) => (b.zIndex ?? 1) - (a.zIndex ?? 1))[0];
+    if (activeBg && selectedClip && (selectedClip.videoLayout || "full") !== "full") {
+      // Allow clicking outer corners to select exposed behind-video image
+      const nearEdge = xPctClick < 18 || xPctClick > 82 || yPctClick < 18 || yPctClick > 82;
+      if (nearEdge) {
+        setSelectedLayerId(activeBg.id);
+        setCanvasSelectionKind("layer");
+        setImageCropLayerId(null);
+        setInspectorTab("layers");
+        return;
+      }
+    }
+    if (selectedClip) {
+      setCanvasSelectionKind("video");
+      setImageCropLayerId(null);
     }
   }
 
@@ -3831,281 +4003,43 @@ export default function VideoEditorView({
               }}
             />
 
-            {/* Preview-only Interactive 8-Handle Crop Box */}
-            {cropEditMode && selectedClip && (() => {
-              const vc = selectedClip.videoCrop || { x: 0, y: 0, width: 1, height: 1 };
-              const startCropHandleDrag = (handle, e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                beginTransaction();
-                const startCrop = {
-                  x: vc.x ?? 0,
-                  y: vc.y ?? 0,
-                  width: vc.width ?? 1,
-                  height: vc.height ?? 1,
-                  aspectPreset: vc.aspectPreset || "free",
-                };
-                cropDragRef.current = {
-                  active: true,
-                  handle,
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  startCrop,
-                };
-                const frameEl = e.currentTarget.closest(".pp-editor-canvas-frame");
-                const rect = frameEl?.getBoundingClientRect() || { width: 320, height: 320 };
-
-                const onMove = (ev) => {
-                  const st = cropDragRef.current;
-                  if (!st.active) return;
-                  const dx = (ev.clientX - st.startX) / Math.max(120, rect.width);
-                  const dy = (ev.clientY - st.startY) / Math.max(120, rect.height);
-                  let { x, y, width, height } = st.startCrop;
-                  if (handle === "move") {
-                    x = Math.max(0, Math.min(1 - width, x + dx));
-                    y = Math.max(0, Math.min(1 - height, y + dy));
-                  } else {
-                    if (handle.includes("w")) {
-                      const maxX = x + width - 0.12;
-                      const nx = Math.max(0, Math.min(maxX, x + dx));
-                      width = width + (x - nx);
-                      x = nx;
-                    }
-                    if (handle.includes("e")) {
-                      width = Math.max(0.12, Math.min(1 - x, width + dx));
-                    }
-                    if (handle.includes("n")) {
-                      const maxY = y + height - 0.12;
-                      const ny = Math.max(0, Math.min(maxY, y + dy));
-                      height = height + (y - ny);
-                      y = ny;
-                    }
-                    if (handle.includes("s")) {
-                      height = Math.max(0.12, Math.min(1 - y, height + dy));
-                    }
-                  }
-                  updateSelectedClip(
-                    {
-                      videoCrop: {
-                        x: Number(x.toFixed(3)),
-                        y: Number(y.toFixed(3)),
-                        width: Number(width.toFixed(3)),
-                        height: Number(height.toFixed(3)),
-                        aspectPreset: st.startCrop.aspectPreset || "free",
-                      },
-                    },
-                    true
-                  );
-                };
-                const onUp = () => {
-                  cropDragRef.current.active = false;
-                  window.removeEventListener("pointermove", onMove);
-                  window.removeEventListener("pointerup", onUp);
-                  endTransactionOnBlur();
-                };
-                window.addEventListener("pointermove", onMove);
-                window.addEventListener("pointerup", onUp);
-              };
-
-              return (
-                <div className="pp-crop-overlay-wrap" aria-label="Interactive crop region">
-                  <div
-                    className="pp-crop-box"
-                    style={{
-                      left: `${(vc.x ?? 0) * 100}%`,
-                      top: `${(vc.y ?? 0) * 100}%`,
-                      width: `${(vc.width ?? 1) * 100}%`,
-                      height: `${(vc.height ?? 1) * 100}%`,
-                    }}
-                    onPointerDown={(e) => startCropHandleDrag("move", e)}
-                  >
-                    <div className="pp-crop-thirds" aria-hidden="true">
-                      <span className="is-v1" />
-                      <span className="is-v2" />
-                      <span className="is-h1" />
-                      <span className="is-h2" />
-                    </div>
-                    {["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((dir) => (
-                      <button
-                        key={dir}
-                        type="button"
-                        className={`pp-crop-handle is-${dir}`}
-                        aria-label={`Crop handle ${dir}`}
-                        onPointerDown={(e) => startCropHandleDrag(dir, e)}
-                      />
-                    ))}
-                  </div>
-                  <div className="pp-crop-floating-bar">
-                    <button
-                      type="button"
-                      className="pp-btn-ghost pp-btn-xs"
-                      onClick={() =>
-                        updateSelectedClip(
-                          {
-                            videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
-                            cropLeft: 0,
-                            cropRight: 0,
-                            cropTop: 0,
-                            cropBottom: 0,
-                          },
-                          false
-                        )
-                      }
-                    >
-                      Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="pp-btn-primary pp-btn-xs"
-                      onClick={() => setCropEditMode(false)}
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Quiet Preview-only Selection Frame + Corner X (never burned into export) */}
-            {!cropEditMode && !stylePreview && (() => {
-              const showLayerBox =
-                (inspectorTab === "layers" || activeSimpleTool === "overlay") &&
-                selectedLayer &&
-                (selectedLayer.role || "overlay") === "overlay" &&
-                playhead >= (selectedLayer.startSec ?? 0) &&
-                playhead <= (selectedLayer.endSec ?? 9999);
-
-              const showOverlayBox =
-                !showLayerBox &&
-                (inspectorTab === "text" || activeSimpleTool === "text") &&
-                selectedOverlay &&
-                playhead >= (selectedOverlay.startSec ?? 0) &&
-                playhead <= (selectedOverlay.endSec ?? 9999);
-
-              const showStickerBox =
-                !showLayerBox &&
-                !showOverlayBox &&
-                (inspectorTab === "sticker" || activeSimpleTool === "overlay") &&
-                selectedSticker &&
-                playhead >= (selectedSticker.startSec ?? 0) &&
-                playhead <= (selectedSticker.endSec ?? 9999);
-
-              const activeSelLayer = showLayerBox
-                ? {
-                    kind: "layer",
-                    id: selectedLayer.id,
-                    label: selectedLayer.name,
-                    xPct: selectedLayer.xPct ?? 50,
-                    yPct: selectedLayer.yPct ?? 50,
-                    wPct: Math.max(18, Math.min(82, (selectedLayer.widthPct ?? 34) * (selectedLayer.scale ?? 1))),
-                    hPct: 24,
-                    onDelete: () => deleteMediaLayer(selectedLayer.id),
-                    onMove: (nx, ny) =>
-                      updateMediaLayer(selectedLayer.id, { xPct: nx, yPct: ny }, true),
-                  }
-                : showOverlayBox
-                ? {
-                    kind: "overlay",
-                    id: selectedOverlay.id,
-                    label: selectedOverlay.text || "Text",
-                    xPct: selectedOverlay.xPct ?? 50,
-                    yPct: selectedOverlay.yPct ?? 48,
-                    wPct: 58,
-                    hPct: 16,
-                    onDelete: () => deleteOverlay(selectedOverlay.id),
-                    onMove: (nx, ny) => {
-                      if (transactionBaseRef.current) transactionDirtyRef.current = true;
-                      setOverlays((prev) =>
-                        prev.map((o) =>
-                          o.id === selectedOverlay.id ? { ...o, xPct: nx, yPct: ny } : o
-                        )
-                      );
-                    },
-                  }
-                : showStickerBox
-                ? {
-                    kind: "sticker",
-                    id: selectedSticker.id,
-                    label: selectedSticker.label,
-                    xPct: selectedSticker.xPct ?? 72,
-                    yPct: selectedSticker.yPct ?? 26,
-                    wPct: 18,
-                    hPct: 16,
-                    onDelete: () => deleteSticker(selectedSticker.id),
-                    onMove: (nx, ny) => {
-                      if (transactionBaseRef.current) transactionDirtyRef.current = true;
-                      setStickers((prev) =>
-                        prev.map((s) =>
-                          s.id === selectedSticker.id ? { ...s, xPct: nx, yPct: ny } : s
-                        )
-                      );
-                    },
-                  }
-                : null;
-
-              if (!activeSelLayer) return null;
-              return (
-                <div
-                  className="pp-canvas-sel-box"
-                  style={{
-                    left: `${activeSelLayer.xPct}%`,
-                    top: `${activeSelLayer.yPct}%`,
-                    width: `${activeSelLayer.wPct}%`,
-                    height: `${activeSelLayer.hPct}%`,
-                  }}
-                  onPointerDown={(e) => {
-                    if (e.target.closest("button")) return;
-                    e.stopPropagation();
-                    beginTransaction();
-                    itemDragRef.current = {
-                      active: true,
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origX: activeSelLayer.xPct,
-                      origY: activeSelLayer.yPct,
-                    };
-                    const frameRect = e.currentTarget.parentElement?.getBoundingClientRect() || {
-                      width: 300,
-                      height: 300,
-                    };
-                    const onMove = (ev) => {
-                      const st = itemDragRef.current;
-                      if (!st.active) return;
-                      const nx = Math.max(
-                        8,
-                        Math.min(92, st.origX + ((ev.clientX - st.startX) / Math.max(120, frameRect.width)) * 100)
-                      );
-                      const ny = Math.max(
-                        8,
-                        Math.min(92, st.origY + ((ev.clientY - st.startY) / Math.max(120, frameRect.height)) * 100)
-                      );
-                      activeSelLayer.onMove(Number(nx.toFixed(1)), Number(ny.toFixed(1)));
-                    };
-                    const onUp = () => {
-                      itemDragRef.current.active = false;
-                      window.removeEventListener("pointermove", onMove);
-                      window.removeEventListener("pointerup", onUp);
-                      endTransactionOnBlur();
-                    };
-                    window.addEventListener("pointermove", onMove);
-                    window.addEventListener("pointerup", onUp);
-                  }}
-                >
-                  <span className="pp-canvas-sel-tag">{activeSelLayer.label}</span>
-                  <button
-                    type="button"
-                    className="pp-canvas-sel-x"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      activeSelLayer.onDelete();
-                    }}
-                    aria-label={`Delete ${activeSelLayer.label}`}
-                  >
-                    <X size={10} strokeWidth={2.5} />
-                  </button>
-                </div>
-              );
-            })()}
+            {/* Interactive Preview-only Selection, 4-Corner Resize, Move, Snap & Per-Item Crop */}
+            <EditorCanvasOverlay
+              canvasRef={previewCanvasRef}
+              presetWidth={preset.width}
+              presetHeight={preset.height}
+              playhead={playhead}
+              stylePreview={stylePreview}
+              cropEditMode={cropEditMode}
+              onSetCropEditMode={setCropEditMode}
+              imageCropLayerId={imageCropLayerId}
+              onToggleLayerCropMode={(id) =>
+                setImageCropLayerId((prev) => (prev === id ? null : id))
+              }
+              selectionKind={canvasSelectionKind}
+              selectedClip={selectedClip}
+              mediaLayers={mediaLayers}
+              selectedLayer={selectedLayer}
+              overlays={overlays}
+              selectedOverlay={selectedOverlay}
+              stickers={stickers}
+              selectedSticker={selectedSticker}
+              onBeginTransaction={beginTransaction}
+              onEndTransaction={endTransactionOnBlur}
+              onUpdateClip={updateSelectedClip}
+              onUpdateMediaLayer={(id, patch, cont) => updateMediaLayer(id, patch, cont)}
+              onDeleteMediaLayer={(id) => deleteMediaLayer(id)}
+              onUpdateOverlay={(id, patch) => {
+                if (transactionBaseRef.current) transactionDirtyRef.current = true;
+                setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+              }}
+              onDeleteOverlay={deleteOverlay}
+              onUpdateSticker={(id, patch) => {
+                if (transactionBaseRef.current) transactionDirtyRef.current = true;
+                setStickers((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+              }}
+              onDeleteSticker={deleteSticker}
+            />
 
             {/* Preview-only Interactive Clapperboard Style Compare Overlay */}
             <StylePreviewOverlay
@@ -4280,17 +4214,21 @@ export default function VideoEditorView({
     onDropExternalFiles: handleAddFiles,
     onSelectMediaLayer: (id) => {
       setSelectedLayerId(id);
+      setCanvasSelectionKind("layer");
+      setImageCropLayerId(null);
       setInspectorTab("layers");
       if (!prefs.proMode) setActiveSimpleTool("overlay");
     },
     onUpdateMediaLayer: (id, patch) => updateMediaLayer(id, patch, true),
     onAddImageLayerAt: (role = "overlay") => {
+      pendingImageAsSlideRef.current = false;
       pendingImageRoleRef.current = role;
       imageInputRef.current?.click();
     },
     onDeleteMediaLayer: deleteMediaLayer,
     onSelectOverlay: (id) => {
       setSelectedOverlayId(id);
+      setCanvasSelectionKind("text");
       setInspectorTab("text");
       if (!prefs.proMode) setActiveSimpleTool("text");
     },
@@ -4302,6 +4240,7 @@ export default function VideoEditorView({
     onDeleteOverlay: deleteOverlay,
     onSelectSticker: (id) => {
       setSelectedStickerId(id);
+      setCanvasSelectionKind("sticker");
       setInspectorTab("sticker");
       if (!prefs.proMode) setActiveSimpleTool("overlay");
     },
@@ -4339,6 +4278,7 @@ export default function VideoEditorView({
       setActiveSeamClipId(clipId);
       setLeftTabTarget("transitions");
       setMobilePanel("assets");
+      if (!prefs.proMode) setActiveSimpleTool("transitions");
     },
     onClearTransition: handleClearTransition,
     onOpenClipContextMenu: (e, clip) => {
@@ -4348,6 +4288,10 @@ export default function VideoEditorView({
     onRippleDeleteSelected: handleRippleDeleteSelected,
     onSplitAtPlayhead: handleSplitAtPlayhead,
     onSnapFeedback: () => playEditorSound("snap", prefs.uiSounds),
+    onAppendMediaClick: () => {
+      pendingImageAsSlideRef.current = true;
+      fileInputRef.current?.click();
+    },
   };
 
   return (
@@ -4388,7 +4332,9 @@ export default function VideoEditorView({
         accept="video/mp4,video/quicktime,video/webm,video/*,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,.mp3,.wav,.m4a"
         className="pp-sr-only"
         onChange={(e) => {
-          handleAddFiles(e.target.files);
+          const asSlide = pendingImageAsSlideRef.current;
+          pendingImageAsSlideRef.current = false;
+          handleAddFiles(e.target.files, { imageAsSlide: asSlide });
           e.target.value = "";
         }}
       />
@@ -4480,15 +4426,46 @@ export default function VideoEditorView({
         </div>
 
         <div className="pp-topbar-center">
-          <button
-            type="button"
-            className="pp-ai-command-pill"
-            onClick={() => setShowCommandBar(true)}
-            title="Edit with AI (Ctrl+K)"
-          >
-            <Sparkles size={13} strokeWidth={1.7} />
-            <span>Edit with AI</span>
-          </button>
+          <div className="pp-editor-mode-switch" role="tablist" aria-label="Editor workspace mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={editorMode === "ai_edit" && !prefs.proMode}
+              className={`pp-editor-mode-pill${
+                editorMode === "ai_edit" && !prefs.proMode ? " is-active" : ""
+              }`}
+              onClick={() => {
+                if (prefs.proMode) updatePrefs({ proMode: false });
+                updateEditorMode("ai_edit");
+              }}
+            >
+              <Sparkles size={13} strokeWidth={1.7} />
+              <span>AI Edit</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={editorMode === "timeline" || prefs.proMode}
+              className={`pp-editor-mode-pill${
+                editorMode === "timeline" || prefs.proMode ? " is-active" : ""
+              }`}
+              onClick={() => updateEditorMode("timeline")}
+            >
+              <Film size={13} strokeWidth={1.7} />
+              <span>Timeline</span>
+            </button>
+          </div>
+          {(editorMode === "timeline" || prefs.proMode) && (
+            <button
+              type="button"
+              className="pp-ai-command-pill"
+              onClick={() => setShowCommandBar(true)}
+              title="Tweak timeline with AI (Ctrl+K)"
+            >
+              <Sparkles size={12} strokeWidth={1.7} />
+              <span>Tweak with AI</span>
+            </button>
+          )}
         </div>
 
         <div className="pp-topbar-right">
@@ -4735,7 +4712,21 @@ export default function VideoEditorView({
         </div>
       )}
 
-      {!prefs.proMode ? (
+      {editorMode === "ai_edit" && !prefs.proMode ? (
+        <AiAutoEditPanel
+          loadedClips={clips}
+          loadedMediaLayers={mediaLayers}
+          loadedMusicTrack={musicTrack}
+          onTrackUrls={(kind, url) => {
+            if (!url) return;
+            if (kind === "music") trackedMusicUrlsRef.current.add(url);
+            else trackedClipUrlsRef.current.add(url);
+          }}
+          onApplyBuiltState={handleApplyAiBuiltState}
+          onSwitchToTimeline={() => updateEditorMode("timeline")}
+          pushToast={pushToast}
+        />
+      ) : !prefs.proMode ? (
         /* CALM MOBILE-FIRST SIMPLE STUDIO (Default) */
         <div className="pp-simple-studio">
           <div className="pp-simple-main-row">
@@ -4833,12 +4824,25 @@ export default function VideoEditorView({
               onDeleteOverlay={deleteOverlay}
               mediaLayers={mediaLayers}
               selectedLayer={selectedLayer}
+              imageCropLayerId={imageCropLayerId}
+              onToggleLayerCropMode={(id) =>
+                setImageCropLayerId((prev) => (prev === id ? null : id))
+              }
               onRequestAddImageLayer={(role = "overlay") => {
                 pendingImageRoleRef.current = role;
                 imageInputRef.current?.click();
               }}
-              onSelectMediaLayer={setSelectedLayerId}
+              onRequestAddImageSlide={() => {
+                pendingImageRoleRef.current = "slide";
+                imageInputRef.current?.click();
+              }}
+              onSelectMediaLayer={(id) => {
+                setSelectedLayerId(id);
+                setCanvasSelectionKind("layer");
+                setImageCropLayerId(null);
+              }}
               onUpdateMediaLayer={updateMediaLayer}
+              onReorderMediaLayer={reorderMediaLayer}
               onDeleteMediaLayer={deleteMediaLayer}
               stickers={stickers}
               onAddSticker={(presetItem) => handleAddStickerAt(playheadRef.current, presetItem)}
@@ -4859,6 +4863,7 @@ export default function VideoEditorView({
               onOpenEditByText={() => setShowEditByText(true)}
               onAutoReframe={handleAutoReframe}
               onApplyTransitionToSeam={handleApplyTransitionToSeam}
+              onClearTransition={handleClearTransition}
               onApplyTransitionAll={handleApplyTransitionAll}
               onOpenSavedVersions={() => setShowBranchesModal(true)}
               onOpenShortcuts={() => setShowShortcutsModal(true)}
@@ -5128,14 +5133,24 @@ export default function VideoEditorView({
                         onToggleCropEditMode={(next) =>
                           setCropEditMode((prev) => (typeof next === "boolean" ? next : !prev))
                         }
+                        imageCropLayerId={imageCropLayerId}
+                        onToggleLayerCropMode={(id) =>
+                          setImageCropLayerId((prev) => (prev === id ? null : id))
+                        }
                         mediaLayers={mediaLayers}
                         selectedLayer={selectedLayer}
                         onRequestAddImageLayer={(role = "overlay") => {
                           pendingImageRoleRef.current = role;
                           imageInputRef.current?.click();
                         }}
+                        onRequestAddImageSlide={() => {
+                          pendingImageRoleRef.current = "slide";
+                          imageInputRef.current?.click();
+                        }}
                         onSelectMediaLayer={(id) => {
                           setSelectedLayerId(id);
+                          setCanvasSelectionKind("layer");
+                          setImageCropLayerId(null);
                           setInspectorTab("layers");
                         }}
                         onUpdateMediaLayer={updateMediaLayer}

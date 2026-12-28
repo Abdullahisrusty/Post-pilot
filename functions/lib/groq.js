@@ -20,6 +20,8 @@ export async function callGroqJson(
     user,
     temperature = 0.45,
     model = "openai/gpt-oss-120b",
+    responseFormat = null,
+    maxTokens = null,
     timeoutMs = 20000,
     maxRetries = 2,
   }
@@ -50,7 +52,8 @@ export async function callGroqJson(
         body: JSON.stringify({
           model,
           temperature,
-          response_format: { type: "json_object" },
+          ...(maxTokens ? { max_completion_tokens: maxTokens } : {}),
+          response_format: responseFormat || { type: "json_object" },
           messages: [
             { role: "system", content: system },
             { role: "user", content: typeof user === "string" ? user : JSON.stringify(user) },

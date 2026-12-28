@@ -1,3 +1,4 @@
+import { buildAllowedOriginsSet } from "./brand.js";
 import { ensureD1Schema } from "./db.js";
 import { pruneOldSecurityLogs } from "./logger.js";
 
@@ -84,22 +85,7 @@ export function isTrustedOrigin(request, env = null) {
   if (secFetchSite === "cross-site") return false;
 
   const url = new URL(request.url);
-  const allowedOrigins = new Set([url.origin]);
-
-  if (env?.CF_PAGES_URL) {
-    try {
-      allowedOrigins.add(new URL(env.CF_PAGES_URL).origin);
-    } catch {
-      // Ignore invalid CF_PAGES_URL
-    }
-  }
-
-  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-    allowedOrigins.add("http://localhost:5173");
-    allowedOrigins.add("http://127.0.0.1:5173");
-    allowedOrigins.add("http://localhost:8788");
-    allowedOrigins.add("http://127.0.0.1:8788");
-  }
+  const allowedOrigins = buildAllowedOriginsSet(url, env);
 
   const origin = request.headers.get("Origin");
   if (origin) {
@@ -232,6 +218,7 @@ export async function cleanupExpiredRows(env) {
       env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(nowSec),
       env.DB.prepare("DELETE FROM oauth_states WHERE expires_at <= ?").bind(nowSec),
       env.DB.prepare("DELETE FROM rate_limits WHERE reset_at <= ?").bind(nowSec),
+      env.DB.prepare("DELETE FROM password_reset_tokens WHERE expires_at <= ? OR used_at IS NOT NULL").bind(nowSec),
     ]);
     await pruneOldSecurityLogs(env);
   } catch {

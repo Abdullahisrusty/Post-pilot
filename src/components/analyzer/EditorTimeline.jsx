@@ -160,7 +160,8 @@ const VideoClipBlock = memo(function VideoClipBlock({
 
       <div className="pp-tl-clip-label">
         <span className="pp-tl-clip-name">
-          {index + 1}. {clip.isStillFrame ? "Freeze Frame" : clip.name}
+          {index + 1}. {clip.mediaType === "image" ? "IMG · " : ""}
+          {clip.isStillFrame ? "Freeze Frame" : clip.name}
         </span>
         <span className="pp-tl-clip-dur">
           {clip.reversed ? "REV · " : ""}
@@ -196,12 +197,14 @@ const VideoClipBlock = memo(function VideoClipBlock({
             }}
             title={
               hasTransition
-                ? `Cut transition: ${trMeta?.label || clip.transitionIn.type} (click to change)`
-                : "Add cut transition"
+                ? `Transition: ${trMeta?.label || clip.transitionIn.type} (${Number(clip.transitionIn?.durationSec ?? 0.45).toFixed(1)}s)`
+                : "Add transition"
             }
-            aria-label={hasTransition ? `Edit ${trMeta?.label} transition` : "Add cut transition"}
+            aria-label={hasTransition ? `Edit ${trMeta?.label} transition` : "Add transition"}
           >
-            {hasTransition ? trMeta?.badge || "FX" : "+"}
+            {hasTransition
+              ? `${trMeta?.badge || "FX"} · ${Number(clip.transitionIn?.durationSec ?? 0.45).toFixed(1)}s`
+              : "—"}
           </button>
           {hasTransition && (
             <button
@@ -308,12 +311,14 @@ const EditorTimeline = memo(function EditorTimeline({
   onRippleDeleteSelected,
   onSplitAtPlayhead,
   onSnapFeedback,
+  onAppendMediaClick,
 }) {
   const scrollWrapRef = useRef(null);
   const minimapRef = useRef(null);
   const localPlayheadRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const lastSnapAtRef = useRef(null);
+  const appendDebounceRef = useRef(0);
 
   const [pxPerSec, setPxPerSec] = useState(64);
   const [snapEnabled, setSnapEnabled] = useState(true);
@@ -515,9 +520,12 @@ const EditorTimeline = memo(function EditorTimeline({
     if (e.button !== 0) return;
     e.preventDefault();
     const { clip } = seg;
+    const isImage = clip.mediaType === "image";
+    const minLen = isImage ? 0.5 : 0.4;
+    const maxEnd = isImage ? 60 : clip.duration;
     const startClientX = e.clientX;
     const initTrimStart = clip.trimStart ?? 0;
-    const initTrimEnd = clip.trimEnd ?? clip.duration;
+    const initTrimEnd = clip.trimEnd ?? (isImage ? 3.0 : clip.duration);
     const speed = Math.max(0.25, clip.speed || 1);
 
     onSelectClip(clip.id, false);
@@ -526,12 +534,12 @@ const EditorTimeline = memo(function EditorTimeline({
     const onMove = (ev) => {
       const dxSec = ((ev.clientX - startClientX) / pxPerSec) * speed;
       if (edge === "left") {
-        let nextStart = Math.max(0, Math.min(initTrimEnd - 0.4, initTrimStart + dxSec));
+        let nextStart = Math.max(0, Math.min(initTrimEnd - minLen, initTrimStart + dxSec));
         const timelineEdge = seg.startAt + (nextStart - initTrimStart) / speed;
         const snapped = findSnap(timelineEdge, [seg.startAt]);
         if (snapped !== null) {
           const candidate = initTrimStart + (snapped - seg.startAt) * speed;
-          if (candidate >= 0 && candidate <= initTrimEnd - 0.4) {
+          if (candidate >= 0 && candidate <= initTrimEnd - minLen) {
             nextStart = candidate;
             setSnapTime(snapped);
           } else {
@@ -543,12 +551,12 @@ const EditorTimeline = memo(function EditorTimeline({
         onTrimClip(clip.id, { trimStart: Number(nextStart.toFixed(2)) });
         onScrub(Math.max(0, seg.startAt + (nextStart - initTrimStart) / speed));
       } else {
-        let nextEnd = Math.min(clip.duration, Math.max(initTrimStart + 0.4, initTrimEnd + dxSec));
+        let nextEnd = Math.min(maxEnd, Math.max(initTrimStart + minLen, initTrimEnd + dxSec));
         const timelineEdge = seg.startAt + (nextEnd - initTrimStart) / speed;
         const snapped = findSnap(timelineEdge, [seg.endAt]);
         if (snapped !== null) {
           const candidate = initTrimStart + (snapped - seg.startAt) * speed;
-          if (candidate <= clip.duration && candidate >= initTrimStart + 0.4) {
+          if (candidate <= maxEnd && candidate >= initTrimStart + minLen) {
             nextEnd = candidate;
             setSnapTime(snapped);
           } else {
@@ -1060,6 +1068,25 @@ const EditorTimeline = memo(function EditorTimeline({
                   style={{ left: `${dropIndicatorX}px` }}
                   aria-hidden="true"
                 />
+              )}
+
+              {typeof onAppendMediaClick === "function" && (
+                <button
+                  type="button"
+                  className="pp-tl-append-plus"
+                  style={{ left: `${Math.max(8, totalDuration * pxPerSec + 10)}px` }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const now = Date.now();
+                    if (now - appendDebounceRef.current < 300) return;
+                    appendDebounceRef.current = now;
+                    onAppendMediaClick();
+                  }}
+                  title="Add video or image to timeline"
+                  aria-label="Add video or image to timeline"
+                >
+                  <Plus size={15} strokeWidth={2.2} />
+                </button>
               )}
             </div>
 

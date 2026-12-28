@@ -556,6 +556,7 @@ export function probeVideoFile(file) {
 
       resolve({
         id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        mediaType: "video",
         name: file.name,
         sizeFormatted: formatFileSize(file.size),
         file,
@@ -589,6 +590,7 @@ export function probeVideoFile(file) {
         isStillFrame: false,
         stillDuration: 2,
         stillDataUrl: "",
+        imageMotion: "none",
         volume: 1,
         eqBass: 0,
         eqMid: 0,
@@ -599,12 +601,16 @@ export function probeVideoFile(file) {
         maskType: "none",
         blendMode: "source-over",
         zoom: 1,
+        scale: 1,
+        xPct: 50,
+        yPct: 50,
         offsetX: 0,
         offsetY: 0,
         rotation: 0,
         flipH: false,
         flipV: false,
         opacity: 1,
+        shadow: false,
         cropLeft: 0,
         cropRight: 0,
         cropTop: 0,
@@ -1001,20 +1007,130 @@ export async function probeImageLayerFile(file, role = "overlay") {
     endSec: 5,
     xPct: 50,
     yPct: 50,
-    widthPct: role === "background" ? 100 : 34,
+    widthPct: role === "background" ? 100 : 50,
     scale: 1,
+    fit: role === "background" ? "cover" : "contain",
     rotation: 0,
     opacity: 1,
-    borderRadius: role === "background" ? 0 : 8,
+    borderRadius: role === "background" ? 0 : 10,
+    shadow: false,
     blendMode: "source-over",
     crop: { x: 0, y: 0, width: 1, height: 1 },
     zIndex: role === "background" ? 1 : 10,
   };
 }
 
-export async function preloadImagesForExport(mediaLayers = []) {
+/**
+ * Decodes an uploaded image into a first-class main-track timeline slide (`mediaType: "image"`).
+ * Default duration is 3.0s, trimmable 0.5s to 60s via standard clip handles.
+ */
+export async function probeImageFileAsClip(file, defaultDurSec = 3.0) {
+  const objectUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = objectUrl;
+  try {
+    if (typeof img.decode === "function") {
+      await img.decode();
+    } else {
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("Failed to decode image"));
+      });
+    }
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+  imageCache.set(objectUrl, img);
+  const w = img.naturalWidth || 1080;
+  const h = img.naturalHeight || 1920;
+  const dur = Math.max(0.5, Math.min(60, Number(defaultDurSec) || 3.0));
+
+  return {
+    id: `imgclip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    mediaType: "image",
+    name: file.name || "Image Slide",
+    sizeFormatted: formatFileSize(file.size),
+    file,
+    objectUrl,
+    duration: 60,
+    width: w,
+    height: h,
+    thumbnailUrl: objectUrl,
+    filmstrip: [objectUrl],
+    waveform: [],
+    audioBands: [],
+    beats: [],
+    silences: [],
+    speechSlots: [],
+    rmsMean: 0,
+    semanticTags: ["image", "slide"],
+    trimStart: 0,
+    trimEnd: dur,
+    speed: 1,
+    speedRamp: "none",
+    speedZones: [],
+    reversed: false,
+    isStillFrame: false,
+    stillDuration: dur,
+    stillDataUrl: "",
+    imageMotion: "none",
+    volume: 0,
+    muted: true,
+    eqBass: 0,
+    eqMid: 0,
+    eqTreble: 0,
+    noiseReduction: false,
+    loudnessNorm: false,
+    fitMode: "fit-matte",
+    matteColor: "#0F0F10",
+    maskType: "none",
+    blendMode: "source-over",
+    zoom: 1,
+    scale: 1,
+    xPct: 50,
+    yPct: 50,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    flipH: false,
+    flipV: false,
+    opacity: 1,
+    shadow: false,
+    cropLeft: 0,
+    cropRight: 0,
+    cropTop: 0,
+    cropBottom: 0,
+    videoCrop: { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
+    videoLayout: "full",
+    videoCornerRadius: 0,
+    fadeIn: false,
+    fadeOut: false,
+    transitionIn: { type: "none", duration: 0.45, durationSec: 0.45, easing: "smooth", audioCrossfade: true },
+    filterPreset: "original",
+    brightness: 100,
+    contrast: 100,
+    saturate: 100,
+    warmth: 0,
+    hue: 0,
+    effects: [],
+    audioReactive: { band: "none", target: "zoom", amount: 0.45 },
+    chromaKey: { enabled: false, color: "#00b140", tolerance: 0.32, softness: 0.12 },
+    bgRemove: { enabled: false, tolerance: 0.24 },
+    keyframes: [],
+    autoReframeTrack: [],
+    faceBlurTrack: [],
+    faceBlurEnabled: false,
+    motionScores: [],
+  };
+}
+
+export async function preloadImagesForExport(mediaLayers = [], clips = []) {
   const uniqueUrls = Array.from(
-    new Set((mediaLayers || []).map((l) => l?.objectUrl).filter(Boolean))
+    new Set([
+      ...(mediaLayers || []).map((l) => l?.objectUrl),
+      ...(clips || []).filter((c) => c?.mediaType === "image" || c?.isStillFrame).map((c) => c?.stillDataUrl || c?.objectUrl),
+    ].filter(Boolean))
   );
   await Promise.all(
     uniqueUrls.map(async (src) => {
@@ -1617,10 +1733,23 @@ function renderSingleClipVideo({
       srcW = sourceEl.naturalWidth || srcW;
       srcH = sourceEl.naturalHeight || srcH;
     }
+  } else if (effClip.mediaType === "image" && effClip.objectUrl) {
+    sourceEl = getCachedImage(effClip.objectUrl);
+    if (sourceEl) {
+      srcW = sourceEl.naturalWidth || srcW;
+      srcH = sourceEl.naturalHeight || srcH;
+    }
   } else if (videoEl && videoEl.readyState >= 2) {
     sourceEl = videoEl;
     srcW = videoEl.videoWidth || srcW;
     srcH = videoEl.videoHeight || srcH;
+  }
+
+  let motionScale = 1;
+  if (effClip.mediaType === "image" && playDuration > 0) {
+    const frac = Math.max(0, Math.min(1, localPlayTime / playDuration));
+    if (effClip.imageMotion === "zoom-in") motionScale = 1 + frac * 0.1;
+    else if (effClip.imageMotion === "zoom-out") motionScale = 1.1 - frac * 0.1;
   }
 
   if (sourceEl) {
@@ -1683,6 +1812,10 @@ function renderSingleClipVideo({
       skipBackgroundFill: hasBackgroundLayers,
       videoLayout: effClip.videoLayout || (hasBackgroundLayers ? "card" : "full"),
       videoCornerRadius: effClip.videoCornerRadius || 0,
+      scale: effClip.scale ?? 1,
+      xPct: effClip.xPct ?? 50,
+      yPct: effClip.yPct ?? 50,
+      shadow: Boolean(effClip.shadow),
       sx,
       sy,
       sw,
@@ -1691,7 +1824,7 @@ function renderSingleClipVideo({
       rotation: props.rotation,
       flipH: Boolean(effClip.flipH),
       flipV: Boolean(effClip.flipV),
-      extraScale: boostZoom,
+      extraScale: boostZoom * motionScale,
       extraOffsetXPx: (props.offsetX / 100) * outW + reframeOffsetPx,
       extraOffsetYPx: (props.offsetY / 100) * outH,
     });
@@ -1889,7 +2022,7 @@ function seekPlayerExact(mediaEl, targetTime) {
 
 function loadExportVideo(clip) {
   return new Promise((resolve, reject) => {
-    if (clip.isStillFrame) {
+    if (clip.isStillFrame || clip.mediaType === "image") {
       resolve(null);
       return;
     }
@@ -2068,7 +2201,7 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
 
     for (const seg of segments) {
       const clip = seg.clip;
-      if (clip.isStillFrame || (clip.volume ?? 1) <= 0 || clip.reversed) continue;
+      if (clip.isStillFrame || clip.mediaType === "image" || (clip.volume ?? 1) <= 0 || clip.reversed) continue;
       const buf = await decodeBlob(clip.file);
       if (!buf) continue;
 
@@ -2186,14 +2319,15 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
           mGain.gain.setValueAtTime(baseMVol, mStart);
         }
 
-        if (autoDucking) {
+        if (autoDucking && musicTrack.duckUnderSpeech !== false) {
+          const duckTarget = baseMVol * Math.max(0.05, Math.min(0.95, Number(musicTrack.duckVolume ?? 0.28)));
           for (const seg of segments) {
             for (const slot of seg.clip.speechSlots || []) {
               const absStart = seg.startAt + Math.max(0, slot.startSec - (seg.clip.trimStart ?? 0)) / Math.max(0.25, seg.clip.speed || 1);
               const absEnd = seg.startAt + Math.max(0, slot.endSec - (seg.clip.trimStart ?? 0)) / Math.max(0.25, seg.clip.speed || 1);
               if (absEnd > mStart + fadeInSec && absStart < mEnd - fadeOutSec) {
-                mGain.gain.linearRampToValueAtTime(baseMVol * 0.28, Math.max(mStart + fadeInSec, absStart));
-                mGain.gain.setValueAtTime(baseMVol * 0.28, Math.min(mEnd - fadeOutSec, absEnd));
+                mGain.gain.linearRampToValueAtTime(duckTarget, Math.max(mStart + fadeInSec, absStart));
+                mGain.gain.setValueAtTime(duckTarget, Math.min(mEnd - fadeOutSec, absEnd));
                 mGain.gain.linearRampToValueAtTime(baseMVol, Math.min(mEnd - fadeOutSec, absEnd + 0.25));
               }
             }
@@ -2509,7 +2643,7 @@ export async function exportEditedProject({
   if (typeof document !== "undefined" && document.fonts?.ready) {
     await document.fonts.ready.catch(() => {});
   }
-  await preloadImagesForExport(mediaLayers);
+  await preloadImagesForExport(mediaLayers, clips);
 
   const activePreset = autoCaptions?.enabled ? getCaptionPreset(autoCaptions.styleId) : null;
   const wordsCap = autoCaptions?.wordsPerLine || activePreset?.defaultWordsPerLine || 3;
@@ -2785,7 +2919,11 @@ export async function exportEditedProject({
 
       if (musicAudio && musicGainNode) {
         const inMusic = globalTime >= musicStart && globalTime <= musicEnd;
-        musicGainNode.gain.value = inMusic ? (isSpeechActive ? musicVol * 0.28 : musicVol) : 0;
+        const duckRatio =
+          musicTrack?.duckUnderSpeech === false
+            ? 1
+            : Math.max(0.05, Math.min(0.95, Number(musicTrack?.duckVolume ?? 0.28)));
+        musicGainNode.gain.value = inMusic ? (isSpeechActive ? musicVol * duckRatio : musicVol) : 0;
         if (inMusic && !musicStarted) {
           musicStarted = true;
           musicAudio.currentTime = 0;

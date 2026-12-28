@@ -118,7 +118,9 @@ function LinkAccountModal({
       scope: "",
       message: "",
     });
-    fetch(`/api/oauth/connect?platform=${encodeURIComponent(app.id)}`)
+    fetch(`/api/oauth/connect?platform=${encodeURIComponent(app.id)}`, {
+      credentials: "same-origin",
+    })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
@@ -180,6 +182,7 @@ function LinkAccountModal({
     try {
       const res = await fetch("/api/oauth/connections", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           platform: app.id,
@@ -244,11 +247,11 @@ function LinkAccountModal({
           </button>
         </div>
 
-        {!authUser ? (
+        {!authUser || oauthState.requiresSignIn ? (
           <div className="pp-modal-form" style={{ marginTop: 12 }}>
             <p className="pp-modal-desc" style={{ margin: 0 }}>
-              Sign in to your PostPilot Cloud Account to authorize <strong>{app.name}</strong> and
-              save your channel handle to Cloudflare D1.
+              Sign in to your Post Pilot account first to connect your <strong>{app.name}</strong>{" "}
+              channel.
             </p>
             <div className="pp-modal-actions">
               <button type="button" className="pp-btn-ghost" onClick={onClose}>
@@ -259,11 +262,13 @@ function LinkAccountModal({
                 className="pp-btn-primary"
                 onClick={() => {
                   onClose();
-                  onOpenAuth?.();
+                  onOpenAuth?.(
+                    `Sign in to your Post Pilot account first to connect your ${app.name} channel.`
+                  );
                 }}
               >
                 <LogIn size={14} />
-                <span>Sign In / Cloud Sync</span>
+                <span>Sign In to Post Pilot</span>
               </button>
             </div>
           </div>
@@ -401,13 +406,14 @@ function LinkAccountModal({
 }
 
 /**
- * Interactive Connect Accounts view: drag a string from the PostPilot logo
+ * Interactive Connect Accounts view: drag a string from the Post Pilot logo
  * down to Instagram, YouTube, or Facebook to authorize via OAuth or save your channel link.
  */
 export default function ConnectAccountsView({
   connectedIds,
   connections = [],
   authUser = null,
+  onSyncAuth,
   onOpenAuth,
   onSavedConnection,
   onConnectPlatform,
@@ -542,6 +548,9 @@ export default function ConnectAccountsView({
   }
 
   function handleOpenOrConnect(app) {
+    if (!authUser) {
+      onSyncAuth?.();
+    }
     if (!connectedIds.includes(app.id)) {
       onConnectPlatform(app.id);
     }
@@ -560,8 +569,8 @@ export default function ConnectAccountsView({
         <div>
           <h1 className="pp-title">Connect your accounts.</h1>
           <p className="pp-subtitle">
-            Pull a string down from the PostPilot logo to Instagram, YouTube, or Facebook to link
-            via OAuth or save your channel profile in D1.
+            Pull a string down from the Post Pilot logo to connect your YouTube channel, Instagram,
+            or Facebook Page.
           </p>
         </div>
 
@@ -640,7 +649,7 @@ export default function ConnectAccountsView({
               <span className="pp-rig-anchor-mark">
                 <PostPilotLogo size={17} />
               </span>
-              <span className="pp-connect-logo-title">PostPilot</span>
+              <span className="pp-connect-logo-title">Post Pilot</span>
             </div>
 
             <button
@@ -649,7 +658,7 @@ export default function ConnectAccountsView({
               className={`pp-cord-port${dragState ? " is-dragging" : ""}`}
               onPointerDown={handleStartDrag}
               title="Drag string down to an app below"
-              aria-label="Pull string from PostPilot logo to connect an app"
+              aria-label="Pull string from Post Pilot logo to connect an app"
             >
               <Plug size={12} aria-hidden="true" />
               <span>{dragState ? "Drop onto an app…" : "Pull string to connect"}</span>

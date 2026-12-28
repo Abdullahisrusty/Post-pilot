@@ -9,9 +9,14 @@ export const ASPECT_RATIOS = [
 export const FRAMING_MODES = [
   { id: "fill-center", label: "Fill Frame" },
   { id: "fill-focus", label: "Follow Subject" },
-  { id: "fit-blur", label: "Blur Background" },
-  { id: "fit-matte", label: "Solid Color" },
+  { id: "fit-blur", label: "Fit · Blur Backdrop" },
+  { id: "fit-matte", label: "Fit · Clean Backdrop" },
 ];
+
+export function isFitFramingMode(rawMode) {
+  const mode = normalizeFramingMode(rawMode);
+  return mode === "fit-blur" || mode === "fit-matte";
+}
 
 export const CROP_ASPECT_PRESETS = [
   { id: "free", label: "Free", ratio: null },
@@ -167,6 +172,10 @@ export function renderTransformedVideoFrame(
     skipBackgroundFill = false,
     videoLayout = "full",
     videoCornerRadius = 0,
+    scale = 1,
+    xPct = 50,
+    yPct = 50,
+    shadow = false,
     sx = 0,
     sy = 0,
     sw,
@@ -188,6 +197,7 @@ export function renderTransformedVideoFrame(
 
   const resolvedMode = normalizeFramingMode(mode);
   const safeZoom = Math.max(0.5, Math.min(3.5, Number(zoom) || 1));
+  const itemScale = Math.max(0.1, Math.min(4.0, Number(scale) || 1));
   const clampedPanX = Math.max(-1, Math.min(1, Number(panX) || 0));
   const clampedPanY = Math.max(-1, Math.min(1, Number(panY) || 0));
   const hasFilter = Boolean(filterCss && filterCss !== "none");
@@ -233,7 +243,7 @@ export function renderTransformedVideoFrame(
   const focusScale =
     resolvedMode === "fill-focus" ? Math.max(1, safeZoom) : safeZoom;
   const totalScale =
-    baseScale * focusScale * (Number(extraScale) || 1) * layoutPreset.scale;
+    baseScale * focusScale * itemScale * (Number(extraScale) || 1) * layoutPreset.scale;
   const dw = srcW * totalScale;
   const dh = srcH * totalScale;
 
@@ -249,10 +259,16 @@ export function renderTransformedVideoFrame(
     panOffsetY = clampedPanY * height * 0.25;
   }
 
+  const baseCenterXPct = isFramedCard ? layoutPreset.xPct : Number(xPct ?? 50);
+  const baseCenterYPct = isFramedCard ? layoutPreset.yPct : Number(yPct ?? 50);
   const centerX =
-    (layoutPreset.xPct / 100) * width + panOffsetX + (Number(extraOffsetXPx) || 0);
+    (Math.max(-50, Math.min(150, baseCenterXPct)) / 100) * width +
+    panOffsetX +
+    (Number(extraOffsetXPx) || 0);
   const centerY =
-    (layoutPreset.yPct / 100) * height + panOffsetY + (Number(extraOffsetYPx) || 0);
+    (Math.max(-50, Math.min(150, baseCenterYPct)) / 100) * height +
+    panOffsetY +
+    (Number(extraOffsetYPx) || 0);
 
   ctx.save();
   ctx.translate(centerX, centerY);
@@ -266,12 +282,13 @@ export function renderTransformedVideoFrame(
         ? (layoutPreset.radius / 1080) * Math.min(width, height)
         : 0;
 
+  if (shadow || isFramedCard) {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.38)";
+    ctx.shadowBlur = Math.max(12, Math.round(Math.min(width, height) * 0.025));
+    ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.01);
+  }
+
   if (radius > 0) {
-    if (isFramedCard) {
-      ctx.shadowColor = "rgba(0, 0, 0, 0.38)";
-      ctx.shadowBlur = Math.max(12, Math.round(Math.min(width, height) * 0.025));
-      ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.01);
-    }
     traceRoundedRect(ctx, -dw / 2, -dh / 2, dw, dh, radius);
     ctx.clip();
   }
@@ -279,6 +296,83 @@ export function renderTransformedVideoFrame(
   if (hasFilter) ctx.filter = filterCss;
   ctx.drawImage(source, sx, sy, srcW, srcH, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
+}
+
+/**
+ * Returns the exact drawn bounding rectangle (% of output canvas) for any Media Layer.
+ */
+export function computeMediaLayerCanvasRect(layer, outW, outH) {
+  if (!layer || !outW || !outH) return { xPct: 50, yPct: 50, wPct: 50, hPct: 30 };
+  const natW = Math.max(8, Number(layer.naturalWidth) || 720);
+  const natH = Math.max(8, Number(layer.naturalHeight) || 720);
+  const crop = layer.crop || { x: 0, y: 0, width: 1, height: 1 };
+  const cw = Math.max(0.1, Math.min(1, Number(crop.width) || 1));
+  const ch = Math.max(0.1, Math.min(1, Number(crop.height) || 1));
+  const sw = natW * cw;
+  const sh = natH * ch;
+
+  const role = (layer.role || "overlay") === "background" ? "background" : "overlay";
+  const scale = Math.max(0.1, Math.min(4.0, Number(layer.scale ?? 1)));
+  const fit = layer.fit === "cover" || layer.fit === "contain"
+    ? layer.fit
+    : role === "background"
+      ? "cover"
+      : "contain";
+
+  let dw;
+  let dh;
+  if (role === "background") {
+    const bgScale =
+      (fit === "contain" ? Math.min(outW / sw, outH / sh) : Math.max(outW / sw, outH / sh)) *
+      scale;
+    dw = sw * bgScale;
+    dh = sh * bgScale;
+  } else {
+    dw = ((layer.widthPct ?? 50) / 100) * outW * scale;
+    dh = dw * (sh / sw);
+  }
+
+  return {
+    xPct: Math.max(-50, Math.min(150, Number(layer.xPct ?? 50))),
+    yPct: Math.max(-50, Math.min(150, Number(layer.yPct ?? 50))),
+    wPct: Math.max(4, (dw / outW) * 100),
+    hPct: Math.max(4, (dh / outH) * 100),
+  };
+}
+
+/**
+ * Returns the exact drawn bounding rectangle (% of output canvas) for the main clip.
+ */
+export function computeMainVideoCanvasRect(clip, outW, outH) {
+  if (!clip || !outW || !outH) return { xPct: 50, yPct: 50, wPct: 100, hPct: 100 };
+  const { sw, sh } = computeClipSourceCropRect(clip, clip.width || outW, clip.height || outH);
+  const resolvedMode = normalizeFramingMode(clip.framingMode || clip.fitMode);
+  const layoutPreset =
+    VIDEO_LAYOUT_PRESETS.find((p) => p.id === (clip.videoLayout || "full")) || VIDEO_LAYOUT_PRESETS[0];
+  const isFramedCard = layoutPreset.id !== "full";
+
+  const baseScale =
+    resolvedMode === "fit-blur" || resolvedMode === "fit-matte" || isFramedCard
+      ? Math.min(outW / sw, outH / sh)
+      : Math.max(outW / sw, outH / sh);
+  const scale =
+    baseScale *
+    Math.max(0.5, Math.min(3.5, Number(clip.zoom) || 1)) *
+    Math.max(0.1, Math.min(4.0, Number(clip.scale) || 1)) *
+    layoutPreset.scale;
+
+  const dw = sw * scale;
+  const dh = sh * scale;
+  return {
+    xPct: isFramedCard
+      ? layoutPreset.xPct
+      : Math.max(-50, Math.min(150, Number(clip.xPct ?? 50) + (Number(clip.offsetX) || 0))),
+    yPct: isFramedCard
+      ? layoutPreset.yPct
+      : Math.max(-50, Math.min(150, Number(clip.yPct ?? 50) + (Number(clip.offsetY) || 0))),
+    wPct: Math.max(6, (dw / outW) * 100),
+    hPct: Math.max(6, (dh / outH) * 100),
+  };
 }
 
 /**
@@ -321,36 +415,49 @@ export function renderMediaLayers(
     const sw = Math.max(8, natW * cw);
     const sh = Math.max(8, natH * ch);
 
+    const safeScale = Math.max(0.1, Math.min(4.0, Number(layer.scale ?? 1)));
+    const px = (Math.max(-50, Math.min(150, Number(layer.xPct ?? 50))) / 100) * outW;
+    const py = (Math.max(-50, Math.min(150, Number(layer.yPct ?? 50))) / 100) * outH;
+    const fit = layer.fit === "cover" || layer.fit === "contain"
+      ? layer.fit
+      : role === "background"
+        ? "cover"
+        : "contain";
+
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity ?? 1));
     ctx.globalCompositeOperation = layer.blendMode || "source-over";
+    ctx.translate(px, py);
+    if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
 
+    let dw;
+    let dh;
     if (role === "background") {
-      const bgScale = Math.max(outW / sw, outH / sh) * Math.max(0.4, layer.scale ?? 1);
-      const dw = sw * bgScale;
-      const dh = sh * bgScale;
-      const px = ((layer.xPct ?? 50) / 100) * outW;
-      const py = ((layer.yPct ?? 50) / 100) * outH;
-      ctx.translate(px, py);
-      if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
-      ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+      const bgScale =
+        (fit === "contain" ? Math.min(outW / sw, outH / sh) : Math.max(outW / sw, outH / sh)) *
+        safeScale;
+      dw = sw * bgScale;
+      dh = sh * bgScale;
     } else {
-      const baseW = ((layer.widthPct ?? 34) / 100) * outW * Math.max(0.25, layer.scale ?? 1);
-      const baseH = baseW * (sh / sw);
-      const px = ((layer.xPct ?? 50) / 100) * outW;
-      const py = ((layer.yPct ?? 50) / 100) * outH;
-      ctx.translate(px, py);
-      if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180);
-      const r =
-        (layer.borderRadius || 0) > 0
-          ? ((layer.borderRadius || 0) / 100) * Math.min(baseW, baseH) * 0.5
-          : 0;
-      if (r > 0) {
-        traceRoundedRect(ctx, -baseW / 2, -baseH / 2, baseW, baseH, r);
-        ctx.clip();
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, -baseW / 2, -baseH / 2, baseW, baseH);
+      dw = ((layer.widthPct ?? 50) / 100) * outW * safeScale;
+      dh = dw * (sh / sw);
     }
+
+    if (layer.shadow) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+      ctx.shadowBlur = Math.max(10, Math.round(Math.min(outW, outH) * 0.022));
+      ctx.shadowOffsetY = Math.round(Math.min(outW, outH) * 0.008);
+    }
+
+    const r =
+      (layer.borderRadius || 0) > 0
+        ? ((layer.borderRadius || 0) / 100) * Math.min(dw, dh) * 0.5
+        : 0;
+    if (r > 0) {
+      traceRoundedRect(ctx, -dw / 2, -dh / 2, dw, dh, r);
+      ctx.clip();
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
     ctx.restore();
   }
 }

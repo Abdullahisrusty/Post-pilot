@@ -2,6 +2,7 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import CookieConsent from "./components/CookieConsent";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import { BRAND_NAME } from "./config/brand";
 
 const Analyzer = lazy(() => import("./Analyzer.jsx"));
 const GetStarted = lazy(() => import("./pages/GetStarted"));
@@ -21,7 +22,7 @@ function PageFallback() {
         fontSize: 13,
       }}
     >
-      Loading Post Pilot…
+      Loading {BRAND_NAME}…
     </div>
   );
 }
@@ -33,6 +34,8 @@ export default function AppRoutes() {
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<GetStarted />} />
+            <Route path="/get-started" element={<GetStarted />} />
+            <Route path="/reset-password" element={<GetStarted />} />
             <Route path="/studio" element={<Analyzer />} />
             <Route path="/onboarding" element={<Analyzer />} />
             <Route path="/privacy" element={<LegalPage kind="privacy" />} />

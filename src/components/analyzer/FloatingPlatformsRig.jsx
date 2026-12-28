@@ -170,7 +170,7 @@ export default function FloatingPlatformsRig() {
   return (
     <div
       className="pp-rig"
-      aria-label="PostPilot logo tethered to floating Instagram, YouTube, and Facebook icons"
+      aria-label="Post Pilot logo tethered to floating Instagram, YouTube, and Facebook icons"
     >
       <div className="pp-rig-grid-bg" aria-hidden="true" />
 
@@ -225,7 +225,7 @@ export default function FloatingPlatformsRig() {
         <span className="pp-rig-anchor-mark">
           <PostPilotLogo size={16} />
         </span>
-        <span className="pp-rig-anchor-name">PostPilot</span>
+        <span className="pp-rig-anchor-name">Post Pilot</span>
       </div>
 
       {/* Floating tethered platform charms */}

@@ -1,3 +1,4 @@
+import { buildAllowedOriginsSet } from "../../lib/brand.js";
 import { ensureD1Schema } from "../../lib/db.js";
 import { getSessionUser } from "../../lib/auth.js";
 import { checkPlatformConnectionQuota } from "../../lib/entitlements.js";
@@ -32,20 +33,7 @@ const PLATFORM_OAUTH_CONFIG = {
 };
 
 function resolvePublicOrigin(request, url, env) {
-  const allowed = new Set([url.origin]);
-  if (env?.CF_PAGES_URL) {
-    try {
-      allowed.add(new URL(env.CF_PAGES_URL).origin);
-    } catch {
-      // Ignore malformed env origin
-    }
-  }
-  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-    allowed.add("http://localhost:5173");
-    allowed.add("http://127.0.0.1:5173");
-    allowed.add("http://localhost:8788");
-    allowed.add("http://127.0.0.1:8788");
-  }
+  const allowed = buildAllowedOriginsSet(url, env);
 
   const originHdr = request.headers.get("Origin");
   if (originHdr && allowed.has(originHdr)) {

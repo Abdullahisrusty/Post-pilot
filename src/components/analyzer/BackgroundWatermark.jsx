@@ -1,18 +1,20 @@
-import PostPilotLogo from "./PostPilotLogo.jsx";
+import BrandLogo from "../ui/BrandLogo";
+import { BRAND_NAME } from "../../config/brand";
 
 /**
- * Fixed architectural studio backdrop with personalised PostPilot logo watermark,
+ * Fixed architectural studio backdrop with personalised studio logo watermark,
  * subtle creator handle/niche stamp, and ambient depth orbs that refract through
  * the floating .pp-glass windows above it.
  */
 export default function BackgroundWatermark({ handle = "", niche = "" }) {
   const cleanHandle = String(handle || "").replace(/^@/, "").trim();
   const cleanNiche = String(niche || "").trim();
+  const upperBrand = BRAND_NAME.toUpperCase();
   const stampText = cleanHandle
-    ? `@${cleanHandle.toUpperCase()} · POSTPILOT STUDIO`
+    ? `@${cleanHandle.toUpperCase()} · ${upperBrand} STUDIO`
     : cleanNiche
-      ? `${cleanNiche.toUpperCase()} · POSTPILOT STUDIO`
-      : "POSTPILOT · CREATOR STUDIO";
+      ? `${cleanNiche.toUpperCase()} · ${upperBrand} STUDIO`
+      : `${upperBrand} · CREATOR STUDIO`;
 
   return (
     <div className="pp-bg-watermark" aria-hidden="true">
@@ -23,25 +25,25 @@ export default function BackgroundWatermark({ handle = "", niche = "" }) {
       {/* Repeating subtle diagonal brand mark pattern visible through frosted glass */}
       <div className="pp-bg-tiled-marks">
         <div className="pp-bg-mark-row">
-          <span>POSTPILOT</span>
-          <PostPilotLogo size={26} />
+          <span>{upperBrand}</span>
+          <BrandLogo size={26} />
           <span>{cleanHandle ? `@${cleanHandle}` : "KNOW BEFORE YOU POST"}</span>
-          <PostPilotLogo size={26} />
-          <span>POSTPILOT</span>
+          <BrandLogo size={26} />
+          <span>{upperBrand}</span>
         </div>
         <div className="pp-bg-mark-row is-offset">
           <span>{stampText}</span>
-          <PostPilotLogo size={26} />
-          <span>POSTPILOT</span>
-          <PostPilotLogo size={26} />
+          <BrandLogo size={26} />
+          <span>{upperBrand}</span>
+          <BrandLogo size={26} />
           <span>{stampText}</span>
         </div>
         <div className="pp-bg-mark-row">
-          <span>POSTPILOT</span>
-          <PostPilotLogo size={26} />
+          <span>{upperBrand}</span>
+          <BrandLogo size={26} />
           <span>{cleanHandle ? `@${cleanHandle}` : "SHORT-FORM STUDIO"}</span>
-          <PostPilotLogo size={26} />
-          <span>POSTPILOT</span>
+          <BrandLogo size={26} />
+          <span>{upperBrand}</span>
         </div>
       </div>
 
@@ -60,8 +62,8 @@ export default function BackgroundWatermark({ handle = "", niche = "" }) {
         </svg>
 
         <div className="pp-bg-emblem">
-          <PostPilotLogo size={170} />
-          <span className="pp-bg-wordmark">PostPilot</span>
+          <BrandLogo size={160} />
+          <span className="pp-bg-wordmark">{BRAND_NAME}</span>
           <span className="pp-bg-personal-stamp">{stampText}</span>
         </div>
       </div>

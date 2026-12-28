@@ -194,6 +194,7 @@ export async function onRequestDelete({ request, env }) {
   // 2. Delete all user-owned personal records from D1
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM password_reset_tokens WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM oauth_states WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM workspace_state WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM projects WHERE user_id = ?").bind(user.id),

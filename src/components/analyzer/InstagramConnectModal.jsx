@@ -92,7 +92,7 @@ export default function InstagramConnectModal({
         </div>
 
         <p className="pp-modal-desc">
-          Attach your Instagram handle and account type so PostPilot tailors audio licensing and
+          Attach your Instagram handle and account type so Post Pilot tailors audio licensing and
           feedback to your profile. Saved locally in your browser.
         </p>
 

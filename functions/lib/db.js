@@ -28,6 +28,10 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS security_logs (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, actor_hash TEXT DEFAULT '', ip_hash TEXT DEFAULT '', route TEXT NOT NULL, outcome TEXT NOT NULL, meta_json TEXT DEFAULT '{}', created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_security_logs_created ON security_logs(created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_security_logs_event_created ON security_logs(event_type, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS password_reset_tokens (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, used_at INTEGER, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_password_reset_token_hash ON password_reset_tokens(token_hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_password_reset_expires ON password_reset_tokens(expires_at)`,
 ];
 
 async function ensureColumnsExist(env, tableName, columnSpecs) {
@@ -42,7 +46,7 @@ async function ensureColumnsExist(env, tableName, columnSpecs) {
 
 /**
  * Ensures all PostPilot D1 tables and columns exist across fresh or migrated databases.
- * Stays in sync with migrations/0001 through 0005.
+ * Stays in sync with migrations/0001 through 0006.
  */
 export async function ensureD1Schema(env) {
   if (!env?.DB || schemaInitialized) return;

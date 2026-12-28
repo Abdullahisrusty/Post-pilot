@@ -69,6 +69,7 @@ const IG_STORAGE_KEY = "postpilot_ig_profile_v1";
 const HISTORY_STORAGE_KEY = "postpilot_history_v1";
 const CONNECTED_PLATFORMS_KEY = "postpilot_connected_platforms_v1";
 const SETTINGS_STORAGE_KEY = "postpilot_settings_v1";
+const LAST_VIEW_STORAGE_KEY = "postpilot_last_view_v1";
 const DEFAULT_SETTINGS = {
   theme: "light",
   themeExplicit: false,
@@ -79,7 +80,51 @@ const DEFAULT_SETTINGS = {
   selectedPlanId: "free",
 };
 const FREE_VIEWS = new Set(["analyzer", "projects"]);
+const VALID_VIEWS = new Set([
+  "analyzer",
+  "projects",
+  "editor",
+  "clipper",
+  "studio",
+  "planner",
+  "insights",
+  "connect",
+]);
 const MAX_HISTORY_ITEMS = 6;
+
+function normalizeTabParam(raw) {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (clean === "script" || clean === "scripts") return "studio";
+  if (clean === "accounts") return "connect";
+  if (clean === "calendar") return "planner";
+  if (clean === "analytics") return "insights";
+  return VALID_VIEWS.has(clean) ? clean : "";
+}
+
+function buildStudioUrl(viewId, editorSubView = "ai_edit") {
+  const safeTab = VALID_VIEWS.has(viewId) ? viewId : "analyzer";
+  if (safeTab === "analyzer") return "/studio";
+  const sp = new URLSearchParams();
+  sp.set("tab", safeTab);
+  if (safeTab === "editor") {
+    sp.set("view", editorSubView === "timeline" ? "timeline" : "ai_edit");
+  }
+  return `/studio?${sp.toString()}`;
+}
+
+function saveLastView(viewId, editorSubView) {
+  try {
+    localStorage.setItem(
+      LAST_VIEW_STORAGE_KEY,
+      JSON.stringify({
+        tab: VALID_VIEWS.has(viewId) ? viewId : "analyzer",
+        editorView: editorSubView === "timeline" ? "timeline" : "ai_edit",
+      })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadStoredJson(key, fallback) {
   try {
@@ -151,7 +196,20 @@ export default function Analyzer() {
       theme: stored.themeExplicit ? stored.theme : DEFAULT_SETTINGS.theme,
     };
   });
-  const [activeView, setActiveView] = useState("analyzer");
+  const [activeView, setActiveView] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlTab = normalizeTabParam(params.get("tab"));
+    if (urlTab && FREE_VIEWS.has(urlTab)) return urlTab;
+    return "analyzer";
+  });
+  const [editorSubView, setEditorSubView] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") === "timeline") return "timeline";
+    const stored = loadStoredJson(LAST_VIEW_STORAGE_KEY, null);
+    return stored?.editorView === "timeline" ? "timeline" : "ai_edit";
+  });
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [urlResetToken, setUrlResetToken] = useState("");
   const [idea, setIdea] = useState("");
   const [ideaB, setIdeaB] = useState("");
   const [abOpen, setAbOpen] = useState(false);
@@ -237,10 +295,10 @@ export default function Analyzer() {
     };
   }, []);
 
-  // Load Cloudflare D1 session + cloud workspace on mount + handle OAuth callback flags
+  // Load Cloudflare D1 session + cloud workspace on mount + sync URL/Back history & OAuth returns
   const hydrateCloudWorkspace = async () => {
     try {
-      const res = await fetch("/api/workspace");
+      const res = await fetch("/api/workspace", { credentials: "same-origin" });
       if (!res.ok) return;
       const ws = await res.json();
       if (Array.isArray(ws.projects) && ws.projects.length > 0) setProjects(ws.projects);
@@ -250,9 +308,32 @@ export default function Analyzer() {
       }
       if (ws.igProfile) setIgProfile(ws.igProfile);
       if (Array.isArray(ws.connectedPlatforms)) setConnectedPlatforms(ws.connectedPlatforms);
-      if (Array.isArray(ws.connections)) setPlatformConnections(ws.connections); const cr=await fetch("/api/oauth/connections").catch(()=>null); if(cr&&cr.ok){const cd=await cr.json().catch(()=>({})); if(Array.isArray(cd.connections)) setPlatformConnections(cd.connections);}
+      if (Array.isArray(ws.connections)) setPlatformConnections(ws.connections);
+      const cr = await fetch("/api/oauth/connections", { credentials: "same-origin" }).catch(() => null);
+      if (cr && cr.ok) {
+        const cd = await cr.json().catch(() => ({}));
+        if (Array.isArray(cd.connections)) setPlatformConnections(cd.connections);
+      }
     } catch {
       // Ignore offline errors.
+    }
+  };
+
+  const syncSessionFromServer = async () => {
+    try {
+      const res = await fetch("/api/auth", { credentials: "same-origin" });
+      const data = await res.json().catch(() => ({}));
+      if (data?.planPolicy) {
+        setPlanPolicy(data.planPolicy);
+      }
+      if (data?.authenticated && data?.user) {
+        setAuthUser(data.user);
+        return data.user;
+      }
+      setAuthUser(null);
+      return null;
+    } catch {
+      return null;
     }
   };
 
@@ -263,21 +344,35 @@ export default function Analyzer() {
       const oauthOk = params.get("oauth_connected") || params.get("connected");
       const oauthSuccess = params.get("oauth_success");
       const oauthErr = params.get("oauth_error") || params.get("auth_error");
-      if (oauthOk || oauthSuccess || oauthErr) {
-        window.history.replaceState({}, "", window.location.pathname);
-        if (oauthOk) {
-          setActiveView("connect");
-          showToast(`Connected ${oauthOk} via OAuth`);
-        } else if (oauthSuccess) {
-          showToast("Signed in with Google");
-        } else if (oauthErr) {
-          if (params.get("oauth_error")) setActiveView("connect");
-          showToast(oauthErr);
-        }
+      const resetTok = params.get("reset_token") || "";
+      const explicitTab = normalizeTabParam(params.get("tab"));
+      const explicitView = params.get("view") === "timeline" ? "timeline" : "ai_edit";
+      const storedLast = loadStoredJson(LAST_VIEW_STORAGE_KEY, null);
+
+      if (resetTok) {
+        setUrlResetToken(resetTok);
+        setAuthOpen(true);
+      }
+
+      let intendedTab = explicitTab || normalizeTabParam(storedLast?.tab) || "analyzer";
+      let intendedEditorView = explicitTab
+        ? explicitView
+        : storedLast?.editorView === "timeline"
+          ? "timeline"
+          : "ai_edit";
+
+      if (oauthOk) {
+        intendedTab = "connect";
+        showToast(`Connected ${oauthOk} via OAuth`);
+      } else if (oauthSuccess) {
+        showToast("Signed in with Google");
+      } else if (oauthErr) {
+        if (params.get("oauth_error")) intendedTab = "connect";
+        showToast(oauthErr);
       }
 
       try {
-        const res = await fetch("/api/auth");
+        const res = await fetch("/api/auth", { credentials: "same-origin" });
         const data = await res.json().catch(() => ({}));
         if (!cancelled && data.planPolicy) {
           setPlanPolicy(data.planPolicy);
@@ -286,9 +381,30 @@ export default function Analyzer() {
             selectedPlanId: data.planPolicy.effectivePlan === "pro" ? "pro" : "free",
           }));
         }
-        if (!cancelled && data.authenticated && data.user) {
+        const isAuthed = Boolean(data?.authenticated && data?.user);
+        if (!cancelled && isAuthed) {
           setAuthUser(data.user);
           await hydrateCloudWorkspace();
+        }
+        if (!cancelled) {
+          if (!FREE_VIEWS.has(intendedTab) && !isAuthed) {
+            if (explicitTab) {
+              setPendingView(intendedTab);
+              setAuthReason("Sign in to unlock Edit Video, Clip Video, AI tools & Accounts.");
+              setAuthOpen(true);
+            }
+            intendedTab = "analyzer";
+          }
+          setActiveView(intendedTab);
+          setEditorSubView(intendedEditorView);
+          saveLastView(intendedTab, intendedEditorView);
+          if (!resetTok) {
+            window.history.replaceState(
+              { tab: intendedTab, editorView: intendedEditorView },
+              "",
+              buildStudioUrl(intendedTab, intendedEditorView)
+            );
+          }
         }
       } catch {
         // Offline local mode fallback.
@@ -301,12 +417,44 @@ export default function Analyzer() {
     };
   }, []);
 
+  // Browser Back / Forward navigation inside /studio (no duplicate entries)
+  useEffect(() => {
+    const onPopState = () => {
+      const path = window.location.pathname;
+      if (path !== "/studio" && path !== "/onboarding") return;
+      const params = new URLSearchParams(window.location.search);
+      const nextTab = normalizeTabParam(params.get("tab")) || "analyzer";
+      const nextEditorView = params.get("view") === "timeline" ? "timeline" : "ai_edit";
+
+      if (!FREE_VIEWS.has(nextTab) && !authUser) {
+        setPendingView(nextTab);
+        setAuthReason("Sign in to open that workspace view.");
+        setAuthOpen(true);
+        window.history.replaceState(
+          { tab: "analyzer", editorView: editorSubView },
+          "",
+          buildStudioUrl("analyzer", editorSubView)
+        );
+        setActiveView("analyzer");
+        return;
+      }
+
+      setActiveView(nextTab);
+      setEditorSubView(nextEditorView);
+      saveLastView(nextTab, nextEditorView);
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [authUser, editorSubView]);
+
   // Debounced sync to Cloudflare D1 when signed in
   useEffect(() => {
     if (!authUser || !cloudReady) return undefined;
     const timer = setTimeout(() => {
       fetch("/api/workspace", {
         method: "PUT",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           settings,
@@ -411,6 +559,7 @@ export default function Analyzer() {
     if (authUser) {
       fetch(`/api/oauth/connections?platform=${encodeURIComponent(platformId)}`, {
         method: "DELETE",
+        credentials: "same-origin",
       }).catch(() => {});
     }
   }
@@ -639,7 +788,7 @@ export default function Analyzer() {
     setBand(proj.band || "");
     setSubmittedWithBaseline(Boolean(proj.band));
     setResult(proj.result || null);
-    setActiveView("analyzer");
+    commitViewNavigation("analyzer");
   }
 
   function handleUseTemplateInAnalyzer(templateText) {
@@ -648,7 +797,7 @@ export default function Analyzer() {
     setAbComparison(null);
     setError("");
     setIdea(templateText);
-    setActiveView("analyzer");
+    commitViewNavigation("analyzer");
   }
 
   async function handleSendClipToAnalyzer(clipFile, meta = {}) {
@@ -662,7 +811,7 @@ export default function Analyzer() {
       setLabOpen(true);
     }
     if (meta.niche) setNiche(meta.niche);
-    setActiveView("analyzer");
+    commitViewNavigation("analyzer");
 
     if (clipFile) {
       try {
@@ -692,6 +841,25 @@ export default function Analyzer() {
     showToast("Workspace JSON exported");
   }
 
+  function commitViewNavigation(viewId, subViewOverride = null, { replace = false } = {}) {
+    const targetTab = VALID_VIEWS.has(viewId) ? viewId : "analyzer";
+    const targetSub = subViewOverride || editorSubView;
+    const nextUrl = buildStudioUrl(targetTab, targetSub);
+    const currentUrl = window.location.pathname + window.location.search;
+
+    setActiveView(targetTab);
+    if (subViewOverride) setEditorSubView(targetSub);
+    saveLastView(targetTab, targetSub);
+
+    if (currentUrl !== nextUrl) {
+      if (replace) {
+        window.history.replaceState({ tab: targetTab, editorView: targetSub }, "", nextUrl);
+      } else {
+        window.history.pushState({ tab: targetTab, editorView: targetSub }, "", nextUrl);
+      }
+    }
+  }
+
   function navigateView(viewId) {
     if (!FREE_VIEWS.has(viewId) && !authUser) {
       setPendingView(viewId);
@@ -699,7 +867,13 @@ export default function Analyzer() {
       setAuthOpen(true);
       return;
     }
-    setActiveView(viewId);
+    commitViewNavigation(viewId);
+  }
+
+  function handleChangeEditorSubView(nextMode) {
+    const safeMode = nextMode === "timeline" ? "timeline" : "ai_edit";
+    if (safeMode === editorSubView && activeView === "editor") return;
+    commitViewNavigation("editor", safeMode);
   }
 
   function handleOpenPublishQuickAction() {
@@ -723,7 +897,17 @@ export default function Analyzer() {
             to="/"
             className="pp-brand"
             style={{ textDecoration: "none", color: "inherit" }}
-            title={`Back to ${BRAND_NAME} home`}
+            onClick={(e) => {
+              if (editorDirty && !window.confirm("Leave the Video Editor? Unexported local clips may need re-linking.")) {
+                e.preventDefault();
+                return;
+              }
+              if (authUser) {
+                e.preventDefault();
+                navigateView("analyzer");
+              }
+            }}
+            title={authUser ? `${BRAND_NAME} Studio Home` : `Back to ${BRAND_NAME} home`}
           >
             <span className="pp-brand-mark" aria-hidden="true">
               <PostPilotLogo size={15} />
@@ -865,7 +1049,13 @@ export default function Analyzer() {
               connectedIds={connectedPlatforms}
               connections={platformConnections}
               authUser={authUser}
-              onOpenAuth={() => setAuthOpen(true)}
+              onSyncAuth={syncSessionFromServer}
+              onOpenAuth={(reasonMsg) => {
+                setAuthReason(
+                  reasonMsg || "Sign in to your Post Pilot account first to connect your YouTube channel."
+                );
+                setAuthOpen(true);
+              }}
               onSavedConnection={(conn) => {
                 if (!conn) return;
                 setPlatformConnections((prev) => [
@@ -876,7 +1066,7 @@ export default function Analyzer() {
               }}
               onConnectPlatform={handleConnectPlatform}
               onDisconnectPlatform={handleDisconnectPlatform}
-              onBackToAnalyzer={() => setActiveView("analyzer")}
+              onBackToAnalyzer={() => navigateView("analyzer")}
             />
           ) : activeView === "clipper" ? (
             <ErrorBoundary label="Clip Videos">
@@ -886,7 +1076,7 @@ export default function Analyzer() {
                   onSendClipToAnalyzer={handleSendClipToAnalyzer}
                   onSendClipToEditor={(file) => {
                     setEditorFile(file);
-                    setActiveView("editor");
+                    commitViewNavigation("editor", "timeline");
                   }}
                   onPublishVideo={(payload) => setPublishTarget(payload)}
                   onSaveProject={handleCreateProject}
@@ -909,7 +1099,7 @@ export default function Analyzer() {
                 onUpdateProject={handleUpdateProject}
                 onCreateProject={handleCreateProject}
                 onOpenInAnalyzer={handleOpenProjectInAnalyzer}
-                onOpenProjects={() => setActiveView("projects")}
+                onOpenProjects={() => navigateView("projects")}
               />
             </Suspense>
           ) : activeView === "studio" ? (
@@ -929,8 +1119,8 @@ export default function Analyzer() {
                 projects={projects}
                 authUser={authUser}
                 platformConnections={platformConnections}
-                onOpenAnalyzer={() => setActiveView("analyzer")}
-                onOpenProjects={() => setActiveView("projects")}
+                onOpenAnalyzer={() => navigateView("analyzer")}
+                onOpenProjects={() => navigateView("projects")}
                 onOpenAccounts={() => navigateView("connect")}
                 onOpenAuth={() => setAuthOpen(true)}
               />
@@ -1068,6 +1258,9 @@ export default function Analyzer() {
                     <VideoEditorView
                       isVisible={activeView === "editor"}
                       initialFile={editorFile}
+                      externalEditorMode={editorSubView}
+                      onChangeEditorMode={handleChangeEditorSubView}
+                      onUnsavedChange={setEditorDirty}
                       maxExportResolution={planPolicy?.maxExportResolution || "1080p"}
                       onClearInitialFile={() => setEditorFile(null)}
                       onSendToAnalyzer={handleSendClipToAnalyzer}
@@ -1098,8 +1291,12 @@ export default function Analyzer() {
         authUser={authUser}
         onOpenAuth={() => setAuthOpen(true)}
         onLogout={async () => {
+          if (editorDirty && !window.confirm("Sign out? Unexported local clips in the Video Editor will be cleared.")) {
+            return;
+          }
           await fetch("/api/auth", {
             method: "POST",
+            credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "logout" }),
           }).catch(() => {});
@@ -1133,6 +1330,7 @@ export default function Analyzer() {
         onUnder18Blocked={async () => {
           await fetch("/api/auth", {
             method: "POST",
+            credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "logout" }),
           }).catch(() => {});
@@ -1171,6 +1369,7 @@ export default function Analyzer() {
       <AuthModal
         isOpen={authOpen}
         reason={authReason}
+        initialResetToken={urlResetToken}
         seedWorkspace={{
           settings,
           igProfile,
@@ -1183,17 +1382,18 @@ export default function Analyzer() {
           if (!isNew) {
             await hydrateCloudWorkspace();
           }
-          if (pendingView) {
-            setActiveView(pendingView);
-            setPendingView(null);
-          }
+          const dest = pendingView || activeView;
+          commitViewNavigation(dest, null, { replace: true });
+          setPendingView(null);
           setAuthReason("");
+          setUrlResetToken("");
           showToast(`Signed in as ${user.name}`);
         }}
         onClose={() => {
           setAuthOpen(false);
           setPendingView(null);
           setAuthReason("");
+          setUrlResetToken("");
         }}
       />
 
@@ -1218,7 +1418,7 @@ export default function Analyzer() {
             authUser={authUser}
             platformConnections={platformConnections}
             onOpenAuth={() => setAuthOpen(true)}
-            onGoToAccounts={() => setActiveView("connect")}
+            onGoToAccounts={() => navigateView("connect")}
             onClose={() => setPublishTarget(null)}
           />
         </Suspense>
@@ -1232,7 +1432,7 @@ export default function Analyzer() {
             ideaText={idea}
             onApplyCleanedIdea={(cleaned) => {
               setIdea(cleaned);
-              setActiveView("analyzer");
+              navigateView("analyzer");
               showToast("Applied fluff-free hook!");
             }}
             onOpenEditor={() => navigateView("editor")}
