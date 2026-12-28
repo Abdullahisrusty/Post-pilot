@@ -427,3 +427,181 @@ export function exportTrimmedVideo({
     };
   });
 }
+
+const ALLOWED_VOD_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "youtu.be",
+  "twitch.tv",
+  "www.twitch.tv",
+  "kick.com",
+  "www.kick.com",
+]);
+
+/**
+ * Client-side safety check matching /api/clip-moments SSRF allow-list rules.
+ */
+export function validateSafeVodUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) {
+    return { ok: false, reason: "Paste a YouTube, Twitch, or Kick video URL." };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "Enter a valid https:// video URL." };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, reason: "Only HTTPS video URLs are supported." };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: "URLs with embedded login credentials are not allowed." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_VOD_HOSTS.has(host)) {
+    return {
+      ok: false,
+      reason: "Supported stream URLs: youtube.com, youtu.be, twitch.tv, or kick.com.",
+    };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+/**
+ * Formats seconds as M:SS or H:MM:SS for VOD timestamps.
+ */
+export function formatVodTimestamp(totalSeconds) {
+  const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const rem = String(sec % 60).padStart(2, "0");
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${rem}`;
+  }
+  return `${mins}:${rem}`;
+}
+
+function parseTimeTokenToSec(token) {
+  const clean = String(token || "")
+    .trim()
+    .replace(",", ".");
+  const parts = clean.split(":").map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 3) {
+    return Math.round(parts[0] * 3600 + parts[1] * 60 + parts[2]);
+  }
+  if (parts.length === 2) {
+    return Math.round(parts[0] * 60 + parts[1]);
+  }
+  return null;
+}
+
+/**
+ * Parses .srt, .vtt, or timestamped transcripts into compact [{ startSec, text }] chunks.
+ */
+export function parseTranscriptToChunks(rawText) {
+  const text = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  if (!text) return [];
+
+  const lines = text.split("\n");
+  const cues = [];
+  let activeTime = null;
+  let buffer = [];
+
+  const flushBuffer = () => {
+    const joined = buffer.join(" ").replace(/\s+/g, " ").trim();
+    if (joined && activeTime !== null) {
+      cues.push({ startSec: activeTime, text: joined.slice(0, 260) });
+    }
+    buffer = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line === "WEBVTT" || /^\d+$/.test(line)) {
+      if (!line && buffer.length > 0) flushBuffer();
+      continue;
+    }
+
+    // SRT / VTT cue line: 00:01:12,000 --> 00:01:16,200
+    const arrowMatch = line.match(
+      /^(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*-->\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?/
+    );
+    if (arrowMatch) {
+      flushBuffer();
+      activeTime = parseTimeTokenToSec(arrowMatch[1]);
+      continue;
+    }
+
+    // Inline timestamp line: [01:24] Text or 01:24 - Text
+    const inlineMatch = line.match(/^\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*[-–|:]?\s+(.+)$/);
+    if (inlineMatch) {
+      const parsedSec = parseTimeTokenToSec(inlineMatch[1]);
+      if (parsedSec !== null) {
+        flushBuffer();
+        activeTime = parsedSec;
+        buffer.push(inlineMatch[2].replace(/<[^>]+>/g, ""));
+        continue;
+      }
+    }
+
+    if (activeTime !== null) {
+      buffer.push(line.replace(/<[^>]+>/g, ""));
+    }
+  }
+  flushBuffer();
+
+  if (cues.length === 0) return [];
+
+  // Merge short adjacent cues (~18s window / 240 chars) so payloads stay compact for Groq
+  const merged = [];
+  for (const cue of cues) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      cue.startSec - prev.startSec < 18 &&
+      prev.text.length + cue.text.length + 1 <= 240
+    ) {
+      prev.text = `${prev.text} ${cue.text}`.trim();
+    } else {
+      merged.push({ startSec: cue.startSec, text: cue.text });
+    }
+    if (merged.length >= 75) break;
+  }
+  return merged;
+}
+
+function escapeCsvCell(value) {
+  const s = String(value ?? "");
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Exports discovered clip moments to NLE-friendly CSV marker rows.
+ */
+export function buildCsvMarkers(clips = []) {
+  const header = ["Index", "Start", "End", "DurationSec", "Title", "Score", "Type", "Hook", "Platform"];
+  const rows = [header.map(escapeCsvCell).join(",")];
+  (Array.isArray(clips) ? clips : []).forEach((clip, idx) => {
+    const start = Math.max(0, Math.round(Number(clip?.startSec) || 0));
+    const end = Math.max(start + 1, Math.round(Number(clip?.endSec) || start + 30));
+    rows.push(
+      [
+        idx + 1,
+        formatVodTimestamp(start),
+        formatVodTimestamp(end),
+        end - start,
+        clip?.title || `Moment ${idx + 1}`,
+        clip?.score ?? clip?.viralScore ?? "",
+        clip?.clipType || "",
+        clip?.hookLine || "",
+        clip?.platformFit || "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+  });
+  return rows.join("\n");
+}

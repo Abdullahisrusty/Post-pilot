@@ -121,6 +121,9 @@ export async function onRequestPost({ request, env }) {
       env.DB.prepare("DELETE FROM platform_connections WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM publish_logs WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM ai_usage WHERE user_id = ?").bind(sessionUser.id),
+      env.DB.prepare("DELETE FROM video_reviews WHERE user_id = ?").bind(sessionUser.id),
+      env.DB.prepare("DELETE FROM channel_notes WHERE user_id = ?").bind(sessionUser.id),
+      env.DB.prepare("DELETE FROM billing_events WHERE user_id = ?").bind(sessionUser.id),
       env.DB.prepare("DELETE FROM users WHERE id = ?").bind(sessionUser.id),
     ]);
     await logSecurityEvent(env, {

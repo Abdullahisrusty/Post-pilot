@@ -28,10 +28,10 @@ import ClipPulseMap from "./ClipPulseMap.jsx";
 import HookCaptionLab from "./HookCaptionLab.jsx";
 
 const ASSISTANT_STARTERS = [
-  "How do I navigate Post Pilot?",
-  "How do I fix a weak 3-second hook?",
-  "Best pacing & ratio for Reels vs Shorts?",
-  "How do I publish to YouTube, IG & FB?",
+  "What's missing in my videos?",
+  "Compare my top 3 vs bottom 3 videos",
+  "Why did my recent videos underperform?",
+  "3 video ideas based on what already works",
 ];
 
 const EXAMPLE_IDEAS = [
@@ -79,6 +79,9 @@ export default function IdeaForm({
   onClipError,
   igProfile,
   onOpenIgModal,
+  authUser = null,
+  connectedPlatforms = [],
+  onOpenAccounts,
   activeProject,
   onSaveDraft,
   loading,
@@ -99,11 +102,13 @@ export default function IdeaForm({
   const [assistantFlipped, setAssistantFlipped] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
+  const [assistantContextLabel, setAssistantContextLabel] = useState("");
+  const [assistantNeedsConnect, setAssistantNeedsConnect] = useState(false);
   const [chatMessages, setChatMessages] = useState([
     {
       role: "assistant",
       content:
-        "Hey! I'm your Post Pilot Creator Assistant. Ask me anything about navigating this web app, improving your Reels/Shorts/YouTube videos, fixing hooks, or using the Pro Video Editor.",
+        "Hey! I'm your Post Pilot Creator Assistant. Ask what's missing in your videos, compare your top vs bottom performers, or brainstorm your next video.",
     },
   ]);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.32);
@@ -221,10 +226,17 @@ export default function IdeaForm({
     try {
       const res = await fetch("/api/assistant", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: nextHistory }),
       });
       const data = await res.json().catch(() => ({}));
+      if (data?.contextLabel) {
+        setAssistantContextLabel(data.contextLabel);
+      }
+      if (typeof data?.channelConnected === "boolean") {
+        setAssistantNeedsConnect(!data.channelConnected);
+      }
       if (res.status === 401 || data.code === "auth_required") {
         window.dispatchEvent(
           new CustomEvent("pp:open-auth", {
@@ -635,18 +647,32 @@ export default function IdeaForm({
                 <div>
                   <h2 className="pp-assistant-title">Post Pilot AI Assistant</h2>
                   <p className="pp-assistant-sub">
-                    Ask about navigating Post Pilot, Reels, Shorts, YouTube hooks &amp; video editing
+                    {assistantContextLabel ||
+                      (authUser && connectedPlatforms.length > 0
+                        ? `Ready with your ${connectedPlatforms.join(" + ")} connection`
+                        : "General mode — connect a channel for tailored feedback")}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                className="pp-flip-assistant-btn"
-                onClick={() => setAssistantFlipped(false)}
-              >
-                <RotateCcw size={12} aria-hidden="true" />
-                <span>Flip back</span>
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                {(assistantNeedsConnect || (!authUser || connectedPlatforms.length === 0)) && onOpenAccounts && (
+                  <button
+                    type="button"
+                    className="pp-mini-link-btn"
+                    onClick={onOpenAccounts}
+                  >
+                    Connect Channel
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pp-flip-assistant-btn"
+                  onClick={() => setAssistantFlipped(false)}
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>Flip back</span>
+                </button>
+              </div>
             </div>
 
             <div ref={chatScrollRef} className="pp-assistant-log">
@@ -655,7 +681,14 @@ export default function IdeaForm({
                   key={idx}
                   className={`pp-assistant-bubble${msg.role === "user" ? " is-user" : " is-bot"}`}
                 >
-                  {msg.content}
+                  {String(msg.content || "")
+                    .split(/\n+/)
+                    .filter(Boolean)
+                    .map((para, pIdx) => (
+                      <p key={pIdx} style={{ margin: pIdx === 0 ? 0 : "6px 0 0" }}>
+                        {para}
+                      </p>
+                    ))}
                 </div>
               ))}
               {chatBusy && (

@@ -6,12 +6,12 @@ const PLANS = [
   {
     id: "free",
     name: "Free",
-    badge: "Clean 1080p",
+    badge: "1080p HD Free · Zero Watermarks",
     monthlyPrice: 0,
     annualPrice: 0,
     description: "Everything you need to test ideas, write scripts, caption Shorts, and publish cleanly.",
     features: [
-      "Clean 1080p exports — zero watermarks",
+      "1080p HD Free · Zero Watermarks",
       "10 live YouTube idea checks / day (3 signed out)",
       "15 min / month Shorts word-level auto captions",
       "5 Script & Production blueprints / month",
@@ -21,7 +21,7 @@ const PLANS = [
   {
     id: "pro",
     name: "Pro",
-    badge: "Founding Creator",
+    badge: "Launching Soon",
     highlighted: true,
     monthlyPrice: 19,
     annualPrice: 14,
@@ -205,8 +205,8 @@ export default function PricingModal({ isOpen, selectedPlanId, onClose }) {
                     {isCurrent
                       ? "Pro Active"
                       : foundingNoted
-                        ? "Founding Spot Noted ($9/mo lock)"
-                        : "Claim Founding Creator ($9/mo)"}
+                        ? "Noted · Paid checkout launching soon"
+                        : "Paid checkout launching soon"}
                   </button>
                 )}
               </section>

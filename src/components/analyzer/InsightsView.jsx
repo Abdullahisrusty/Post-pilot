@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
+  Check,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Eye,
   Film,
@@ -9,9 +12,12 @@ import {
   Link2,
   Loader2,
   MessageSquare,
+  NotebookPen,
   RefreshCw,
   Sparkles,
   Users,
+  Wand2,
+  X,
 } from "lucide-react";
 import CountUpNumber from "../ui/CountUpNumber.jsx";
 
@@ -28,16 +34,29 @@ function fmtNum(n) {
   return String(v);
 }
 
+function fmtRelativeTime(iso) {
+  if (!iso) return "";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "just now";
+  const mins = Math.floor(ms / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
 /**
  * Your Channel & Profile Analytics:
- * Live YouTube Channel, Instagram Profile, and Facebook Page stats via /api/channel-analytics,
- * paired with your uploaded video review insights for each platform.
+ * Live YouTube, Instagram, and Facebook stats paired with D1-cached Channel Notes
+ * and interactive Click-Any-Video AI Reviews.
  */
 export default function InsightsView({
   projects = [],
   authUser = null,
   platformConnections = [],
   onOpenAnalyzer,
+  onUseTopicInIdea,
   onOpenProjects,
   onOpenAccounts,
   onOpenAuth,
@@ -48,6 +67,19 @@ export default function InsightsView({
   const [fetchErr, setFetchErr] = useState("");
   const abortRef = useRef(null);
 
+  // Channel Notes state
+  const [notesOpen, setNotesOpen] = useState(true);
+  const [notesByPlatform, setNotesByPlatform] = useState({});
+  const [noteStatus, setNoteStatus] = useState(""); // "" | "saving" | "saved" | "error"
+  const noteSaveTimerRef = useRef(0);
+
+  // Click-Any-Video AI Review drawer/sheet state
+  const [selectedVideo, setSelectedVideo] = useState(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewErr, setReviewErr] = useState("");
+  const [reviewData, setReviewData] = useState(null);
+  const [reviewedMap, setReviewedMap] = useState({ youtube: [], instagram: [], facebook: [] });
+
   const loadAnalytics = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -55,7 +87,10 @@ export default function InsightsView({
     setLoading(true);
     setFetchErr("");
     try {
-      const res = await fetch("/api/channel-analytics", { signal: controller.signal });
+      const res = await fetch("/api/channel-analytics", {
+        signal: controller.signal,
+        credentials: "same-origin",
+      });
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         onOpenAuth?.();
@@ -63,6 +98,16 @@ export default function InsightsView({
       }
       if (!res.ok) throw new Error(data.error || "Could not load channel analytics.");
       setAnalyticsData(data);
+      if (data.reviewedVideoIds) {
+        setReviewedMap(data.reviewedVideoIds);
+      }
+      if (data.notes) {
+        const nextNotes = {};
+        for (const [k, v] of Object.entries(data.notes)) {
+          nextNotes[k] = v?.noteText || "";
+        }
+        setNotesByPlatform(nextNotes);
+      }
     } catch (err) {
       if (err?.name === "AbortError") return;
       setFetchErr(err.message || "Could not load channel analytics.");
@@ -75,7 +120,10 @@ export default function InsightsView({
 
   useEffect(() => {
     loadAnalytics();
-    return () => abortRef.current?.abort();
+    return () => {
+      abortRef.current?.abort();
+      clearTimeout(noteSaveTimerRef.current);
+    };
   }, [loadAnalytics, authUser, platformConnections]);
 
   const currentChannelMeta = CHANNELS.find((c) => c.id === activePlatform) || CHANNELS[0];
@@ -84,6 +132,88 @@ export default function InsightsView({
     live: false,
     recentVideos: [],
   };
+
+  const reviewedSet = useMemo(
+    () => new Set(reviewedMap[activePlatform] || []),
+    [reviewedMap, activePlatform]
+  );
+
+  const currentNote = notesByPlatform[activePlatform] || "";
+
+  async function saveChannelNote(platformId, text) {
+    if (!authUser) return;
+    setNoteStatus("saving");
+    try {
+      const res = await fetch("/api/channel-analytics?action=notes", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ platform: platformId, noteText: text }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      setNoteStatus("saved");
+    } catch {
+      setNoteStatus("error");
+    }
+  }
+
+  function handleNoteChange(nextVal) {
+    setNotesByPlatform((prev) => ({ ...prev, [activePlatform]: nextVal }));
+    if (!authUser) return;
+    clearTimeout(noteSaveTimerRef.current);
+    noteSaveTimerRef.current = setTimeout(() => {
+      saveChannelNote(activePlatform, nextVal);
+    }, 850);
+  }
+
+  async function openVideoReview(video, forceRefresh = false) {
+    if (!authUser) {
+      onOpenAuth?.();
+      return;
+    }
+    setSelectedVideo(video);
+    setReviewLoading(true);
+    setReviewErr("");
+    if (forceRefresh || reviewData?.videoId !== video.id) {
+      if (!forceRefresh) setReviewData(null);
+    }
+    try {
+      const res = await fetch("/api/channel-analytics?action=video_review", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: activePlatform,
+          videoId: video.id,
+          forceRefresh,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        onOpenAuth?.();
+        return;
+      }
+      if (res.status === 402 || data.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: { reason: data.error || "Daily AI review limit reached." },
+          })
+        );
+      }
+      if (!res.ok) throw new Error(data.error || "Could not review this video right now.");
+      setReviewData({ ...data, videoId: video.id });
+      setReviewedMap((prev) => {
+        const list = prev[activePlatform] || [];
+        return list.includes(video.id)
+          ? prev
+          : { ...prev, [activePlatform]: [...list, video.id] };
+      });
+    } catch (err) {
+      setReviewErr(err.message || "Could not review this video.");
+    } finally {
+      setReviewLoading(false);
+    }
+  }
 
   // Match uploaded local videos saved under this platform
   const platformUploads = useMemo(() => {
@@ -119,8 +249,8 @@ export default function InsightsView({
           <span className="pp-section-eyebrow">Connected Profiles</span>
           <h1 className="pp-window-title">Channel &amp; Profile Analytics</h1>
           <p className="pp-window-subtitle">
-            Track your YouTube Channel, Instagram Profile, and Facebook Page metrics alongside your
-            uploaded video reviews.
+            Track your YouTube Channel, Instagram Profile, and Facebook Page metrics, keep channel
+            notes, and click any recent video for a tailored AI review.
           </p>
         </div>
 
@@ -157,7 +287,10 @@ export default function InsightsView({
               role="tab"
               aria-selected={isActive}
               className={`pp-platform-tab-btn${isActive ? " is-active" : ""}`}
-              onClick={() => setActivePlatform(ch.id)}
+              onClick={() => {
+                setActivePlatform(ch.id);
+                setSelectedVideo(null);
+              }}
             >
               <span
                 className="pp-channel-dot"
@@ -211,7 +344,7 @@ export default function InsightsView({
               {livePlatform.live
                 ? `${livePlatform.handle} · Synced live via official platform API`
                 : livePlatform.note ||
-                  `Connect your ${currentChannelMeta.label} to view live followers, total views, and recent post stats.`}
+                  `Connect your ${currentChannelMeta.label} to view live followers, total views, and click-to-review recent videos.`}
             </p>
           </div>
         </div>
@@ -243,6 +376,56 @@ export default function InsightsView({
             </button>
           ) : null}
         </div>
+      </div>
+
+      {/* Collapsible Channel Notes Notepad */}
+      <div className="pp-card pp-glass pp-notes-card">
+        <div className="pp-notes-head">
+          <button
+            type="button"
+            className="pp-notes-toggle"
+            onClick={() => setNotesOpen((v) => !v)}
+            aria-expanded={notesOpen}
+          >
+            {notesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <NotebookPen size={14} />
+            <strong>Channel Notes ({currentChannelMeta.short})</strong>
+            <span className="pp-setting-sub">Helps tailor your AI reviews &amp; assistant answers</span>
+          </button>
+          <div className="pp-notes-actions">
+            {noteStatus === "saving" && <span className="pp-optional-badge">Saving…</span>}
+            {noteStatus === "saved" && (
+              <span className="pp-optional-badge">
+                <Check size={10} /> Saved
+              </span>
+            )}
+            {noteStatus === "error" && <span className="pp-optional-badge">Save failed</span>}
+            {authUser && notesOpen && (
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-xs"
+                onClick={() => saveChannelNote(activePlatform, currentNote)}
+              >
+                Save Note
+              </button>
+            )}
+          </div>
+        </div>
+        {notesOpen && (
+          <textarea
+            className="pp-input pp-notes-textarea"
+            rows={2}
+            maxLength={2000}
+            disabled={!authUser}
+            value={currentNote}
+            onChange={(e) => handleNoteChange(e.target.value)}
+            placeholder={
+              authUser
+                ? "What you're testing, content goals, target audience, or formats to double down on..."
+                : "Sign in to save channel notes that personalize your AI assistant & video reviews."
+            }
+          />
+        )}
       </div>
 
       {/* Platform KPI Row */}
@@ -420,58 +603,64 @@ export default function InsightsView({
         </div>
       </div>
 
-      {/* Two-Column Breakdown: Live Recent Videos + What's Missing across this platform */}
+      {/* Two-Column Breakdown: Click-Any-Video Reviews + What's Missing */}
       <div className="pp-insights-grid">
         <article className="pp-card pp-glass">
           <div className="pp-card-header">
             <Film size={15} className="pp-card-icon" aria-hidden="true" />
             <h2 className="pp-card-title">
-              Recent {currentChannelMeta.label} Videos
+              Recent {currentChannelMeta.label} Videos (Click to Review)
             </h2>
           </div>
 
           {livePlatform.recentVideos && livePlatform.recentVideos.length > 0 ? (
             <div className="pp-channel-video-list">
-              {livePlatform.recentVideos.map((v) => (
-                <a
-                  key={v.id}
-                  href={v.url || "#"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="pp-channel-video-row"
-                >
-                  {v.thumbnail && (
-                    <img src={v.thumbnail} alt={v.title} className="pp-channel-video-thumb" />
-                  )}
-                  <div className="pp-channel-video-info">
-                    <strong>{v.title}</strong>
-                    <div className="pp-channel-video-metrics">
-                      {v.views > 0 && (
-                        <span>
-                          <Eye size={11} /> {fmtNum(v.views)}
-                        </span>
-                      )}
-                      {v.likes > 0 && (
-                        <span>
-                          <Heart size={11} /> {fmtNum(v.likes)}
-                        </span>
-                      )}
-                      {v.comments > 0 && (
-                        <span>
-                          <MessageSquare size={11} /> {fmtNum(v.comments)}
-                        </span>
-                      )}
+              {livePlatform.recentVideos.map((v) => {
+                const isReviewed = reviewedSet.has(v.id);
+                const isSelected = selectedVideo?.id === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className={`pp-channel-video-row is-clickable${isSelected ? " is-selected" : ""}`}
+                    onClick={() => openVideoReview(v, false)}
+                  >
+                    {v.thumbnail && (
+                      <img src={v.thumbnail} alt={v.title} className="pp-channel-video-thumb" />
+                    )}
+                    <div className="pp-channel-video-info">
+                      <div className="pp-channel-video-title-row">
+                        <strong>{v.title}</strong>
+                        {isReviewed && <span className="pp-reviewed-chip">Reviewed</span>}
+                      </div>
+                      <div className="pp-channel-video-metrics">
+                        {v.views > 0 && (
+                          <span>
+                            <Eye size={11} /> {fmtNum(v.views)}
+                          </span>
+                        )}
+                        {v.likes > 0 && (
+                          <span>
+                            <Heart size={11} /> {fmtNum(v.likes)}
+                          </span>
+                        )}
+                        {v.comments > 0 && (
+                          <span>
+                            <MessageSquare size={11} /> {fmtNum(v.comments)}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </a>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           ) : (
             <div className="pp-channel-empty">
               <p className="pp-body-text">
                 {livePlatform.live
                   ? `No public recent videos returned from ${currentChannelMeta.label} yet.`
-                  : `Link ${currentChannelMeta.label} in Accounts to pull your live uploads and view counts here.`}
+                  : `Link ${currentChannelMeta.label} in Accounts to pull your live uploads and click any video for an AI review.`}
               </p>
               <button
                 type="button"
@@ -514,6 +703,164 @@ export default function InsightsView({
           )}
         </article>
       </div>
+
+      {/* Click-Any-Video AI Review Drawer / Mobile Sheet */}
+      {selectedVideo && (
+        <div
+          className="pp-review-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`AI Review for ${selectedVideo.title}`}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSelectedVideo(null);
+          }}
+        >
+          <div className="pp-review-drawer pp-glass">
+            <div className="pp-review-drawer-head">
+              <div>
+                <span className="pp-optional-badge">
+                  {currentChannelMeta.short} AI Video Review
+                </span>
+                <h3>{selectedVideo.title}</h3>
+              </div>
+              <button
+                type="button"
+                className="pp-icon-btn"
+                onClick={() => setSelectedVideo(null)}
+                aria-label="Close review drawer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="pp-review-metrics-strip">
+              <div>
+                <small>Views</small>
+                <strong>{fmtNum(selectedVideo.views)}</strong>
+              </div>
+              <div>
+                <small>Likes</small>
+                <strong>{fmtNum(selectedVideo.likes)}</strong>
+              </div>
+              <div>
+                <small>Comments</small>
+                <strong>{fmtNum(selectedVideo.comments)}</strong>
+              </div>
+              {reviewData?.metrics?.baseline?.avgViews > 0 && (
+                <div>
+                  <small>Channel Avg Views</small>
+                  <strong>{fmtNum(reviewData.metrics.baseline.avgViews)}</strong>
+                </div>
+              )}
+            </div>
+
+            {reviewLoading ? (
+              <div className="pp-review-loading">
+                <Loader2 size={20} className="pp-spin" />
+                <span>Reviewing performance &amp; hook against your channel…</span>
+              </div>
+            ) : reviewErr ? (
+              <div className="pp-error" role="alert">
+                <AlertCircle size={14} />
+                <span>{reviewErr}</span>
+              </div>
+            ) : reviewData?.review ? (
+              <div className="pp-review-body">
+                <div className="pp-review-verdict-row">
+                  <strong>
+                    {reviewData.review.verdict} · {reviewData.review.score}/100
+                  </strong>
+                  <span className="pp-optional-badge">
+                    {reviewData.cached ? "Cached" : "Fresh"} · {fmtRelativeTime(reviewData.updatedAt)}
+                  </span>
+                </div>
+                {reviewData.review.comparedToChannelAvg && (
+                  <p className="pp-setting-sub">{reviewData.review.comparedToChannelAvg}</p>
+                )}
+
+                {reviewData.review.whatWorked?.length > 0 && (
+                  <div className="pp-review-sec">
+                    <span className="pp-label">What Worked</span>
+                    <ul>
+                      {reviewData.review.whatWorked.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {reviewData.review.whatHeldItBack?.length > 0 && (
+                  <div className="pp-review-sec">
+                    <span className="pp-label">What Held It Back</span>
+                    <ul>
+                      {reviewData.review.whatHeldItBack.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {reviewData.review.hookAndTitleFix?.length > 0 && (
+                  <div className="pp-review-sec">
+                    <span className="pp-label">Title &amp; Hook Fixes</span>
+                    <ul>
+                      {reviewData.review.hookAndTitleFix.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {reviewData.review.nextAction && (
+                  <div className="pp-review-next-box">
+                    <span className="pp-label">1 Concrete Next Step</span>
+                    <p>{reviewData.review.nextAction}</p>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            <div className="pp-review-drawer-actions">
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-sm"
+                onClick={() => openVideoReview(selectedVideo, true)}
+                disabled={reviewLoading}
+              >
+                <RefreshCw size={12} className={reviewLoading ? "pp-spin" : ""} />
+                <span>Refresh Review</span>
+              </button>
+              {onUseTopicInIdea && (
+                <button
+                  type="button"
+                  className="pp-btn-primary pp-btn-sm"
+                  onClick={() => {
+                    const nextIdea =
+                      reviewData?.review?.hookAndTitleFix?.[0] ||
+                      `Follow-up to: ${selectedVideo.title}`;
+                    setSelectedVideo(null);
+                    onUseTopicInIdea(nextIdea);
+                  }}
+                >
+                  <Wand2 size={12} />
+                  <span>Open in Idea / Script</span>
+                </button>
+              )}
+              {selectedVideo.url && (
+                <a
+                  href={selectedVideo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pp-btn-ghost pp-btn-sm"
+                >
+                  <ExternalLink size={12} />
+                  <span>Watch</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

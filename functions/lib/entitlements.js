@@ -1,6 +1,7 @@
 import { ensureD1Schema } from "./db.js";
 import { getSessionUser } from "./auth.js";
 import { getClientIp, jsonResponse } from "./http.js";
+import { logSecurityEvent } from "./logger.js";
 
 /**
  * Centralized Free vs. Pro quotas and platform policies.
@@ -17,6 +18,7 @@ export const FEATURE_LIMITS = {
   script_writer: { period: "month", anon: 0, free: 5, pro: 100 }, // blueprints/month
   script_edit: { period: "day", anon: 0, free: 25, pro: 250 }, // lightweight hooks_only & rewrite_beat edits
   video_metadata: { period: "month", anon: 0, free: 5, pro: 100 },
+  video_review: { period: "day", anon: 0, free: 15, pro: 150 },
   publish: { period: "month", anon: 0, free: 5, pro: null }, // null = unlimited
 };
 
@@ -256,4 +258,119 @@ export async function checkPlatformConnectionQuota(env, user, platformToConnect)
   }
 
   return { ok: true, policy };
+}
+
+/**
+ * Normalizes a D1 users row into canonical billing/entitlement state.
+ */
+export function normalizePlanState(userRow) {
+  const rawPlan = String(userRow?.plan || "free").trim().toLowerCase();
+  const plan = rawPlan === "pro" || rawPlan === "studio" ? "pro" : "free";
+  const rawStatus = String(userRow?.plan_status ?? userRow?.planStatus ?? "active")
+    .trim()
+    .toLowerCase();
+  const allowedStatuses = new Set(["active", "trialing", "past_due", "canceled", "inactive"]);
+  const planStatus = allowedStatuses.has(rawStatus) ? rawStatus : "inactive";
+  const isProActive = plan === "pro" && (planStatus === "active" || planStatus === "trialing");
+
+  return {
+    plan,
+    planStatus,
+    effectivePlan: isProActive ? "pro" : "free",
+    isProActive,
+    planProvider: String(userRow?.plan_provider ?? userRow?.planProvider ?? ""),
+    planCustomerId: String(userRow?.plan_customer_id ?? userRow?.planCustomerId ?? ""),
+    planRenewsAt: String(userRow?.plan_renews_at ?? userRow?.planRenewsAt ?? ""),
+  };
+}
+
+/**
+ * Provider-agnostic, idempotent subscription state updater.
+ * Deduplicates webhook deliveries via billing_events(provider, event_id).
+ */
+export async function applySubscriptionEvent(
+  env,
+  { provider, eventId, userId, plan = "free", status = "active", customerId = "", renewsAt = "", eventType = "subscription.updated" }
+) {
+  if (!env?.DB) {
+    return { ok: false, error: "Database unavailable." };
+  }
+  const cleanProvider = String(provider || "").trim().toLowerCase().slice(0, 40);
+  const cleanEventId = String(eventId || "").trim().slice(0, 140);
+  const cleanUserId = String(userId || "").trim().slice(0, 120);
+  const cleanEventType = String(eventType || "subscription.updated").trim().slice(0, 80);
+
+  if (!cleanProvider || !cleanEventId || !cleanUserId) {
+    return { ok: false, error: "provider, eventId, and userId are required." };
+  }
+
+  await ensureD1Schema(env);
+
+  const normalized = normalizePlanState({
+    plan,
+    plan_status: status,
+    plan_provider: cleanProvider,
+    plan_customer_id: customerId,
+    plan_renews_at: renewsAt,
+  });
+
+  const nowIso = new Date().toISOString();
+  const insertRes = await env.DB.prepare(
+    `INSERT OR IGNORE INTO billing_events (id, provider, event_id, user_id, event_type, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      crypto.randomUUID(),
+      cleanProvider,
+      cleanEventId,
+      cleanUserId,
+      cleanEventType,
+      normalized.planStatus,
+      nowIso
+    )
+    .run();
+
+  if (Number(insertRes?.meta?.changes || 0) === 0) {
+    return { ok: true, idempotentReplay: true, updated: false };
+  }
+
+  const updateRes = await env.DB.prepare(
+    `UPDATE users
+        SET plan = ?,
+            plan_status = ?,
+            plan_provider = ?,
+            plan_customer_id = ?,
+            plan_renews_at = ?
+      WHERE id = ?`
+  )
+    .bind(
+      normalized.plan,
+      normalized.planStatus,
+      normalized.planProvider || null,
+      normalized.planCustomerId || null,
+      normalized.planRenewsAt || null,
+      cleanUserId
+    )
+    .run();
+
+  await logSecurityEvent(env, {
+    eventType: "billing_event_applied",
+    userId: cleanUserId,
+    route: "/api/billing/webhook",
+    outcome: Number(updateRes?.meta?.changes || 0) > 0 ? "success" : "user_not_found",
+    meta: {
+      provider: cleanProvider,
+      eventType: cleanEventType,
+      plan: normalized.plan,
+      status: normalized.planStatus,
+    },
+  });
+
+  return {
+    ok: true,
+    idempotentReplay: false,
+    updated: Number(updateRes?.meta?.changes || 0) > 0,
+    plan: normalized.plan,
+    status: normalized.planStatus,
+  };
 }

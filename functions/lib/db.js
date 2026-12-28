@@ -32,6 +32,11 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_password_reset_token_hash ON password_reset_tokens(token_hash)`,
   `CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_password_reset_expires ON password_reset_tokens(expires_at)`,
+  `CREATE TABLE IF NOT EXISTS video_reviews (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL, video_id TEXT NOT NULL, title TEXT DEFAULT '', metrics_json TEXT DEFAULT '{}', review_json TEXT NOT NULL, model TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, platform, video_id))`,
+  `CREATE INDEX IF NOT EXISTS idx_video_reviews_user_platform_updated ON video_reviews(user_id, platform, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS channel_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL, note_text TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, UNIQUE(user_id, platform))`,
+  `CREATE TABLE IF NOT EXISTS billing_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL, user_id TEXT DEFAULT '', event_type TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(provider, event_id))`,
+  `CREATE INDEX IF NOT EXISTS idx_billing_events_user_created ON billing_events(user_id, created_at DESC)`,
 ];
 
 async function ensureColumnsExist(env, tableName, columnSpecs) {
@@ -46,7 +51,7 @@ async function ensureColumnsExist(env, tableName, columnSpecs) {
 
 /**
  * Ensures all PostPilot D1 tables and columns exist across fresh or migrated databases.
- * Stays in sync with migrations/0001 through 0006.
+ * Stays in sync with migrations/0001 through 0007.
  */
 export async function ensureD1Schema(env) {
   if (!env?.DB || schemaInitialized) return;
@@ -63,6 +68,9 @@ export async function ensureD1Schema(env) {
       await ensureColumnsExist(env, "users", [
         { name: "plan", sql: "plan TEXT NOT NULL DEFAULT 'free'" },
         { name: "plan_status", sql: "plan_status TEXT NOT NULL DEFAULT 'active'" },
+        { name: "plan_provider", sql: "plan_provider TEXT" },
+        { name: "plan_customer_id", sql: "plan_customer_id TEXT" },
+        { name: "plan_renews_at", sql: "plan_renews_at TEXT" },
         { name: "age_confirmed_18_plus", sql: "age_confirmed_18_plus INTEGER DEFAULT 0" },
         { name: "consent_version", sql: "consent_version TEXT" },
         { name: "consented_at", sql: "consented_at TEXT" },

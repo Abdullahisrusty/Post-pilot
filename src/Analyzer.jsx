@@ -1120,6 +1120,7 @@ export default function Analyzer() {
                 authUser={authUser}
                 platformConnections={platformConnections}
                 onOpenAnalyzer={() => navigateView("analyzer")}
+                onUseTopicInIdea={(topic) => handleUseTemplateInAnalyzer(topic)}
                 onOpenProjects={() => navigateView("projects")}
                 onOpenAccounts={() => navigateView("connect")}
                 onOpenAuth={() => setAuthOpen(true)}
@@ -1196,6 +1197,9 @@ export default function Analyzer() {
                 onClipError={setError}
                 igProfile={igProfile}
                 onOpenIgModal={() => setIgModalOpen(true)}
+                authUser={authUser}
+                connectedPlatforms={connectedPlatforms}
+                onOpenAccounts={() => navigateView("connect")}
                 activeProject={activeProject}
                 onSaveDraft={handleSaveCurrentToProjects}
                 loading={loading}
