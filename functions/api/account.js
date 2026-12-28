@@ -206,6 +206,7 @@ export async function onRequestDelete({ request, env }) {
     env.DB.prepare("DELETE FROM video_reviews WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM channel_notes WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM billing_events WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM scheduled_posts WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
   ]);
 

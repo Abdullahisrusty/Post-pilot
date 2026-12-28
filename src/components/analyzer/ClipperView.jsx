@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Calendar,
   Captions,
   Download,
   Eye,
@@ -63,6 +64,7 @@ export default function ClipperView({
   onSendClipToAnalyzer,
   onSendClipToEditor,
   onPublishVideo,
+  onScheduleVideo,
   onSaveProject,
 }) {
   const fileInputRef = useRef(null);
@@ -1270,6 +1272,23 @@ export default function ClipperView({
                   >
                     <Send size={13} aria-hidden="true" />
                     <span>1-Click Publish</span>
+                  </button>
+                )}
+
+                {onScheduleVideo && (
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() =>
+                      onScheduleVideo({
+                        file: exportedClip.file,
+                        title: exportedClip.title,
+                        caption: exportedClip.caption,
+                      })
+                    }
+                  >
+                    <Calendar size={13} aria-hidden="true" />
+                    <span>Schedule</span>
                   </button>
                 )}
 

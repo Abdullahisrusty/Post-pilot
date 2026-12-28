@@ -73,6 +73,77 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, n));
 }
 
+function parseRequestedDurationSec(promptText) {
+  const txt = String(promptText || "").toLowerCase();
+  if (!txt) return null;
+  const minMatch = txt.match(/\b(\d+(?:\.\d+)?)\s*(?:min|mins|minute|minutes)\b/);
+  if (minMatch) {
+    const v = Number(minMatch[1]) * 60;
+    if (Number.isFinite(v) && v >= 2 && v <= 3600) return v;
+  }
+  const secMatch = txt.match(/\b(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/);
+  if (secMatch) {
+    const v = Number(secMatch[1]);
+    if (Number.isFinite(v) && v >= 2 && v <= 3600) return v;
+  }
+  return null;
+}
+
+/**
+ * Normalizes any clip (video or image slide) so AI-built timeline entries match
+ * probeVideoFile / probeImageFileAsClip 100% identically.
+ */
+export function normalizeEditorClip(raw, { index = 0, timelineStart = 0 } = {}) {
+  const isImage = raw?.mediaType === "image";
+  const resolvedUrl = String(raw?.objectUrl || raw?.url || raw?.src || "");
+  const sourceDuration = isImage
+    ? Math.max(0.5, Number(raw?.sourceDuration || raw?.duration) || 60)
+    : Math.max(0.25, Number(raw?.sourceDuration || raw?.duration) || 5);
+  const rawTrimStart = clamp(raw?.trimStart ?? 0, 0, Math.max(0, sourceDuration - 0.25));
+  const rawTrimEnd = clamp(
+    raw?.trimEnd ?? (isImage ? raw?.imageDuration || 3 : sourceDuration),
+    Math.min(sourceDuration, rawTrimStart + 0.25),
+    sourceDuration
+  );
+  const safeSpeed = isImage ? 1 : Number(clamp(raw?.speed ?? 1, 0.25, 4.0).toFixed(2));
+  const safeFilmstrip =
+    Array.isArray(raw?.filmstrip) && raw.filmstrip.length > 0
+      ? raw.filmstrip
+      : Array.isArray(raw?.thumbnails) && raw.thumbnails.length > 0
+        ? raw.thumbnails
+        : raw?.thumbnailUrl
+          ? [raw.thumbnailUrl]
+          : isImage && resolvedUrl
+            ? [resolvedUrl]
+            : [];
+
+  return {
+    ...BASE_CLIP_DEFAULTS,
+    ...raw,
+    id: raw?.id || `clip-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+    file: raw?.file || null,
+    name: raw?.name || (isImage ? "Image Slide" : "Video Clip"),
+    mediaType: isImage ? "image" : "video",
+    objectUrl: resolvedUrl,
+    url: resolvedUrl,
+    src: resolvedUrl,
+    duration: Number(sourceDuration.toFixed(2)),
+    sourceDuration: Number(sourceDuration.toFixed(2)),
+    trimStart: Number(rawTrimStart.toFixed(2)),
+    trimEnd: Number(rawTrimEnd.toFixed(2)),
+    timelineStart: Number(Math.max(0, timelineStart).toFixed(2)),
+    speed: safeSpeed,
+    volume: isImage ? 0 : clamp(raw?.volume ?? 1, 0, 1.5),
+    width: Math.max(16, Number(raw?.width) || (isImage ? 1080 : 1280)),
+    height: Math.max(16, Number(raw?.height) || (isImage ? 1080 : 720)),
+    thumbnailUrl: raw?.thumbnailUrl || safeFilmstrip[0] || (isImage ? resolvedUrl : ""),
+    filmstrip: safeFilmstrip,
+    thumbnails: safeFilmstrip,
+    waveform: Array.isArray(raw?.waveform) ? raw.waveform : [],
+    videoCrop: raw?.videoCrop || { x: 0, y: 0, width: 1, height: 1, aspectPreset: "free" },
+  };
+}
+
 /**
  * Validates and clamps an AI or local Edit Plan onto existing loaded assets,
  * producing an immutable timeline state ready for a single atomic Undo commit.
@@ -82,6 +153,7 @@ export function buildTimelineStateFromPlan(plan, {
   imageAssets = [],
   transcriptsById = new Map(),
   musicTrack = null,
+  prompt = "",
 }) {
   const videoMap = new Map(videoAssets.map((v) => [v.id, v]));
   const imageMap = new Map(imageAssets.map((img) => [img.id, img]));
@@ -111,12 +183,13 @@ export function buildTimelineStateFromPlan(plan, {
     if (seg.kind === "image" && imageMap.has(seg.sourceId)) {
       const img = imageMap.get(seg.sourceId);
       const dur = Number(clamp((seg.endSec ?? 3) - (seg.startSec ?? 0), 0.5, 60).toFixed(2));
-      const clipObj = {
+      const baseClip = {
         ...BASE_CLIP_DEFAULTS,
         id: `clip-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
         file: img.file || null,
         name: seg.label || img.name || "Image Slide",
         duration: 60,
+        sourceDuration: 60,
         trimStart: 0,
         trimEnd: dur,
         imageDuration: dur,
@@ -128,6 +201,7 @@ export function buildTimelineStateFromPlan(plan, {
         width: img.width || 1080,
         height: img.height || 1080,
         thumbnailUrl: img.objectUrl || "",
+        filmstrip: img.objectUrl ? [img.objectUrl] : [],
         thumbnails: img.objectUrl ? [img.objectUrl] : [],
         waveform: [],
         objectUrl: img.objectUrl || "",
@@ -150,9 +224,10 @@ export function buildTimelineStateFromPlan(plan, {
       };
       const prevClip = nextClips[nextClips.length - 1];
       const overlap = prevClip
-        ? getEffectiveTransitionDuration(clipObj, { playDuration: 30 }, { playDuration: dur })
+        ? getEffectiveTransitionDuration(baseClip, { playDuration: 30 }, { playDuration: dur })
         : 0;
-      const startAt = Math.max(0, cursor - overlap);
+      const startAt = nextClips.length === 0 ? 0 : Math.max(0, cursor - overlap);
+      const clipObj = normalizeEditorClip(baseClip, { index: i, timelineStart: startAt });
       clipTimelineOffsets.push({
         sourceId: seg.sourceId,
         trimStart: 0,
@@ -169,16 +244,18 @@ export function buildTimelineStateFromPlan(plan, {
     const vid = videoMap.get(seg.sourceId);
     if (!vid) continue;
 
-    const maxDur = Math.max(0.5, Number(vid.duration) || 5);
-    const t0 = clamp(seg.startSec ?? 0, 0, Math.max(0, maxDur - 0.45));
-    const t1 = clamp(seg.endSec ?? maxDur, Math.min(maxDur, t0 + 0.45), maxDur);
+    const maxDur = Math.max(0.25, Number(vid.sourceDuration || vid.duration) || 5);
+    const t0 = clamp(seg.startSec ?? 0, 0, Math.max(0, maxDur - 0.25));
+    const t1 = clamp(seg.endSec ?? maxDur, Math.min(maxDur, t0 + 0.25), maxDur);
     const speed = Number(clamp(seg.speed ?? 1, 0.5, 2.0).toFixed(2));
     const tInfo = transcriptsById.get(vid.id);
 
-    const clipObj = {
+    const baseClip = {
       ...BASE_CLIP_DEFAULTS,
       ...vid,
       id: `clip-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+      duration: maxDur,
+      sourceDuration: maxDur,
       trimStart: Number(t0.toFixed(2)),
       trimEnd: Number(t1.toFixed(2)),
       speed,
@@ -203,14 +280,21 @@ export function buildTimelineStateFromPlan(plan, {
             }),
     };
 
-    const playDur = (t1 - t0) / speed;
+    const playDur = Math.max(0.25, (t1 - t0) / speed);
     const prevClip = nextClips[nextClips.length - 1];
     const prevPlayDur =
-      prevClip ? ((prevClip.trimEnd ?? prevClip.duration) - (prevClip.trimStart ?? 0)) / (prevClip.speed || 1) : 10;
+      prevClip
+        ? Math.max(
+            0.25,
+            ((prevClip.trimEnd ?? prevClip.duration) - (prevClip.trimStart ?? 0)) / (prevClip.speed || 1)
+          )
+        : 10;
     const overlap = prevClip
-      ? getEffectiveTransitionDuration(clipObj, { playDuration: prevPlayDur }, { playDuration: playDur })
+      ? getEffectiveTransitionDuration(baseClip, { playDuration: prevPlayDur }, { playDuration: playDur })
       : 0;
-    const startAt = Math.max(0, cursor - overlap);
+    const startAt = nextClips.length === 0 ? 0 : Math.max(0, cursor - overlap);
+    const clipObj = normalizeEditorClip(baseClip, { index: i, timelineStart: startAt });
+
     clipTimelineOffsets.push({
       sourceId: vid.id,
       trimStart: t0,
@@ -223,7 +307,51 @@ export function buildTimelineStateFromPlan(plan, {
     nextClips.push(clipObj);
   }
 
-  const totalDuration = Math.max(1, Number(cursor.toFixed(2)));
+  // Safety net: if planner emitted zero usable segments despite loaded videos, keep first clip intact from 0.
+  if (nextClips.length === 0 && videoAssets.length > 0) {
+    const fallbackVid = videoAssets[0];
+    const maxDur = Math.max(0.25, Number(fallbackVid.sourceDuration || fallbackVid.duration) || 5);
+    const clipObj = normalizeEditorClip(
+      {
+        ...fallbackVid,
+        duration: maxDur,
+        sourceDuration: maxDur,
+        trimStart: 0,
+        trimEnd: maxDur,
+        speed: 1,
+        framingMode,
+        fitMode,
+        filterPreset: filterMeta.id,
+      },
+      { index: 0, timelineStart: 0 }
+    );
+    nextClips.push(clipObj);
+    clipTimelineOffsets.push({
+      sourceId: fallbackVid.id,
+      trimStart: 0,
+      trimEnd: maxDur,
+      speed: 1,
+      startAt: 0,
+      endAt: maxDur,
+    });
+    cursor = maxDur;
+  }
+
+  const totalDuration = Math.max(0.25, Number(cursor.toFixed(2)));
+  const totalRawFootageSec = videoAssets.reduce(
+    (sum, v) => sum + Math.max(0, Number(v.sourceDuration || v.duration) || 0),
+    0
+  );
+  const requestedDurationSec = parseRequestedDurationSec(prompt);
+  let durationNote = "";
+  if (
+    requestedDurationSec &&
+    totalRawFootageSec > 0 &&
+    requestedDurationSec > totalRawFootageSec + 1.5 &&
+    totalDuration < requestedDurationSec - 1
+  ) {
+    durationNote = `You asked for ${Math.round(requestedDurationSec)}s, but your attached clips total ${totalRawFootageSec.toFixed(1)}s. The cut is kept at ${totalDuration.toFixed(1)}s so footage stays natural without broken playback.`;
+  }
 
   // Build validated background & foreground media layers
   const nextMediaLayers = [];
@@ -396,5 +524,6 @@ export function buildTimelineStateFromPlan(plan, {
     autoDucking: plan?.music?.duckUnderSpeech !== false,
     musicTrack: nextMusicTrack,
     totalDuration,
+    durationNote,
   };
 }

@@ -128,7 +128,41 @@ async function publishToYouTube(env, conn, { file, bytes, title, caption, privac
   };
 }
 
-async function publishToFacebook(env, conn, { file, mediaUrl, title, caption }) {
+const MIN_SCHEDULE_LEAD_MS = 10 * 60 * 1000;
+const MAX_SCHEDULE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+function validateScheduleWindow(rawIso) {
+  const str = String(rawIso || "").trim();
+  if (!str) return { ok: false, empty: true, error: "" };
+  const ms = Date.parse(str);
+  if (!Number.isFinite(ms)) {
+    return { ok: false, error: "Invalid schedule date/time format." };
+  }
+  const now = Date.now();
+  if (ms < now + MIN_SCHEDULE_LEAD_MS) {
+    return {
+      ok: false,
+      error: "Scheduled time must be at least 10 minutes in the future.",
+    };
+  }
+  if (ms > now + MAX_SCHEDULE_WINDOW_MS) {
+    return {
+      ok: false,
+      error: "Scheduled time must be within the next 30 days.",
+    };
+  }
+  return {
+    ok: true,
+    iso: new Date(ms).toISOString(),
+    unixSec: Math.floor(ms / 1000),
+  };
+}
+
+async function publishToFacebook(
+  env,
+  conn,
+  { file, mediaUrl, title, caption, scheduledUnixSec = 0 }
+) {
   const tokenRes = await getValidAccessToken(env, conn);
   const pageId = conn?.page_id;
   if (!tokenRes.ok || !pageId) {
@@ -143,6 +177,7 @@ async function publishToFacebook(env, conn, { file, mediaUrl, title, caption }) 
     };
   }
   const token = tokenRes.token;
+  const isScheduled = Number.isFinite(scheduledUnixSec) && scheduledUnixSec > 0;
 
   let res;
   if (mediaUrl) {
@@ -156,6 +191,9 @@ async function publishToFacebook(env, conn, { file, mediaUrl, title, caption }) 
           file_url: mediaUrl,
           title: title.slice(0, 100),
           description: caption.slice(0, 2200),
+          ...(isScheduled
+            ? { published: false, scheduled_publish_time: scheduledUnixSec }
+            : {}),
         }),
       }
     );
@@ -164,6 +202,10 @@ async function publishToFacebook(env, conn, { file, mediaUrl, title, caption }) 
     fd.append("access_token", token);
     fd.append("title", title.slice(0, 100));
     fd.append("description", caption.slice(0, 2200));
+    if (isScheduled) {
+      fd.append("published", "false");
+      fd.append("scheduled_publish_time", String(scheduledUnixSec));
+    }
     fd.append("source", file, file.name || "reel.mp4");
 
     res = await fetch(
@@ -188,7 +230,7 @@ async function publishToFacebook(env, conn, { file, mediaUrl, title, caption }) 
     ok: true,
     id: data.id || "",
     url: data.id ? `https://www.facebook.com/${pageId}/videos/${data.id}` : `https://www.facebook.com/${pageId}`,
-    message: "Published to Facebook Page!",
+    message: isScheduled ? "Scheduled natively on your Facebook Page!" : "Published to Facebook Page!",
   };
 }
 
@@ -550,10 +592,22 @@ export async function onRequestPost({ request, env }) {
 
     const title = String(body.title || "New Video").trim().slice(0, 100) || "New Video";
     const description = String(body.description || "").trim().slice(0, 4900);
-    const privacyStatus = VALID_PRIVACY.has(String(body.privacyStatus || "").toLowerCase())
-      ? String(body.privacyStatus).toLowerCase()
-      : "private";
+    const rawScheduledFor = String(body.scheduledFor || "").trim();
+    let scheduledIso = "";
+    if (rawScheduledFor) {
+      const win = validateScheduleWindow(rawScheduledFor);
+      if (!win.ok) {
+        return jsonResponse({ ok: false, error: win.error }, 400);
+      }
+      scheduledIso = win.iso;
+    }
+    const privacyStatus = scheduledIso
+      ? "private"
+      : VALID_PRIVACY.has(String(body.privacyStatus || "").toLowerCase())
+        ? String(body.privacyStatus).toLowerCase()
+        : "private";
     const categoryId = String(body.categoryId || "22").trim() || "22";
+    const madeForKids = Boolean(body.madeForKids);
     const tags = Array.isArray(body.tags)
       ? body.tags.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 20)
       : undefined;
@@ -585,7 +639,8 @@ export async function onRequestPost({ request, env }) {
           },
           status: {
             privacyStatus,
-            selfDeclaredMadeForKids: false,
+            selfDeclaredMadeForKids: madeForKids,
+            ...(scheduledIso ? { publishAt: scheduledIso } : {}),
           },
         }),
       }
@@ -626,6 +681,29 @@ export async function onRequestPost({ request, env }) {
     const title = String(formData.get("title") || "New Video").trim() || "New Video";
     const caption = String(formData.get("caption") || "").trim();
     const ytThumbFile = formData.get("ytThumbFile");
+    const rawScheduledFor = String(formData.get("scheduledFor") || "").trim();
+    const timezone = String(formData.get("timezone") || "UTC").trim().slice(0, 64) || "UTC";
+    const categoryId = String(formData.get("categoryId") || "22").trim().slice(0, 12) || "22";
+    const madeForKids = String(formData.get("madeForKids") || "false") === "true";
+    const videoName = String(formData.get("videoName") || "").trim().slice(0, 160);
+    const thumbnailName =
+      String(formData.get("thumbnailName") || (ytThumbFile && typeof ytThumbFile !== "string" ? ytThumbFile.name : "") || "")
+        .trim()
+        .slice(0, 160);
+    let parsedTags = [];
+    const rawTags = String(formData.get("tags") || "").trim();
+    if (rawTags) {
+      try {
+        const arr = JSON.parse(rawTags);
+        if (Array.isArray(arr)) parsedTags = arr.map((t) => String(t).trim()).filter(Boolean).slice(0, 20);
+      } catch {
+        parsedTags = rawTags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 20);
+      }
+    }
 
     if (!videoId) {
       return jsonResponse({ error: "Missing YouTube videoId." }, 400);
@@ -645,11 +723,17 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    const schedWin = rawScheduledFor ? validateScheduleWindow(rawScheduledFor) : { ok: false };
+    const isScheduled = schedWin.ok;
     const ytOutcome = {
       ok: true,
       id: videoId,
-      url: `https://youtube.com/shorts/${videoId}`,
-      message: `Uploaded to YouTube!${thumbNote}`,
+      url: isScheduled
+        ? `https://studio.youtube.com/video/${videoId}/edit`
+        : `https://youtube.com/shorts/${videoId}`,
+      message: isScheduled
+        ? `Scheduled on YouTube!${thumbNote}`
+        : `Uploaded to YouTube!${thumbNote}`,
     };
 
     const now = new Date().toISOString();
@@ -660,7 +744,53 @@ export async function onRequestPost({ request, env }) {
       .bind(logId, user.id, title, caption, JSON.stringify({ youtube: ytOutcome }), now)
       .run();
 
-    return jsonResponse({ ok: true, logId, result: ytOutcome });
+    let scheduledItem = null;
+    if (isScheduled) {
+      const schedId = `sch_${crypto.randomUUID()}`;
+      const optionsJson = JSON.stringify({ categoryId, madeForKids });
+      await env.DB.prepare(
+        `INSERT INTO scheduled_posts
+          (id, user_id, platform, title, description, tags_json, thumbnail_name, video_name, scheduled_for, timezone, status, remote_post_id, remote_url, options_json, error_message, created_at, updated_at)
+         VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, ?, 'scheduled_native', ?, ?, ?, '', ?, ?)`
+      )
+        .bind(
+          schedId,
+          user.id,
+          title.slice(0, 100),
+          caption.slice(0, 4900),
+          JSON.stringify(parsedTags),
+          thumbnailName,
+          videoName,
+          schedWin.iso,
+          timezone,
+          videoId,
+          ytOutcome.url,
+          optionsJson,
+          now,
+          now
+        )
+        .run();
+
+      scheduledItem = {
+        id: schedId,
+        platform: "youtube",
+        title: title.slice(0, 100),
+        description: caption.slice(0, 4900),
+        tags: parsedTags,
+        thumbnailName,
+        videoName,
+        scheduledFor: schedWin.iso,
+        timezone,
+        status: "scheduled_native",
+        remotePostId: videoId,
+        remoteUrl: ytOutcome.url,
+        options: { categoryId, madeForKids },
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+
+    return jsonResponse({ ok: true, logId, result: ytOutcome, scheduledItem });
   }
 
   // Standard publish: accepts JSON (when streaming via R2 mediaUrl) OR multipart/form-data (small local fallback)
@@ -677,6 +807,9 @@ export async function onRequestPost({ request, env }) {
   let coverUrl = "";
   let mediaKey = "";
   let coverKey = "";
+  let rawScheduledFor = "";
+  let timezone = "UTC";
+  let videoName = "";
 
   if (contentType.includes("application/json")) {
     const body = await parseJsonBody(request, 128 * 1024);
@@ -690,6 +823,9 @@ export async function onRequestPost({ request, env }) {
     coverUrl = String(body.coverUrl || "").trim();
     mediaKey = String(body.mediaKey || "").trim();
     coverKey = String(body.coverKey || "").trim();
+    rawScheduledFor = String(body.scheduledFor || "").trim();
+    timezone = String(body.timezone || "UTC").trim().slice(0, 64) || "UTC";
+    videoName = String(body.videoName || "").trim().slice(0, 160);
 
     if (!mediaUrl) {
       return jsonResponse({ error: "Missing signed mediaUrl for R2 publish." }, 400);
@@ -723,7 +859,19 @@ export async function onRequestPost({ request, env }) {
     privacy = String(formData.get("privacy") || "private").toLowerCase();
     shareToFeed = String(formData.get("shareToFeed") ?? "true") !== "false";
     ytThumbFile = formData.get("ytThumbFile");
+    rawScheduledFor = String(formData.get("scheduledFor") || "").trim();
+    timezone = String(formData.get("timezone") || "UTC").trim().slice(0, 64) || "UTC";
+    videoName = String(formData.get("videoName") || file.name || "").trim().slice(0, 160);
     bytes = await file.arrayBuffer();
+  }
+
+  let schedWin = null;
+  if (rawScheduledFor) {
+    const check = validateScheduleWindow(rawScheduledFor);
+    if (!check.ok) {
+      return jsonResponse({ error: check.error }, 400);
+    }
+    schedWin = check;
   }
 
   platforms = platforms.filter((p) => p === "youtube" || p === "instagram" || p === "facebook");
@@ -786,7 +934,13 @@ export async function onRequestPost({ request, env }) {
         return [
           plat,
           conn
-            ? await publishToFacebook(env, conn, { file, mediaUrl, title, caption })
+            ? await publishToFacebook(env, conn, {
+                file,
+                mediaUrl,
+                title,
+                caption,
+                scheduledUnixSec: schedWin ? schedWin.unixSec : 0,
+              })
             : {
                 ok: false,
                 status: 401,
@@ -857,12 +1011,55 @@ export async function onRequestPost({ request, env }) {
     .bind(logId, user.id, title, caption, JSON.stringify(results), now)
     .run();
 
+  let scheduledItem = null;
+  if (schedWin && results.facebook?.ok) {
+    const schedId = `sch_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      `INSERT INTO scheduled_posts
+        (id, user_id, platform, title, description, tags_json, thumbnail_name, video_name, scheduled_for, timezone, status, remote_post_id, remote_url, options_json, error_message, created_at, updated_at)
+       VALUES (?, ?, 'facebook', ?, ?, '[]', '', ?, ?, ?, 'scheduled_native', ?, ?, '{}', '', ?, ?)`
+    )
+      .bind(
+        schedId,
+        user.id,
+        title.slice(0, 100),
+        caption.slice(0, 2200),
+        videoName,
+        schedWin.iso,
+        timezone,
+        results.facebook.id || "",
+        results.facebook.url || "",
+        now,
+        now
+      )
+      .run();
+
+    scheduledItem = {
+      id: schedId,
+      platform: "facebook",
+      title: title.slice(0, 100),
+      description: caption.slice(0, 2200),
+      tags: [],
+      thumbnailName: "",
+      videoName,
+      scheduledFor: schedWin.iso,
+      timezone,
+      status: "scheduled_native",
+      remotePostId: results.facebook.id || "",
+      remoteUrl: results.facebook.url || "",
+      options: {},
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
   return jsonResponse(
     {
       ok: anySuccess,
       code: allReconnectRequired ? "reconnect_required" : undefined,
       logId,
       results,
+      scheduledItem,
     },
     allReconnectRequired ? 401 : 200
   );

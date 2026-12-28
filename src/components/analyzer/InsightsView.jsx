@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
+  Bot,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -15,6 +17,8 @@ import {
   NotebookPen,
   RefreshCw,
   Sparkles,
+  TrendingDown,
+  TrendingUp,
   Users,
   Wand2,
   X,
@@ -27,6 +31,12 @@ const CHANNELS = [
   { id: "instagram", label: "Instagram Profile", short: "IG", accent: "#e1306c" },
   { id: "facebook", label: "Facebook Page", short: "FB", accent: "#1877f2" },
 ];
+
+const EMPTY_PLATFORM = {
+  connected: false,
+  live: false,
+  recentVideos: [],
+};
 
 function fmtNum(n) {
   const v = Number(n) || 0;
@@ -56,7 +66,9 @@ export default function InsightsView({
   projects = [],
   authUser = null,
   platformConnections = [],
+  compactHeader = false,
   onOpenAnalyzer,
+  onAskAssistant,
   onUseTopicInIdea,
   onOpenProjects,
   onOpenAccounts,
@@ -68,8 +80,14 @@ export default function InsightsView({
   const [fetchErr, setFetchErr] = useState("");
   const abortRef = useRef(null);
 
-  // Channel Notes state
-  const [notesOpen, setNotesOpen] = useState(true);
+  // Channel-level "What's Missing & How to Improve" AI coaching (D1-cached)
+  const [coachingByPlatform, setCoachingByPlatform] = useState({});
+  const [coachingLoading, setCoachingLoading] = useState(false);
+  const [coachingErr, setCoachingErr] = useState("");
+  const autoCoachedRef = useRef(new Set());
+
+  // Channel Notes state (collapsed by default so top KPI + coaching stay above the fold)
+  const [notesOpen, setNotesOpen] = useState(false);
   const [notesByPlatform, setNotesByPlatform] = useState({});
   const [noteStatus, setNoteStatus] = useState(""); // "" | "saving" | "saved" | "error"
   const noteSaveTimerRef = useRef(0);
@@ -110,6 +128,9 @@ export default function InsightsView({
       if (data.reviewedVideoIds) {
         setReviewedMap(data.reviewedVideoIds);
       }
+      if (data.coachingByPlatform) {
+        setCoachingByPlatform(data.coachingByPlatform);
+      }
       if (data.notes) {
         const nextNotes = {};
         for (const [k, v] of Object.entries(data.notes)) {
@@ -117,6 +138,15 @@ export default function InsightsView({
         }
         setNotesByPlatform(nextNotes);
       }
+      // Auto-select the first live connected platform if YouTube isn't connected yet
+      const pMap = data.platforms || {};
+      setActivePlatform((prev) => {
+        if (pMap[prev]?.live || pMap[prev]?.connected) return prev;
+        if (pMap.youtube?.live || pMap.youtube?.connected) return "youtube";
+        if (pMap.instagram?.live || pMap.instagram?.connected) return "instagram";
+        if (pMap.facebook?.live || pMap.facebook?.connected) return "facebook";
+        return prev;
+      });
     } catch (err) {
       if (err?.name === "AbortError") return;
       setFetchErr(err.message || "Could not load channel analytics.");
@@ -127,6 +157,49 @@ export default function InsightsView({
     }
   }, [onOpenAuth]);
 
+  const loadChannelCoaching = useCallback(
+    async (platId, forceRefresh = false) => {
+      if (!authUser) return;
+      setCoachingLoading(true);
+      setCoachingErr("");
+      try {
+        const res = await fetch("/api/channel-analytics?action=channel_coaching", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ platform: platId, forceRefresh }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 402 || data.code === "upgrade_required") {
+          window.dispatchEvent(
+            new CustomEvent("pp:open-pricing", {
+              detail: { reason: data.error || "Daily AI coaching limit reached." },
+            })
+          );
+        }
+        if (!res.ok) {
+          throw new Error(data.error || "Could not generate channel diagnosis right now.");
+        }
+        if (data.coaching) {
+          setCoachingByPlatform((prev) => ({
+            ...prev,
+            [platId]: {
+              coaching: data.coaching,
+              model: data.model || "",
+              updatedAt: data.updatedAt || new Date().toISOString(),
+            },
+          }));
+          invalidateQueryCache("channel_analytics");
+        }
+      } catch (err) {
+        setCoachingErr(err?.message || "Could not analyze channel right now.");
+      } finally {
+        setCoachingLoading(false);
+      }
+    },
+    [authUser]
+  );
+
   useEffect(() => {
     loadAnalytics();
     return () => {
@@ -136,11 +209,7 @@ export default function InsightsView({
   }, [loadAnalytics, authUser, platformConnections]);
 
   const currentChannelMeta = CHANNELS.find((c) => c.id === activePlatform) || CHANNELS[0];
-  const livePlatform = analyticsData?.platforms?.[activePlatform] || {
-    connected: false,
-    live: false,
-    recentVideos: [],
-  };
+  const livePlatform = analyticsData?.platforms?.[activePlatform] || EMPTY_PLATFORM;
 
   const reviewedSet = useMemo(
     () => new Set(reviewedMap[activePlatform] || []),
@@ -148,6 +217,60 @@ export default function InsightsView({
   );
 
   const currentNote = notesByPlatform[activePlatform] || "";
+  const activeCoachingEntry = coachingByPlatform[activePlatform] || null;
+  const activeCoaching = activeCoachingEntry?.coaching || null;
+
+  // Deterministic client-side fallback health stats in case cached payload predates health field
+  const channelHealth = useMemo(() => {
+    if (livePlatform.health) return livePlatform.health;
+    const vids = Array.isArray(livePlatform.recentVideos) ? livePlatform.recentVideos : [];
+    if (vids.length === 0) {
+      return { avgViews: 0, avgLikes: 0, engagementRatePct: 0, momentumPct: null };
+    }
+    const sumV = vids.reduce((s, v) => s + Number(v.views || 0), 0);
+    const sumL = vids.reduce((s, v) => s + Number(v.likes || 0), 0);
+    const sumC = vids.reduce((s, v) => s + Number(v.comments || 0), 0);
+    const followers = Number(livePlatform.metrics?.subscribers ?? livePlatform.metrics?.followers ?? 0);
+    const avgViews = Math.round(sumV / vids.length);
+    const avgLikes = Math.round(sumL / vids.length);
+    const denom = sumV > 0 ? sumV : followers * vids.length;
+    const engagementRatePct = denom > 0 ? Number((((sumL + sumC) / denom) * 100).toFixed(2)) : 0;
+    let momentumPct = null;
+    if (vids.length >= 3) {
+      const useViews = sumV > 0;
+      const recentAvg =
+        vids.slice(0, 3).reduce((s, v) => s + Number(useViews ? v.views || 0 : v.likes || 0), 0) / 3;
+      const base = useViews ? avgViews : avgLikes;
+      if (base > 0) momentumPct = Math.round(((recentAvg - base) / base) * 100);
+    }
+    return { avgViews, avgLikes, engagementRatePct, momentumPct };
+  }, [livePlatform]);
+
+  // Auto-generate cached channel coaching once per live connected channel with videos
+  useEffect(() => {
+    if (
+      !authUser ||
+      !livePlatform.live ||
+      !Array.isArray(livePlatform.recentVideos) ||
+      livePlatform.recentVideos.length === 0 ||
+      activeCoaching ||
+      coachingLoading
+    ) {
+      return;
+    }
+    const key = `${authUser.id}:${activePlatform}`;
+    if (autoCoachedRef.current.has(key)) return;
+    autoCoachedRef.current.add(key);
+    loadChannelCoaching(activePlatform, false);
+  }, [
+    authUser,
+    activePlatform,
+    livePlatform.live,
+    livePlatform.recentVideos,
+    activeCoaching,
+    coachingLoading,
+    loadChannelCoaching,
+  ]);
 
   async function saveChannelNote(platformId, text) {
     if (!authUser) return;
@@ -245,23 +368,16 @@ export default function InsightsView({
     return out.slice(0, 6);
   }, [platformUploads]);
 
-  const avgPerformanceScore = useMemo(() => {
-    const scored = platformUploads.filter((p) => p.result?.verdict);
-    if (scored.length === 0) return null;
-    const map = { High: 88, Medium: 64, Low: 38 };
-    const sum = scored.reduce((acc, p) => acc + (map[p.result.verdict] || 60), 0);
-    return Math.round(sum / scored.length);
-  }, [platformUploads]);
-
   return (
     <section className="pp-window" aria-label="Channel and Profile Analytics">
+      {!compactHeader && (
       <div className="pp-window-header">
         <div>
           <span className="pp-section-eyebrow">Connected Profiles</span>
           <h1 className="pp-window-title">Channel &amp; Profile Analytics</h1>
           <p className="pp-window-subtitle">
-            Track your YouTube Channel, Instagram Profile, and Facebook Page metrics, keep channel
-            notes, and click any recent video for a tailored AI review.
+            Track your YouTube Channel, Instagram Profile, and Facebook Page metrics, see what&apos;s
+            missing across uploads, and click any video for an AI review.
           </p>
         </div>
 
@@ -269,7 +385,7 @@ export default function InsightsView({
           <button
             type="button"
             className="pp-btn-ghost"
-            onClick={loadAnalytics}
+            onClick={() => loadAnalytics(true)}
             disabled={loading}
           >
             <RefreshCw size={13} className={loading ? "pp-spin" : ""} aria-hidden="true" />
@@ -281,10 +397,11 @@ export default function InsightsView({
           </button>
           <button type="button" className="pp-btn-primary" onClick={onOpenAnalyzer}>
             <Sparkles size={13} aria-hidden="true" />
-            <span>Analyze a Video</span>
+            <span>Check an Idea</span>
           </button>
         </div>
       </div>
+      )}
 
       {/* 3 Platform Switcher Tabs */}
       <div className="pp-platform-tabs-bar" role="tablist" aria-label="Select profile analytics">
@@ -301,6 +418,7 @@ export default function InsightsView({
               onClick={() => {
                 setActivePlatform(ch.id);
                 setSelectedVideo(null);
+                setCoachingErr("");
               }}
             >
               <span
@@ -310,17 +428,45 @@ export default function InsightsView({
               />
               <span>{ch.label}</span>
               <span className={`pp-channel-state-pill${plData?.live ? " is-live" : ""}`}>
-                {plData?.live ? "Live" : plData?.connected ? "Linked" : "Not connected"}
+                {plData?.live ? "Live" : plData?.connected ? "Reconnect" : "Not connected"}
               </span>
             </button>
           );
         })}
+
+        {compactHeader && (
+          <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="pp-btn-ghost pp-btn-sm"
+              onClick={() => loadAnalytics(true)}
+              disabled={loading}
+            >
+              <RefreshCw size={12} className={loading ? "pp-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+            <button type="button" className="pp-btn-ghost pp-btn-sm" onClick={onOpenAccounts}>
+              <Link2 size={12} />
+              <span>Accounts</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {fetchErr && (
-        <div className="pp-error" role="alert">
-          <AlertCircle size={15} />
-          <span>{fetchErr}</span>
+        <div className="pp-error" role="alert" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <AlertCircle size={15} />
+            <span>{fetchErr}</span>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="pp-btn-ghost pp-btn-xs" onClick={() => loadAnalytics(true)}>
+              Retry
+            </button>
+            <button type="button" className="pp-btn-ghost pp-btn-xs" onClick={onOpenAccounts}>
+              Reconnect
+            </button>
+          </div>
         </div>
       )}
 
@@ -599,20 +745,216 @@ export default function InsightsView({
 
         <div className="pp-kpi-card pp-glass">
           <span className="pp-kpi-label">
-            <BarChart3 size={12} /> Avg Video Score
+            <BarChart3 size={12} /> Avg {activePlatform === "instagram" ? "Likes / Post" : "Views / Video"}
           </span>
           <strong className="pp-kpi-value">
-            {avgPerformanceScore !== null ? (
-              <CountUpNumber value={avgPerformanceScore} suffix="/100" />
+            {livePlatform.live && livePlatform.recentVideos?.length > 0 ? (
+              <CountUpNumber
+                value={activePlatform === "instagram" ? channelHealth.avgLikes : channelHealth.avgViews}
+                compact
+                formatFn={fmtNum}
+              />
             ) : (
               "—"
             )}
           </strong>
           <span className="pp-kpi-sub">
-            From your GritReach AI reviews ({platformUploads.length} videos)
+            {livePlatform.live
+              ? `Across last ${livePlatform.recentVideos?.length || 0} uploads`
+              : "Connect profile to compute"}
+          </span>
+        </div>
+
+        <div className="pp-kpi-card pp-glass">
+          <span className="pp-kpi-label">
+            <Heart size={12} /> Engagement Rate
+          </span>
+          <strong className="pp-kpi-value">
+            {livePlatform.live && livePlatform.recentVideos?.length > 0
+              ? `${channelHealth.engagementRatePct}%`
+              : "—"}
+          </strong>
+          <span className="pp-kpi-sub">
+            {livePlatform.live ? "Likes + comments ratio" : "Connect profile to compute"}
+          </span>
+        </div>
+
+        <div className="pp-kpi-card pp-glass">
+          <span className="pp-kpi-label">
+            {channelHealth.momentumPct !== null && channelHealth.momentumPct < 0 ? (
+              <TrendingDown size={12} />
+            ) : (
+              <TrendingUp size={12} />
+            )}{" "}
+            Recent Momentum
+          </span>
+          <strong className="pp-kpi-value">
+            {livePlatform.live && channelHealth.momentumPct !== null
+              ? `${channelHealth.momentumPct > 0 ? "+" : ""}${channelHealth.momentumPct}%`
+              : "—"}
+          </strong>
+          <span className="pp-kpi-sub">
+            {livePlatform.live && channelHealth.momentumPct !== null
+              ? "Last 3 videos vs channel avg"
+              : "Needs 3+ recent videos"}
           </span>
         </div>
       </div>
+
+      {/* TOP-OF-PAGE "WHAT'S MISSING & HOW TO IMPROVE" ACTION CARD */}
+      <article className="pp-card pp-glass pp-coaching-card">
+        <div className="pp-coaching-head">
+          <div>
+            <span className="pp-section-eyebrow">Channel Diagnosis</span>
+            <h2 className="pp-card-title" style={{ marginTop: 2 }}>
+              What&apos;s Missing &amp; How to Improve ({currentChannelMeta.label.split(" ")[0]})
+            </h2>
+          </div>
+
+          <div className="pp-coaching-head-actions">
+            {activeCoachingEntry?.updatedAt && (
+              <span className="pp-optional-badge">
+                Updated {fmtRelativeTime(activeCoachingEntry.updatedAt)}
+              </span>
+            )}
+            {livePlatform.live && livePlatform.recentVideos?.length > 0 && (
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-sm"
+                disabled={coachingLoading}
+                onClick={() => loadChannelCoaching(activePlatform, true)}
+              >
+                <RefreshCw size={12} className={coachingLoading ? "pp-spin" : ""} />
+                <span>{activeCoaching ? "Refresh Analysis" : "Analyze Channel"}</span>
+              </button>
+            )}
+            {onAskAssistant && (
+              <button
+                type="button"
+                className="pp-btn-primary pp-btn-sm"
+                onClick={() => onAskAssistant("What's missing in my videos?")}
+              >
+                <Bot size={13} />
+                <span>Ask GritReach AI</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!authUser ? (
+          <div className="pp-coaching-connect-row">
+            <p className="pp-body-text">
+              Sign in and link YouTube, Instagram, or Facebook to get a concrete breakdown of what&apos;s
+              working and what&apos;s holding your recent videos back.
+            </p>
+            <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onOpenAuth}>
+              Sign In
+            </button>
+          </div>
+        ) : !livePlatform.live ? (
+          <div className="pp-coaching-connect-row">
+            <p className="pp-body-text">
+              {livePlatform.reconnectRequired
+                ? livePlatform.note || `Your ${currentChannelMeta.label} session expired. Reconnect to sync fresh stats.`
+                : `Connect your ${currentChannelMeta.label} to unlock real outlier detection, engagement trends, and video-by-video improvement fixes.`}
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onOpenAccounts}>
+                <Link2 size={13} />
+                <span>
+                  {livePlatform.reconnectRequired
+                    ? `Reconnect ${currentChannelMeta.label.split(" ")[0]}`
+                    : `Connect ${currentChannelMeta.label.split(" ")[0]}`}
+                </span>
+              </button>
+              {livePlatform.connected && (
+                <button
+                  type="button"
+                  className="pp-btn-ghost pp-btn-sm"
+                  onClick={() => loadAnalytics(true)}
+                >
+                  <RefreshCw size={12} />
+                  <span>Retry</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : coachingLoading ? (
+          <div className="pp-coaching-loading">
+            <Loader2 size={16} className="pp-spin" />
+            <span>Auditing your recent {currentChannelMeta.label.split(" ")[0]} uploads against your channel baseline...</span>
+          </div>
+        ) : coachingErr ? (
+          <div className="pp-coaching-connect-row">
+            <p className="pp-body-text" style={{ color: "var(--pp-danger, #b91c1c)" }}>
+              {coachingErr}
+            </p>
+            <button
+              type="button"
+              className="pp-btn-ghost pp-btn-sm"
+              onClick={() => loadChannelCoaching(activePlatform, true)}
+            >
+              Retry Analysis
+            </button>
+          </div>
+        ) : activeCoaching ? (
+          <div className="pp-coaching-body">
+            {activeCoaching.summary && (
+              <p className="pp-coaching-summary">{activeCoaching.summary}</p>
+            )}
+            <div className="pp-coaching-cols">
+              <div className="pp-coaching-col">
+                <h3>
+                  <CheckCircle2 size={13} /> What&apos;s working right now
+                </h3>
+                <ul>
+                  {(activeCoaching.whatsWorking || []).map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="pp-coaching-col">
+                <h3>
+                  <AlertCircle size={13} /> What&apos;s missing / holding growth back
+                </h3>
+                <ul>
+                  {(activeCoaching.whatsMissing || []).map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="pp-coaching-col">
+                <h3>
+                  <Sparkles size={13} /> Top 3 fixes for your next video
+                </h3>
+                <ol>
+                  {(activeCoaching.topFixes || []).map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="pp-coaching-connect-row">
+            <p className="pp-body-text">
+              {livePlatform.recentVideos?.length > 0
+                ? "Run a quick channel diagnosis to pinpoint what's working and what's holding your views back."
+                : `No public recent videos were returned from ${currentChannelMeta.label} yet.`}
+            </p>
+            {livePlatform.recentVideos?.length > 0 && (
+              <button
+                type="button"
+                className="pp-btn-primary pp-btn-sm"
+                onClick={() => loadChannelCoaching(activePlatform, false)}
+              >
+                <Sparkles size={13} />
+                <span>Generate Diagnosis</span>
+              </button>
+            )}
+          </div>
+        )}
+      </article>
 
       {/* Two-Column Breakdown: Click-Any-Video Reviews + What's Missing */}
       <div className="pp-insights-grid">
@@ -629,6 +971,11 @@ export default function InsightsView({
               {livePlatform.recentVideos.map((v) => {
                 const isReviewed = reviewedSet.has(v.id);
                 const isSelected = selectedVideo?.id === v.id;
+                const useViews = activePlatform !== "instagram" && channelHealth.avgViews > 0;
+                const metricVal = useViews ? Number(v.views || 0) : Number(v.likes || 0);
+                const baselineAvg = useViews ? channelHealth.avgViews : channelHealth.avgLikes;
+                const deltaPct =
+                  baselineAvg > 0 ? Math.round(((metricVal - baselineAvg) / baselineAvg) * 100) : null;
                 return (
                   <button
                     key={v.id}
@@ -642,7 +989,16 @@ export default function InsightsView({
                     <div className="pp-channel-video-info">
                       <div className="pp-channel-video-title-row">
                         <strong>{v.title}</strong>
-                        {isReviewed && <span className="pp-reviewed-chip">Reviewed</span>}
+                        <div style={{ display: "flex", gap: 5, alignItems: "center", flexShrink: 0 }}>
+                          {deltaPct !== null && (
+                            <span
+                              className={`pp-avg-delta-pill${deltaPct >= 0 ? " is-up" : " is-down"}`}
+                            >
+                              {deltaPct >= 0 ? `+${deltaPct}%` : `${deltaPct}%`} vs avg
+                            </span>
+                          )}
+                          {isReviewed && <span className="pp-reviewed-chip">Reviewed</span>}
+                        </div>
                       </div>
                       <div className="pp-channel-video-metrics">
                         {v.views > 0 && (
@@ -688,18 +1044,23 @@ export default function InsightsView({
           <div className="pp-card-header">
             <AlertCircle size={15} className="pp-card-icon" aria-hidden="true" />
             <h2 className="pp-card-title">
-              What&apos;s Missing in Your {currentChannelMeta.label.split(" ")[0]} Drafts
+              Draft Review Highlights ({currentChannelMeta.label.split(" ")[0]})
             </h2>
           </div>
 
           {missingHighlights.length === 0 ? (
             <div className="pp-channel-empty">
               <p className="pp-body-text">
-                Upload a video under Your Videos or Check Idea to track recurring hook &amp;
-                retention fixes for {currentChannelMeta.label}.
+                {livePlatform.live
+                  ? "Click any recent video on the left for a deep video-by-video hook & title review, or review local drafts in Projects."
+                  : `Connect ${currentChannelMeta.label} to pull live videos and see exact fixes tailored to your channel.`}
               </p>
-              <button type="button" className="pp-btn-ghost pp-btn-sm" onClick={onOpenProjects}>
-                <span>Go to Your Videos</span>
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-sm"
+                onClick={livePlatform.live ? onOpenProjects : onOpenAccounts}
+              >
+                <span>{livePlatform.live ? "Open Projects" : `Connect ${currentChannelMeta.label}`}</span>
               </button>
             </div>
           ) : (

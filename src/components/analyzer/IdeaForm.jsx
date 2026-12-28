@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -81,6 +81,8 @@ export default function IdeaForm({
   onOpenIgModal,
   authUser = null,
   connectedPlatforms = [],
+  quickAssistantRequest = null,
+  onClearQuickAssistant,
   onOpenAccounts,
   activeProject,
   onSaveDraft,
@@ -115,6 +117,16 @@ export default function IdeaForm({
 
   const selectedBand = VIEW_BANDS.find((item) => item.value === band);
   const isComparing = Boolean(abOpen && ideaB?.trim());
+  const sendAssistantRef = useRef(null);
+
+  useEffect(() => {
+    if (!quickAssistantRequest?.text) return;
+    setAssistantFlipped(true);
+    window.setTimeout(() => {
+      sendAssistantRef.current?.(quickAssistantRequest.text);
+    }, 60);
+    onClearQuickAssistant?.();
+  }, [quickAssistantRequest, onClearQuickAssistant]);
 
   function handleKeyDown(e) {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !loading) {
@@ -266,6 +278,18 @@ export default function IdeaForm({
       }, 40);
     }
   }
+  sendAssistantRef.current = sendAssistantMessage;
+
+  function openAssistantWithPrompt(promptText) {
+    setAssistantFlipped(true);
+    window.setTimeout(() => {
+      sendAssistantMessage(promptText);
+    }, 60);
+  }
+
+  const connectedChannelNames = (connectedPlatforms || []).map((p) =>
+    p === "youtube" ? "YouTube" : p === "instagram" ? "Instagram" : p === "facebook" ? "Facebook" : p
+  );
 
   return (
     <>
@@ -308,6 +332,39 @@ export default function IdeaForm({
             <span className="pp-shortcut-hint" aria-hidden="true">
               ⌘/Ctrl + Enter
             </span>
+          </div>
+        </div>
+
+        <div className="pp-channel-aware-strip">
+          {connectedChannelNames.length > 0 ? (
+            <span className="pp-channel-aware-badge is-connected">
+              <Sparkles size={11} aria-hidden="true" />
+              <span>Using your {connectedChannelNames.join(" & ")} channel data</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="pp-channel-aware-badge is-disconnected"
+              onClick={() => onOpenAccounts?.()}
+            >
+              <span>Connect YouTube / IG for channel-tailored coaching</span>
+            </button>
+          )}
+          <div className="pp-channel-starter-row">
+            {[
+              "What's missing in my videos?",
+              "Compare my top 3 vs bottom 3 videos",
+              "3 video ideas based on what already works",
+            ].map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="pp-mini-link-btn"
+                onClick={() => openAssistantWithPrompt(q)}
+              >
+                {q}
+              </button>
+            ))}
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
+  Calendar,
   ChevronLeft,
   ChevronRight,
   Crop,
@@ -194,6 +195,7 @@ export default function VideoEditorView({
   onClearInitialFile,
   onSendToAnalyzer,
   onPublishVideo,
+  onScheduleVideo,
   onSaveProject,
 }) {
   const fileInputRef = useRef(null);
@@ -343,6 +345,8 @@ export default function VideoEditorView({
   const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
   const [autosaveStatus, setAutosaveStatus] = useState("Ready");
   const [recoverableDraft, setRecoverableDraft] = useState(null);
+  const [mediaSourceError, setMediaSourceError] = useState("");
+  const [timelineScrollResetKey, setTimelineScrollResetKey] = useState(0);
   const [tourStep, setTourStep] = useState(() => (loadEditorPrefs().tourDone ? -1 : 0));
 
   // Modals & context menus
@@ -829,7 +833,14 @@ export default function VideoEditorView({
         activeClipUrlRef.current = clip.objectUrl;
         lastDispatchedSeekRef.current = -1;
         pendingSeekRef.current = { targetTime, sourceTime: hit.sourceTime, clipUrl: clip.objectUrl };
-        vid.src = clip.objectUrl;
+        if (vid.src !== clip.objectUrl) {
+          vid.src = clip.objectUrl;
+        }
+        try {
+          vid.load();
+        } catch {
+          // Ignore load error during source handoff.
+        }
         return;
       }
 
@@ -843,7 +854,18 @@ export default function VideoEditorView({
       const safeSource = getSafeSeekTime(vid, hit.sourceTime);
       pendingSeekRef.current = { targetTime, sourceTime: safeSource, clipUrl: clip.objectUrl };
 
-      if (vid.readyState < 1 || vid.seeking) return;
+      if (vid.readyState < 1) {
+        if (!vid.src && clip.objectUrl) {
+          vid.src = clip.objectUrl;
+          try {
+            vid.load();
+          } catch {
+            // Ignore.
+          }
+        }
+        return;
+      }
+      if (vid.seeking) return;
 
       if (Math.abs((vid.currentTime || 0) - safeSource) <= 0.015 && vid.readyState >= 2) {
         pendingSeekRef.current = null;
@@ -866,6 +888,7 @@ export default function VideoEditorView({
   const handlePreviewLoadedData = useCallback(() => {
     const vid = previewVideoRef.current;
     if (!vid) return;
+    setMediaSourceError("");
     const pending = pendingSeekRef.current;
     if (pending && pending.clipUrl === activeClipUrlRef.current) {
       const safeSource = getSafeSeekTime(vid, pending.sourceTime);
@@ -1053,50 +1076,93 @@ export default function VideoEditorView({
 
   const handlePreviewError = useCallback(() => {
     pendingSeekRef.current = null;
-  }, []);
+    const vid = previewVideoRef.current;
+    if (vid?.getAttribute("src") && activeClipUrlRef.current) {
+      pausePlayback();
+      setMediaSourceError("Video source disconnected — click to re-link");
+    }
+  }, [pausePlayback]);
 
   function handleApplyAiBuiltState(builtState) {
     if (!builtState) return;
     pausePlayback();
     commitHistorySnapshot();
 
-    for (const c of builtState.clips || []) {
+    const nextClips = Array.isArray(builtState.clips) ? builtState.clips : [];
+    const nextLayers = Array.isArray(builtState.mediaLayers) ? builtState.mediaLayers : [];
+
+    for (const c of nextClips) {
       if (c?.objectUrl) trackedClipUrlsRef.current.add(c.objectUrl);
     }
-    for (const l of builtState.mediaLayers || []) {
+    for (const l of nextLayers) {
       if (l?.objectUrl) trackedClipUrlsRef.current.add(l.objectUrl);
     }
     if (builtState.musicTrack?.objectUrl) {
       trackedMusicUrlsRef.current.add(builtState.musicTrack.objectUrl);
     }
 
+    // Hard reset decoder & transport pointers so frame 0 ALWAYS binds and paints cleanly
+    activeClipUrlRef.current = "";
+    activePrevUrlRef.current = "";
+    pendingSeekRef.current = null;
+    lastDispatchedSeekRef.current = -1;
+    setMediaSourceError("");
+
     setAspectId(builtState.aspectId || "9:16");
-    setClips(builtState.clips || []);
+    setClips(nextClips);
     setMediaBin((prev) => {
       const seen = new Set(prev.map((m) => m.objectUrl));
-      const additions = (builtState.clips || []).filter(
+      const additions = nextClips.filter(
         (c) => c.mediaType !== "image" && c.objectUrl && !seen.has(c.objectUrl)
       );
       return [...prev, ...additions];
     });
-    setMediaLayers(builtState.mediaLayers || []);
+    setMediaLayers(nextLayers);
     setStickers(builtState.stickers || []);
     setOverlays(builtState.overlays || []);
     setTranscriptWords(builtState.transcriptWords || []);
     setAutoCaptions(builtState.autoCaptions);
     setAutoDucking(builtState.autoDucking !== false);
     setMusicTrack(builtState.musicTrack || null);
-    setSelectedClipId(builtState.clips?.[0]?.id || null);
-    setSelectedClipIds(builtState.clips?.[0]?.id ? [builtState.clips[0].id] : []);
-    setSelectedLayerId(builtState.mediaLayers?.[0]?.id || null);
+    setSelectedClipId(nextClips[0]?.id || null);
+    setSelectedClipIds(nextClips[0]?.id ? [nextClips[0].id] : []);
+    setSelectedLayerId(nextLayers[0]?.id || null);
     setCanvasSelectionKind("video");
     playheadRef.current = 0;
     setPlayhead(0);
+    setTimelineScrollResetKey((k) => k + 1);
     updateEditorMode("timeline");
 
-    preloadImagesForExport(builtState.mediaLayers || [], builtState.clips || []).then(() =>
-      requestPreviewRenderRef.current?.(0)
+    // Pre-bind first video clip decoder right away so loadeddata/seeked paints frame 0 immediately
+    const firstVideoClip = nextClips.find(
+      (c) => c.mediaType !== "image" && !c.isStillFrame && c.objectUrl
     );
+    const vid = previewVideoRef.current;
+    if (firstVideoClip && vid) {
+      activeClipUrlRef.current = firstVideoClip.objectUrl;
+      pendingSeekRef.current = {
+        targetTime: 0,
+        sourceTime: firstVideoClip.trimStart ?? 0,
+        clipUrl: firstVideoClip.objectUrl,
+      };
+      vid.src = firstVideoClip.objectUrl;
+      try {
+        vid.load();
+      } catch {
+        // Handled on next render frame.
+      }
+    }
+
+    preloadImagesForExport(nextLayers, nextClips).then(() => {
+      requestAnimationFrame(() => {
+        requestPreviewRenderRef.current?.(0);
+      });
+    });
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        requestPreviewRenderRef.current?.(0);
+      });
+    });
     pushToast("Applied AI Edit to timeline", "success", () => handleUndo());
   }
 
@@ -1218,13 +1284,23 @@ export default function VideoEditorView({
     };
   }, []);
 
-  // Redraw when paused & state changes
+  // Redraw when paused & state or stage mount changes (including AI Edit -> Timeline switch)
   useEffect(() => {
-    if (!playing && isVisible) requestPreviewRender(playhead);
+    if (!playing && isVisible) {
+      requestPreviewRender(playhead);
+      const rafId = requestAnimationFrame(() => {
+        if (!playingRef.current) requestPreviewRenderRef.current?.(playheadRef.current);
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+    return undefined;
   }, [
     playhead,
     playing,
     isVisible,
+    editorMode,
+    mobileStudioActive,
+    prefs.proMode,
     requestPreviewRender,
     clips,
     mediaLayers,
@@ -1263,6 +1339,83 @@ export default function VideoEditorView({
     const vid = previewVideoRef.current;
     const aud = previewAudioRef.current;
     let lastSegmentIndex = -1;
+    let lastPlayRetryTs = 0;
+    let cancelled = false;
+    let pendingMetaHandler = null;
+
+    const clearPendingMeta = () => {
+      if (vid && pendingMetaHandler) {
+        vid.removeEventListener("loadedmetadata", pendingMetaHandler);
+        vid.removeEventListener("canplay", pendingMetaHandler);
+        pendingMetaHandler = null;
+      }
+    };
+
+    const safePlayVideo = () => {
+      if (!vid || cancelled) return;
+      const playPromise = vid.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch((err) => {
+          if (cancelled) return;
+          if (err?.name === "NotAllowedError" && !vid.muted) {
+            vid.muted = true;
+            vid.play().catch(() => {});
+          }
+        });
+      }
+    };
+
+    const bindAndPlaySegment = (clip, sourceTime, segIdx) => {
+      if (!vid) return;
+      clearPendingMeta();
+      lastSegmentIndex = segIdx;
+      if (clip.isStillFrame || clip.mediaType === "image" || clip.reversed) {
+        vid.pause();
+        return;
+      }
+      if (!clip.objectUrl) return;
+      const sourceChanged = activeClipUrlRef.current !== clip.objectUrl || !vid.getAttribute("src");
+      const targetRate = Math.min(8, Math.max(0.25, (clip.speed || 1) * activeRate));
+      const targetVol = Math.min(1, Math.max(0, clip.volume ?? 1));
+      vid.muted = targetVol === 0;
+      vid.volume = targetVol;
+      vid.playbackRate = targetRate;
+
+      const seekAndStart = () => {
+        if (cancelled || !vid) return;
+        const safeT = getSafeSeekTime(vid, sourceTime);
+        if (Math.abs((vid.currentTime || 0) - safeT) > 0.04) {
+          try {
+            vid.currentTime = safeT;
+          } catch {
+            // Ignore seek delay.
+          }
+        }
+        safePlayVideo();
+      };
+
+      if (sourceChanged) {
+        activeClipUrlRef.current = clip.objectUrl;
+        lastDispatchedSeekRef.current = -1;
+        vid.src = clip.objectUrl;
+        try {
+          vid.load();
+        } catch {
+          // Ignore load error.
+        }
+      }
+
+      if (vid.readyState >= 1) {
+        seekAndStart();
+      } else {
+        pendingMetaHandler = () => {
+          clearPendingMeta();
+          seekAndStart();
+        };
+        vid.addEventListener("loadedmetadata", pendingMetaHandler, { once: true });
+        vid.addEventListener("canplay", pendingMetaHandler, { once: true });
+      }
+    };
 
     const syncDomPlayhead = (t) => {
       if (timelinePlayheadElRef.current) {
@@ -1284,16 +1437,8 @@ export default function VideoEditorView({
         return;
       }
       const hit = findSegmentAtTime(timeline.segments, playheadRef.current);
-      if (hit && vid && !hit.segment.clip.isStillFrame && hit.segment.clip.mediaType !== "image" && !hit.segment.clip.reversed) {
-        lastSegmentIndex = hit.index;
-        if (activeClipUrlRef.current !== hit.segment.clip.objectUrl) {
-          activeClipUrlRef.current = hit.segment.clip.objectUrl;
-          vid.src = hit.segment.clip.objectUrl;
-        }
-        vid.currentTime = getSafeSeekTime(vid, hit.sourceTime);
-        vid.playbackRate = Math.min(8, Math.max(0.25, (hit.segment.clip.speed || 1) * activeRate));
-        vid.volume = Math.min(1, Math.max(0, hit.segment.clip.volume ?? 1));
-        vid.play().catch(() => {});
+      if (hit && vid) {
+        bindAndPlaySegment(hit.segment.clip, hit.sourceTime, hit.index);
       }
       if (aud && musicTrack?.objectUrl) {
         const mStart = musicTrack.startSec ?? 0;
@@ -1301,7 +1446,9 @@ export default function VideoEditorView({
         if (playheadRef.current >= mStart && playheadRef.current <= mEnd) {
           aud.volume = Math.min(1, Math.max(0, musicTrack.volume ?? 0.35));
           aud.playbackRate = Math.min(4, Math.max(0.5, activeRate));
-          aud.currentTime = (playheadRef.current - mStart) % Math.max(1, aud.duration || 60);
+          if (aud.readyState >= 1) {
+            aud.currentTime = (playheadRef.current - mStart) % Math.max(1, aud.duration || 60);
+          }
           aud.play().catch(() => {});
         } else {
           aud.pause();
@@ -1312,6 +1459,7 @@ export default function VideoEditorView({
     startPlaybackSync();
 
     const step = (ts) => {
+      if (cancelled) return;
       if (!lastFrameTsRef.current) lastFrameTsRef.current = ts;
       const dt = Math.min(0.1, (ts - lastFrameTsRef.current) / 1000);
       lastFrameTsRef.current = ts;
@@ -1361,7 +1509,9 @@ export default function VideoEditorView({
 
           if (shouldPlayMusic && aud.paused) {
             aud.playbackRate = Math.min(4, Math.max(0.5, activeRate));
-            aud.currentTime = (nextT - mStart) % Math.max(1, aud.duration || 60);
+            if (aud.readyState >= 1) {
+              aud.currentTime = (nextT - mStart) % Math.max(1, aud.duration || 60);
+            }
             aud.play().catch(() => {});
           } else if (!shouldPlayMusic && !aud.paused) {
             aud.pause();
@@ -1369,19 +1519,18 @@ export default function VideoEditorView({
         }
 
         if (vid && hit.index !== lastSegmentIndex) {
-          lastSegmentIndex = hit.index;
-          if (clip.isStillFrame || clip.mediaType === "image" || clip.reversed) {
-            vid.pause();
-          } else {
-            if (activeClipUrlRef.current !== clip.objectUrl) {
-              activeClipUrlRef.current = clip.objectUrl;
-              vid.src = clip.objectUrl;
-            }
-            vid.currentTime = getSafeSeekTime(vid, hit.sourceTime);
-            vid.playbackRate = Math.min(8, Math.max(0.25, (clip.speed || 1) * activeRate));
-            vid.volume = Math.min(1, Math.max(0, clip.volume ?? 1));
-            vid.play().catch(() => {});
-          }
+          bindAndPlaySegment(clip, hit.sourceTime, hit.index);
+        } else if (
+          vid &&
+          !clip.isStillFrame &&
+          clip.mediaType !== "image" &&
+          !clip.reversed &&
+          vid.paused &&
+          vid.readyState >= 2 &&
+          ts - lastPlayRetryTs > 250
+        ) {
+          lastPlayRetryTs = ts;
+          safePlayVideo();
         }
 
         // Equal-power audio crossfade attenuation at cut seams during live preview
@@ -1404,6 +1553,8 @@ export default function VideoEditorView({
 
     rafRef.current = requestAnimationFrame(step);
     return () => {
+      cancelled = true;
+      clearPendingMeta();
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       vid?.pause();
       aud?.pause();
@@ -4147,6 +4298,35 @@ export default function VideoEditorView({
             />
 
             {splitFlash && <div className="pp-split-flash" aria-hidden="true" />}
+
+            {mediaSourceError && (
+              <button
+                type="button"
+                className="pp-stage-relink-pill"
+                onClick={() => relinkInputRef.current?.click()}
+                style={{
+                  position: "absolute",
+                  bottom: 12,
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  zIndex: 25,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "7px 14px",
+                  borderRadius: 999,
+                  background: "rgba(17, 17, 17, 0.9)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(255, 255, 255, 0.22)",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <Upload size={13} />
+                <span>{mediaSourceError}</span>
+              </button>
+            )}
           </div>
 
           {!mobileStudioActive && (
@@ -4281,6 +4461,7 @@ export default function VideoEditorView({
     playhead,
     playheadElRef: timelinePlayheadElRef,
     zoomPxPerSecRef: timelineZoomPxRef,
+    scrollResetKey: timelineScrollResetKey,
     timeBrushActive: prefs.proMode ? timeBrushActive : false,
     timeBrushSpeed,
     showEnergyHeatmap: prefs.proMode ? showEnergyHeatmap : false,
@@ -4470,12 +4651,34 @@ export default function VideoEditorView({
             for (const f of byName.values()) matched.push(f);
             if (firstVid || firstAud || matched.length) handleAddFiles(matched);
             setRecoverableDraft(null);
+            setMediaSourceError("");
+          } else if (picked.length && mediaSourceError) {
+            const replacementFile = picked.find((f) => f.type?.startsWith("video/")) || picked[0];
+            if (replacementFile) {
+              const newUrl = URL.createObjectURL(replacementFile);
+              trackedClipUrlsRef.current.add(newUrl);
+              const targetId = selectedClip?.id || clips[0]?.id;
+              const targetName = (selectedClip?.name || clips[0]?.name || "").toLowerCase();
+              setClips((prev) =>
+                prev.map((c) => {
+                  const same = c.id === targetId || (targetName && (c.name || "").toLowerCase() === targetName);
+                  return same
+                    ? { ...c, file: replacementFile, objectUrl: newUrl, url: newUrl, src: newUrl }
+                    : c;
+                })
+              );
+              activeClipUrlRef.current = "";
+              setMediaSourceError("");
+              requestAnimationFrame(() => requestPreviewRenderRef.current?.(playheadRef.current));
+              pushToast("Re-linked video source", "success");
+            }
           }
           e.target.value = "";
         }}
       />
       <video
         ref={previewVideoRef}
+        preload="auto"
         playsInline
         className="pp-sr-only"
         onLoadedData={handlePreviewLoadedData}
@@ -4484,6 +4687,7 @@ export default function VideoEditorView({
       />
       <video
         ref={previewPrevVideoRef}
+        preload="auto"
         muted
         playsInline
         className="pp-sr-only"
@@ -5680,6 +5884,22 @@ export default function VideoEditorView({
               <Send size={13} />
               <span>1-Click Publish</span>
             </button>
+            {onScheduleVideo && (
+              <button
+                type="button"
+                className="pp-btn-ghost pp-btn-sm"
+                onClick={() =>
+                  onScheduleVideo?.({
+                    file: exported.file,
+                    title: projectName,
+                    caption: overlays.map((o) => o.text).filter(Boolean).slice(0, 2).join(" "),
+                  })
+                }
+              >
+                <Calendar size={13} />
+                <span>Schedule</span>
+              </button>
+            )}
             <button
               type="button"
               className="pp-btn-ghost pp-btn-sm"

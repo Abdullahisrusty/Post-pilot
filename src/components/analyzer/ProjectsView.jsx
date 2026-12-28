@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Calendar,
   CheckCircle2,
   Plus,
   Search,
@@ -24,6 +25,7 @@ function VideoProjectCard({
   onOpenReview,
   onOpenInEditor,
   onPublish,
+  onSchedule,
   onDelete,
 }) {
   const [busyAction, setBusyAction] = useState("");
@@ -39,6 +41,14 @@ function VideoProjectCard({
         onOpenInEditor?.(project, file);
       } else if (kind === "publish") {
         onPublish?.(project, file);
+      } else if (kind === "schedule") {
+        onSchedule?.({
+          file: file || null,
+          title: project.title || "",
+          caption: project.caption || "",
+          platform: project.platforms?.[0] || "youtube",
+          projectId: project.id,
+        });
       }
     } finally {
       setBusyAction("");
@@ -179,6 +189,19 @@ function VideoProjectCard({
           <span>{busyAction === "publish" ? "..." : "Publish"}</span>
         </button>
 
+        {onSchedule && (
+          <button
+            type="button"
+            className="pp-btn-ghost pp-btn-sm"
+            disabled={Boolean(busyAction)}
+            onClick={() => handleAction("schedule")}
+            title="Schedule on Content Calendar"
+          >
+            <Calendar size={12} aria-hidden="true" />
+            <span>{busyAction === "schedule" ? "..." : "Schedule"}</span>
+          </button>
+        )}
+
         <div className="pp-project-actions-right">
           <button
             type="button"
@@ -209,6 +232,7 @@ export default function ProjectsView({
   onDeleteProject,
   onOpenInEditor,
   onPublishProject,
+  onScheduleProject,
 }) {
   const [activePlatform, setActivePlatform] = useState("youtube"); // 'youtube' | 'instagram' | 'facebook' | 'all'
   const [query, setQuery] = useState("");
@@ -427,6 +451,7 @@ export default function ProjectsView({
               onOpenReview={openProjectModal}
               onOpenInEditor={onOpenInEditor}
               onPublish={onPublishProject}
+              onSchedule={onScheduleProject}
               onDelete={onDeleteProject}
             />
           ))}

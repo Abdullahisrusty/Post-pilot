@@ -43,7 +43,7 @@ export async function onRequestGet({ request, env }) {
     );
   }
 
-  const [wsRow, projectRows, historyRows, connRows, noteRows, reviewRows] = await Promise.all([
+  const [wsRow, projectRows, historyRows, connRows, noteRows, reviewRows, schedRows] = await Promise.all([
     env.DB.prepare(
       "SELECT settings_json, ig_profile_json, connected_platforms_json, updated_at FROM workspace_state WHERE user_id = ?"
     )
@@ -72,6 +72,11 @@ export async function onRequestGet({ request, env }) {
       .all(),
     env.DB.prepare(
       "SELECT platform, video_id, title, metrics_json, review_json, model, created_at, updated_at FROM video_reviews WHERE user_id = ? ORDER BY updated_at DESC"
+    )
+      .bind(user.id)
+      .all(),
+    env.DB.prepare(
+      "SELECT id, platform, title, description, tags_json, thumbnail_name, video_name, scheduled_for, timezone, status, remote_post_id, remote_url, created_at, updated_at FROM scheduled_posts WHERE user_id = ? ORDER BY scheduled_for ASC"
     )
       .bind(user.id)
       .all(),
@@ -138,6 +143,22 @@ export async function onRequestGet({ request, env }) {
       model: v.model,
       createdAt: v.created_at,
       updatedAt: v.updated_at,
+    })),
+    scheduledPosts: (schedRows?.results || []).map((s) => ({
+      id: s.id,
+      platform: s.platform,
+      title: s.title,
+      description: s.description,
+      tags: safeParseJson(s.tags_json, []),
+      thumbnailName: s.thumbnail_name,
+      videoName: s.video_name,
+      scheduledFor: s.scheduled_for,
+      timezone: s.timezone,
+      status: s.status,
+      remotePostId: s.remote_post_id,
+      remoteUrl: s.remote_url,
+      createdAt: s.created_at,
+      updatedAt: s.updated_at,
     })),
   };
 

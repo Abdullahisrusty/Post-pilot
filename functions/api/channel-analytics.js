@@ -21,6 +21,26 @@ import { logSecurityEvent } from "../lib/logger.js";
 import { getValidAccessToken, translatePlatformError } from "../lib/oauthTokens.js";
 
 const VALID_PLATFORMS = new Set(["youtube", "instagram", "facebook"]);
+const COACHING_SENTINEL_ID = "__channel_coaching__";
+
+const CHANNEL_COACHING_SCHEMA = {
+  type: "json_schema",
+  json_schema: {
+    name: "channel_coaching_result",
+    strict: true,
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["summary", "whatsWorking", "whatsMissing", "topFixes"],
+      properties: {
+        summary: { type: "string" },
+        whatsWorking: { type: "array", items: { type: "string" } },
+        whatsMissing: { type: "array", items: { type: "string" } },
+        topFixes: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+};
 
 const VIDEO_REVIEW_SCHEMA = {
   type: "json_schema",
@@ -406,9 +426,17 @@ export async function loadPlatformStatsForUser(env, userId, targetPlatform = nul
   return { youtube, instagram, facebook };
 }
 
-function computeBaseline(videos) {
+function computeBaseline(videos, followersCount = 0) {
   if (!Array.isArray(videos) || videos.length === 0) {
-    return { sampleSize: 0, avgViews: 0, medianViews: 0, avgLikes: 0, avgComments: 0 };
+    return {
+      sampleSize: 0,
+      avgViews: 0,
+      medianViews: 0,
+      avgLikes: 0,
+      avgComments: 0,
+      engagementRatePct: 0,
+      momentumPct: null,
+    };
   }
   const viewsList = videos.map((v) => Number(v.views || 0)).sort((a, b) => a - b);
   const sumViews = viewsList.reduce((a, b) => a + b, 0);
@@ -419,14 +447,48 @@ function computeBaseline(videos) {
     viewsList.length % 2 === 1
       ? viewsList[mid]
       : Math.round((viewsList[mid - 1] + viewsList[mid]) / 2);
+  const avgViews = Math.round(sumViews / videos.length);
+  const avgLikes = Math.round(sumLikes / videos.length);
+  const avgComments = Math.round(sumComments / videos.length);
+
+  // Engagement rate: interactions / views when views exist; otherwise interactions / followers per post
+  const denom = sumViews > 0 ? sumViews : Math.max(0, Number(followersCount || 0) * videos.length);
+  const engagementRatePct =
+    denom > 0 ? Number((((sumLikes + sumComments) / denom) * 100).toFixed(2)) : 0;
+
+  // Momentum: compare newest up to 3 videos vs overall average (views if present, else likes)
+  let momentumPct = null;
+  if (videos.length >= 3) {
+    const useViews = sumViews > 0;
+    const recentSlice = videos.slice(0, 3);
+    const recentAvg =
+      recentSlice.reduce((acc, v) => acc + Number(useViews ? v.views || 0 : v.likes || 0), 0) /
+      recentSlice.length;
+    const overallAvg = useViews ? avgViews : avgLikes;
+    if (overallAvg > 0) {
+      momentumPct = Math.round(((recentAvg - overallAvg) / overallAvg) * 100);
+    }
+  }
 
   return {
     sampleSize: videos.length,
-    avgViews: Math.round(sumViews / videos.length),
+    avgViews,
     medianViews,
-    avgLikes: Math.round(sumLikes / videos.length),
-    avgComments: Math.round(sumComments / videos.length),
+    avgLikes,
+    avgComments,
+    engagementRatePct,
+    momentumPct,
   };
+}
+
+function attachPlatformHealth(platData) {
+  if (!platData || typeof platData !== "object") return platData;
+  const videos = Array.isArray(platData.recentVideos) ? platData.recentVideos : [];
+  const followers = Number(
+    platData.metrics?.subscribers ?? platData.metrics?.followers ?? 0
+  );
+  const health = computeBaseline(videos, followers);
+  return { ...platData, health };
 }
 
 export async function onRequestGet({ request, env }) {
@@ -486,10 +548,10 @@ export async function onRequestGet({ request, env }) {
     return jsonResponse(cachedPayload);
   }
 
-  const [platforms, revRows, noteRows] = await Promise.all([
+  const [rawPlatforms, revRows, noteRows] = await Promise.all([
     loadPlatformStatsForUser(env, user.id),
     env.DB.prepare(
-      "SELECT platform, video_id, updated_at FROM video_reviews WHERE user_id = ?"
+      "SELECT platform, video_id, review_json, model, updated_at FROM video_reviews WHERE user_id = ?"
     )
       .bind(user.id)
       .all(),
@@ -500,9 +562,22 @@ export async function onRequestGet({ request, env }) {
       .all(),
   ]);
 
+  const platforms = {
+    youtube: attachPlatformHealth(rawPlatforms.youtube),
+    instagram: attachPlatformHealth(rawPlatforms.instagram),
+    facebook: attachPlatformHealth(rawPlatforms.facebook),
+  };
+
   const reviewedVideoIds = { youtube: [], instagram: [], facebook: [] };
+  const coachingByPlatform = {};
   for (const r of revRows?.results || []) {
-    if (reviewedVideoIds[r.platform]) {
+    if (r.video_id === COACHING_SENTINEL_ID && VALID_PLATFORMS.has(r.platform)) {
+      coachingByPlatform[r.platform] = {
+        coaching: safeJsonParse(r.review_json, null),
+        model: r.model || "",
+        updatedAt: r.updated_at || "",
+      };
+    } else if (reviewedVideoIds[r.platform]) {
       reviewedVideoIds[r.platform].push(r.video_id);
     }
   }
@@ -516,6 +591,7 @@ export async function onRequestGet({ request, env }) {
     signedIn: true,
     platforms,
     reviewedVideoIds,
+    coachingByPlatform,
     notes,
   };
 
@@ -573,7 +649,7 @@ export async function onRequestPost({ request, env }) {
   await ensureD1Schema(env);
   const url = new URL(request.url);
   const action = String(url.searchParams.get("action") || "").toLowerCase();
-  if (action !== "video_review") {
+  if (action !== "video_review" && action !== "channel_coaching") {
     return jsonResponse({ error: "Unsupported POST action." }, 400);
   }
   if (!env?.DB) {
@@ -582,15 +658,209 @@ export async function onRequestPost({ request, env }) {
 
   const user = await getSessionUser(request, env);
   if (!user) {
-    return jsonResponse({ error: "Sign in to generate video reviews." }, 401);
+    return jsonResponse({ error: "Sign in to generate channel insights." }, 401);
   }
 
   const body = await parseJsonBody(request, 32 * 1024);
   if (!body) return jsonResponse({ error: "Invalid JSON body." }, 400);
 
   const platform = String(body.platform || "").toLowerCase();
-  const videoId = normalizeText(body.videoId || "", 120);
   const forceRefresh = Boolean(body.forceRefresh);
+
+  // Channel-level "What's Missing & How to Improve" action summary (cached in D1)
+  if (action === "channel_coaching") {
+    if (!VALID_PLATFORMS.has(platform)) {
+      return jsonResponse({ error: "Select YouTube, Instagram, or Facebook." }, 400);
+    }
+
+    if (!forceRefresh) {
+      const cachedRow = await env.DB.prepare(
+        `SELECT review_json, model, updated_at
+         FROM video_reviews WHERE user_id = ? AND platform = ? AND video_id = ?`
+      )
+        .bind(user.id, platform, COACHING_SENTINEL_ID)
+        .first();
+      if (cachedRow?.review_json) {
+        return jsonResponse({
+          ok: true,
+          cached: true,
+          coaching: safeJsonParse(cachedRow.review_json, null),
+          model: cachedRow.model || "",
+          updatedAt: cachedRow.updated_at || "",
+        });
+      }
+    }
+
+    const ip = getClientIp(request, env);
+    const rl = await checkBurstAndRateLimit(env, `chcoach:${user.id}:${ip}`, {
+      maxRequests: 15,
+      windowSeconds: 300,
+      burstMax: 3,
+      burstSeconds: 15,
+    });
+    if (!rl.allowed) {
+      await logSecurityEvent(env, {
+        request,
+        eventType: "rate_limit_hit",
+        userId: user.id,
+        ip,
+        route: "/api/channel-analytics?action=channel_coaching",
+        outcome: "blocked",
+      });
+      return jsonResponse(
+        { error: "Too many channel coaching requests right now. Wait a moment and retry." },
+        429,
+        rateLimitHeaders(rl)
+      );
+    }
+
+    const ent = await checkAiEntitlement(request, env, { feature: "video_review", requireAuth: true });
+    if (!ent.ok) return ent.response;
+
+    const [platStats, noteRow] = await Promise.all([
+      loadPlatformStatsForUser(env, user.id, platform),
+      env.DB.prepare("SELECT note_text FROM channel_notes WHERE user_id = ? AND platform = ?")
+        .bind(user.id, platform)
+        .first(),
+    ]);
+
+    if (!platStats?.live) {
+      return jsonResponse(
+        {
+          error:
+            platStats?.note ||
+            `Connect ${platform} in Accounts first to analyze your channel.`,
+          reconnectRequired: Boolean(platStats?.reconnectRequired),
+        },
+        400
+      );
+    }
+
+    const videos = Array.isArray(platStats.recentVideos) ? platStats.recentVideos : [];
+    if (videos.length === 0) {
+      return jsonResponse(
+        {
+          error: `No recent ${platform} videos were returned yet. Post at least 1 public video and refresh.`,
+        },
+        400
+      );
+    }
+
+    const followers = Number(
+      platStats.metrics?.subscribers ?? platStats.metrics?.followers ?? 0
+    );
+    const baseline = computeBaseline(videos, followers);
+
+    const systemPrompt = `You are a blunt, data-grounded creator growth strategist auditing a creator's connected channel.
+Rules:
+1. Cite ONLY the provided channel metrics, recent video titles/views/likes/comments, computed baseline numbers, and optional channel notes.
+2. NEVER invent watch time, CTR, impressions, or subscriber changes not provided.
+3. Return strict JSON with:
+   - summary: 1 crisp sentence summarizing overall channel momentum and biggest leverage point.
+   - whatsWorking: 2-3 specific bullets naming exact top-performing videos/patterns from the data.
+   - whatsMissing: 2-3 specific bullets diagnosing what is holding lower-performing videos back.
+   - topFixes: exactly 3 concrete, actionable steps for the creator's next upload.`;
+
+    const userPayload = JSON.stringify({
+      platform,
+      handle: platStats.handle || "",
+      metrics: platStats.metrics || {},
+      health: baseline,
+      channelNotes: sanitizeNoteText(noteRow?.note_text || "", 800) || null,
+      recentVideos: videos.slice(0, 8).map((v) => ({
+        title: String(v.title || "").slice(0, 110),
+        views: Number(v.views || 0),
+        likes: Number(v.likes || 0),
+        comments: Number(v.comments || 0),
+        publishedAt: v.publishedAt || "",
+      })),
+    });
+
+    const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+    let coachingRaw = null;
+    let usedModel = "";
+    for (let i = 0; i < models.length; i += 1) {
+      try {
+        coachingRaw = await callGroqJson(env, {
+          model: models[i],
+          system: systemPrompt,
+          user: userPayload,
+          temperature: 0.3,
+          timeoutMs: 18000,
+          maxRetries: 1,
+          responseFormat: CHANNEL_COACHING_SCHEMA,
+        });
+        usedModel = models[i];
+        break;
+      } catch (err) {
+        if (i === models.length - 1) {
+          return jsonResponse(
+            { error: err?.message || "Could not generate channel coaching right now." },
+            err?.status || 502
+          );
+        }
+      }
+    }
+
+    const normalizedCoaching = {
+      summary: String(coachingRaw?.summary || "").slice(0, 260),
+      whatsWorking: Array.isArray(coachingRaw?.whatsWorking)
+        ? coachingRaw.whatsWorking.slice(0, 3).map((x) => String(x).slice(0, 220))
+        : [],
+      whatsMissing: Array.isArray(coachingRaw?.whatsMissing)
+        ? coachingRaw.whatsMissing.slice(0, 3).map((x) => String(x).slice(0, 220))
+        : [],
+      topFixes: Array.isArray(coachingRaw?.topFixes)
+        ? coachingRaw.topFixes.slice(0, 3).map((x) => String(x).slice(0, 220))
+        : [],
+    };
+
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO video_reviews (id, user_id, platform, video_id, title, metrics_json, review_json, model, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, platform, video_id) DO UPDATE SET
+         metrics_json = excluded.metrics_json,
+         review_json = excluded.review_json,
+         model = excluded.model,
+         updated_at = excluded.updated_at`
+    )
+      .bind(
+        `vrev_${crypto.randomUUID()}`,
+        user.id,
+        platform,
+        COACHING_SENTINEL_ID,
+        "Channel Coaching Summary",
+        JSON.stringify(baseline),
+        JSON.stringify(normalizedCoaching),
+        usedModel,
+        nowIso,
+        nowIso
+      )
+      .run();
+
+    await invalidateUserCaches(env, user.id);
+
+    await logSecurityEvent(env, {
+      request,
+      eventType: "channel_coaching_generated",
+      userId: user.id,
+      ip,
+      route: "/api/channel-analytics?action=channel_coaching",
+      outcome: "success",
+      meta: { platform, model: usedModel },
+    });
+
+    return jsonResponse({
+      ok: true,
+      cached: false,
+      coaching: normalizedCoaching,
+      model: usedModel,
+      updatedAt: nowIso,
+    });
+  }
+
+  const videoId = normalizeText(body.videoId || "", 120);
 
   if (!VALID_PLATFORMS.has(platform) || !videoId) {
     return jsonResponse({ error: "Platform and videoId are required." }, 400);

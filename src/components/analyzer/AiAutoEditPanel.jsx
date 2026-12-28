@@ -89,6 +89,7 @@ export default function AiAutoEditPanel({
   const menuWrapRef = useRef(null);
   const streamEndRef = useRef(null);
   const ownedUrlsRef = useRef(new Set());
+  const handedOffUrlsRef = useRef(new Set());
   const mountedRef = useRef(true);
 
   const [videoAssets, setVideoAssets] = useState([]);
@@ -112,8 +113,17 @@ export default function AiAutoEditPanel({
 
   useEffect(() => {
     mountedRef.current = true;
+    const owned = ownedUrlsRef.current;
+    const handedOff = handedOffUrlsRef.current;
     return () => {
       mountedRef.current = false;
+      // Never revoke URLs transferred to the active editor timeline!
+      // Only clean up discarded local URLs that were never handed off or registered in parent.
+      for (const u of owned) {
+        if (!handedOff.has(u)) {
+          // URLs tracked via onTrackUrls are managed by VideoEditorView's unmount cleanup.
+        }
+      }
     };
   }, []);
 
@@ -159,16 +169,21 @@ export default function AiAutoEditPanel({
           });
         }
       } else if (nextVids.length < MAX_VIDEOS && !c.isStillFrame) {
+        const frames = c.filmstrip?.length ? c.filmstrip : c.thumbnails || [];
         nextVids.push({
           id: c.id,
           name: c.name || "Video",
           label: "",
-          duration: c.duration || 5,
+          duration: c.sourceDuration || c.duration || 5,
+          sourceDuration: c.sourceDuration || c.duration || 5,
           width: c.width || 1280,
           height: c.height || 720,
-          objectUrl: c.objectUrl || "",
-          thumbnailUrl: c.thumbnailUrl || "",
-          thumbnails: c.thumbnails || [],
+          objectUrl: c.objectUrl || c.url || c.src || "",
+          url: c.objectUrl || c.url || c.src || "",
+          src: c.objectUrl || c.src || c.url || "",
+          thumbnailUrl: c.thumbnailUrl || frames[0] || "",
+          filmstrip: frames,
+          thumbnails: frames,
           waveform: c.waveform || [],
           file: c.file || null,
         });
@@ -479,6 +494,7 @@ export default function AiAutoEditPanel({
         imageAssets: activeImages,
         transcriptsById: tMap,
         musicTrack: activeMusic,
+        prompt: instructionText,
       });
 
       if (!mountedRef.current) return;
@@ -625,6 +641,22 @@ export default function AiAutoEditPanel({
 
                 <p className="pp-ai-review-summary">{planResult.plan.summary}</p>
 
+                {planResult.builtState.durationNote && (
+                  <p
+                    className="pp-ai-review-summary"
+                    style={{
+                      fontSize: "0.78rem",
+                      opacity: 0.85,
+                      padding: "6px 10px",
+                      borderRadius: 8,
+                      border: "1px solid var(--border-subtle, #DDDCD6)",
+                      marginTop: 6,
+                    }}
+                  >
+                    {planResult.builtState.durationNote}
+                  </p>
+                )}
+
                 <div className="pp-ai-review-stats">
                   <div>
                     <small>Clips / Slides</small>
@@ -666,7 +698,26 @@ export default function AiAutoEditPanel({
                   <button
                     type="button"
                     className="pp-gemini-apply-btn"
-                    onClick={() => onApplyBuiltState?.(planResult.builtState)}
+                    onClick={() => {
+                      const st = planResult.builtState;
+                      for (const c of st?.clips || []) {
+                        if (c?.objectUrl) {
+                          handedOffUrlsRef.current.add(c.objectUrl);
+                          onTrackUrls?.("clip", c.objectUrl);
+                        }
+                      }
+                      for (const l of st?.mediaLayers || []) {
+                        if (l?.objectUrl) {
+                          handedOffUrlsRef.current.add(l.objectUrl);
+                          onTrackUrls?.("clip", l.objectUrl);
+                        }
+                      }
+                      if (st?.musicTrack?.objectUrl) {
+                        handedOffUrlsRef.current.add(st.musicTrack.objectUrl);
+                        onTrackUrls?.("music", st.musicTrack.objectUrl);
+                      }
+                      onApplyBuiltState?.(st);
+                    }}
                   >
                     <Check size={15} />
                     <span>Apply to Timeline</span>

@@ -51,7 +51,7 @@ import {
 const PricingModal = lazy(() => import("./components/analyzer/PricingModal.jsx"));
 const PublishModal = lazy(() => import("./components/analyzer/PublishModal.jsx"));
 const WorkMiniGamesModal = lazy(() => import("./components/analyzer/WorkMiniGamesModal.jsx"));
-const PlannerView = lazy(() => import("./components/analyzer/PlannerView.jsx"));
+const ScheduleCalendarView = lazy(() => import("./components/analyzer/ScheduleCalendarView.jsx"));
 const StudioView = lazy(() => import("./components/analyzer/StudioView.jsx"));
 const InsightsView = lazy(() => import("./components/analyzer/InsightsView.jsx"));
 const ClipperView = lazy(() => import("./components/analyzer/ClipperView.jsx"));
@@ -240,6 +240,9 @@ export default function Analyzer() {
   const [teleprompterProject] = useState(null);
   const [editorFile, setEditorFile] = useState(null);
   const [publishTarget, setPublishTarget] = useState(null);
+  const [videosHubTab, setVideosHubTab] = useState("analytics"); // 'analytics' | 'calendar' | 'projects'
+  const [scheduleDraft, setScheduleDraft] = useState(null);
+  const [quickAssistantRequest, setQuickAssistantRequest] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [authUser, setAuthUser] = useState(null);
   const [planPolicy, setPlanPolicy] = useState({
@@ -776,23 +779,6 @@ export default function Analyzer() {
     });
   }
 
-  function handleOpenProjectInAnalyzer(proj) {
-    setError("");
-    setAbComparison(null);
-    setActiveHistoryId(null);
-    setActiveProjectId(proj.id);
-    setIdea(proj.ideaText || "");
-    setIdeaB(proj.ideaB || "");
-    setAbOpen(Boolean(proj.ideaB));
-    setCaption(proj.caption || "");
-    if (proj.caption) setLabOpen(true);
-    setNiche(proj.niche || "");
-    setBand(proj.band || "");
-    setSubmittedWithBaseline(Boolean(proj.band));
-    setResult(proj.result || null);
-    commitViewNavigation("analyzer");
-  }
-
   function handleUseTemplateInAnalyzer(templateText) {
     setActiveProjectId(null);
     setResult(null);
@@ -1100,27 +1086,104 @@ export default function Analyzer() {
                     commitViewNavigation("editor", "timeline");
                   }}
                   onPublishVideo={(payload) => setPublishTarget(payload)}
+                  onScheduleVideo={(draft) => {
+                    setScheduleDraft(draft);
+                    navigateView("planner");
+                  }}
                   onSaveProject={handleCreateProject}
                 />
               </Suspense>
             </ErrorBoundary>
           ) : activeView === "editor" ? null : activeView === "projects" ? (
-            <ProjectsView
-              projects={projects}
-              onCreateProject={handleCreateProject}
-              onUpdateProject={handleUpdateProject}
-              onDeleteProject={handleDeleteProject}
-              onOpenInEditor={handleOpenProjectInEditor}
-              onPublishProject={handlePublishProject}
-            />
+            <div className="pp-videos-hub">
+              <div className="pp-videos-hub-tabs" role="tablist" aria-label="Your Videos sections">
+                {[
+                  { id: "analytics", label: "Analytics", icon: BarChart3 },
+                  { id: "calendar", label: "Calendar", icon: Calendar },
+                  { id: "projects", label: "Projects", icon: FolderKanban, count: projects.length },
+                ].map((tab) => {
+                  const TabIcon = tab.icon;
+                  const active = videosHubTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`pp-videos-hub-tab${active ? " is-active" : ""}`}
+                      onClick={() => setVideosHubTab(tab.id)}
+                    >
+                      <TabIcon size={13} aria-hidden="true" />
+                      <span>{tab.label}</span>
+                      {tab.count > 0 && <span className="pp-nav-count">{tab.count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {videosHubTab === "analytics" ? (
+                <Suspense fallback={<ViewLoadingFallback />}>
+                  <InsightsView
+                    compactHeader
+                    projects={projects}
+                    authUser={authUser}
+                    platformConnections={platformConnections}
+                    onOpenAnalyzer={() => navigateView("analyzer")}
+                    onAskAssistant={(text) => {
+                      setQuickAssistantRequest({ text, ts: Date.now() });
+                      navigateView("analyzer");
+                    }}
+                    onUseTopicInIdea={(topic) => handleUseTemplateInAnalyzer(topic)}
+                    onOpenProjects={() => setVideosHubTab("projects")}
+                    onOpenAccounts={() => navigateView("connect")}
+                    onOpenAuth={() => setAuthOpen(true)}
+                  />
+                </Suspense>
+              ) : videosHubTab === "calendar" ? (
+                <Suspense fallback={<ViewLoadingFallback />}>
+                  <ScheduleCalendarView
+                    projects={projects}
+                    authUser={authUser}
+                    platformConnections={platformConnections}
+                    initialScheduleDraft={scheduleDraft}
+                    onClearInitialDraft={() => setScheduleDraft(null)}
+                    onOpenAccounts={() => navigateView("connect")}
+                    onOpenAuth={(reason) => {
+                      if (reason) setAuthReason(reason);
+                      setAuthOpen(true);
+                    }}
+                    onToast={showToast}
+                  />
+                </Suspense>
+              ) : (
+                <ProjectsView
+                  projects={projects}
+                  onCreateProject={handleCreateProject}
+                  onUpdateProject={handleUpdateProject}
+                  onDeleteProject={handleDeleteProject}
+                  onOpenInEditor={handleOpenProjectInEditor}
+                  onPublishProject={handlePublishProject}
+                  onScheduleProject={(draft) => {
+                    setScheduleDraft(draft);
+                    setVideosHubTab("calendar");
+                  }}
+                />
+              )}
+            </div>
           ) : activeView === "planner" ? (
             <Suspense fallback={<ViewLoadingFallback />}>
-              <PlannerView
+              <ScheduleCalendarView
                 projects={projects}
-                onUpdateProject={handleUpdateProject}
-                onCreateProject={handleCreateProject}
-                onOpenInAnalyzer={handleOpenProjectInAnalyzer}
-                onOpenProjects={() => navigateView("projects")}
+                authUser={authUser}
+                platformConnections={platformConnections}
+                initialScheduleDraft={scheduleDraft}
+                onClearInitialDraft={() => setScheduleDraft(null)}
+                onOpenAccounts={() => navigateView("connect")}
+                onOpenAuth={(reason) => {
+                  if (reason) setAuthReason(reason);
+                  setAuthOpen(true);
+                }}
+                onToast={showToast}
               />
             </Suspense>
           ) : activeView === "studio" ? (
@@ -1141,8 +1204,15 @@ export default function Analyzer() {
                 authUser={authUser}
                 platformConnections={platformConnections}
                 onOpenAnalyzer={() => navigateView("analyzer")}
+                onAskAssistant={(text) => {
+                  setQuickAssistantRequest({ text, ts: Date.now() });
+                  navigateView("analyzer");
+                }}
                 onUseTopicInIdea={(topic) => handleUseTemplateInAnalyzer(topic)}
-                onOpenProjects={() => navigateView("projects")}
+                onOpenProjects={() => {
+                  setVideosHubTab("projects");
+                  navigateView("projects");
+                }}
                 onOpenAccounts={() => navigateView("connect")}
                 onOpenAuth={() => setAuthOpen(true)}
               />
@@ -1220,6 +1290,8 @@ export default function Analyzer() {
                 onOpenIgModal={() => setIgModalOpen(true)}
                 authUser={authUser}
                 connectedPlatforms={connectedPlatforms}
+                quickAssistantRequest={quickAssistantRequest}
+                onClearQuickAssistant={() => setQuickAssistantRequest(null)}
                 onOpenAccounts={() => navigateView("connect")}
                 activeProject={activeProject}
                 onSaveDraft={handleSaveCurrentToProjects}
@@ -1291,6 +1363,10 @@ export default function Analyzer() {
                       onClearInitialFile={() => setEditorFile(null)}
                       onSendToAnalyzer={handleSendClipToAnalyzer}
                       onPublishVideo={(payload) => setPublishTarget(payload)}
+                      onScheduleVideo={(draft) => {
+                        setScheduleDraft(draft);
+                        navigateView("planner");
+                      }}
                       onSaveProject={handleCreateProject}
                     />
                   </Suspense>

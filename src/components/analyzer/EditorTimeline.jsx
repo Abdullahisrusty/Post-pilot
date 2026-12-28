@@ -317,6 +317,7 @@ const EditorTimeline = memo(function EditorTimeline({
   mobileEditsMode = false,
   allClipsMuted = false,
   onToggleMuteAll,
+  scrollResetKey = 0,
 }) {
   const scrollWrapRef = useRef(null);
   const minimapRef = useRef(null);
@@ -441,6 +442,15 @@ const EditorTimeline = memo(function EditorTimeline({
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [pxPerSec, syncScrollMetrics]);
+
+  useEffect(() => {
+    if (!scrollResetKey) return;
+    const el = scrollWrapRef.current;
+    if (el) {
+      el.scrollLeft = 0;
+      syncScrollMetrics();
+    }
+  }, [scrollResetKey, syncScrollMetrics]);
 
   // Keep playhead updated on GPU when idle/scrubbing
   useEffect(() => {
