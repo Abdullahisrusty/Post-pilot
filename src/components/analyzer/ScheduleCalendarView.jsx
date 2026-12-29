@@ -596,6 +596,17 @@ export default function ScheduleCalendarView({
           }),
         });
         const initData = await initRes.json().catch(() => ({}));
+        if (initRes.status === 402 || initData?.code === "upgrade_required") {
+          window.dispatchEvent(
+            new CustomEvent("pp:open-pricing", {
+              detail: {
+                kind: "limit_reached",
+                reason: initData?.error || "You've hit your Free plan publishing limit. Upgrade to Pro to keep going.",
+              },
+            })
+          );
+          throw new Error(initData?.error || "Upgrade to Pro to continue.");
+        }
         if (!initRes.ok || !initData?.uploadUrl) {
           throw new Error(initData?.error || "Could not start YouTube upload.");
         }
@@ -782,6 +793,17 @@ export default function ScheduleCalendarView({
         body: fd,
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data?.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: {
+              kind: "limit_reached",
+              reason: data?.error || "You've hit your Free plan publishing limit. Upgrade to Pro to keep going.",
+            },
+          })
+        );
+        throw new Error(data?.error || "Upgrade to Pro to continue.");
+      }
       const platRes = data?.results?.[item.platform];
       if (!res.ok || (!platRes?.ok && !platRes?.pending)) {
         throw new Error(platRes?.error || data?.error || "Publish failed.");

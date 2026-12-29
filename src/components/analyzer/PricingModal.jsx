@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, CreditCard, Sparkles, X } from "lucide-react";
+import { Check, CreditCard, Lock, Sparkles, X } from "lucide-react";
+import CancelSubscriptionModal from "./CancelSubscriptionModal.jsx";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 
 const PLANS = [
@@ -45,6 +46,7 @@ export default function PricingModal({
   isOpen,
   selectedPlanId,
   authUser = null,
+  pricingContext = null,
   onPlanUpdated,
   onClose,
 }) {
@@ -57,14 +59,13 @@ export default function PricingModal({
     }
   });
   const [notice, setNotice] = useState("");
-  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
-  const [cancelingPlan, setCancelingPlan] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.22);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     setNotice("");
-    setCancelConfirmOpen(false);
+    setCancelModalOpen(false);
     const onKeyDown = (e) => {
       if (e.key === "Escape") onClose();
     };
@@ -77,28 +78,10 @@ export default function PricingModal({
   const isProActive = selectedPlanId === "pro" || selectedPlanId === "studio";
   const isAlreadyCanceling = Boolean(authUser?.cancelAtPeriodEnd);
 
-  async function handleConfirmCancelPlan() {
-    if (cancelingPlan) return;
-    setCancelingPlan(true);
-    setNotice("");
-    try {
-      const res = await fetch("/api/billing/cancel", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Could not update subscription.");
-      }
-      setCancelConfirmOpen(false);
-      setNotice(data.message || "Auto-renewal stopped with zero future charges.");
-      onPlanUpdated?.(data);
-    } catch (err) {
-      setNotice(err.message || "Unable to cancel plan right now.");
-    } finally {
-      setCancelingPlan(false);
-    }
+  function handleCanceledPlan(data) {
+    setCancelModalOpen(false);
+    setNotice(data?.message || "Auto-renewal stopped with zero future charges.");
+    onPlanUpdated?.(data);
   }
 
   function handleProInterest() {
@@ -148,6 +131,35 @@ export default function PricingModal({
             <X size={16} />
           </button>
         </div>
+
+        {pricingContext && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 12,
+              padding: "10px 12px",
+              borderRadius: 12,
+              border: "1px solid var(--border-strong, #c8c5bd)",
+              background: "var(--bg-inset, #efece6)",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+            }}
+          >
+            <Lock size={15} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <strong style={{ fontSize: 13 }}>
+                {pricingContext.kind === "pro_feature" ? "Pro Plan Feature" : "Limit Reached"}
+              </strong>
+              <span style={{ fontSize: 12, color: "var(--text-secondary, #475569)" }}>
+                {pricingContext.reason ||
+                  (pricingContext.kind === "pro_feature"
+                    ? "This feature is included in the Pro plan. Upgrade to unlock it."
+                    : "You've hit your Free plan limit. Upgrade to Pro to keep going.")}
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="pp-billing-row">
           <div className="pp-billing-switch" role="group" aria-label="Billing interval">
@@ -278,47 +290,26 @@ export default function PricingModal({
               {authUser?.planRenewsAt ? `on ${String(authUser.planRenewsAt).slice(0, 10)}` : "at period end"}{" "}
               — zero future charges.
             </span>
-          ) : !cancelConfirmOpen ? (
+          ) : (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span>Need to stop your Pro plan? Cancel anytime in 1 step.</span>
               <button
                 type="button"
                 className="pp-btn-ghost pp-btn-xs"
-                onClick={() => setCancelConfirmOpen(true)}
+                onClick={() => setCancelModalOpen(true)}
               >
                 Cancel Plan
               </button>
             </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span>
-                Confirm stopping renewal? You keep Pro access through{" "}
-                <strong>
-                  {authUser?.planRenewsAt ? String(authUser.planRenewsAt).slice(0, 10) : "the end of this billing period"}
-                </strong>{" "}
-                with zero future charges.
-              </span>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="pp-btn-danger pp-btn-xs"
-                  disabled={cancelingPlan}
-                  onClick={handleConfirmCancelPlan}
-                >
-                  {cancelingPlan ? "Stopping renewal..." : "Confirm Cancel Plan"}
-                </button>
-                <button
-                  type="button"
-                  className="pp-btn-ghost pp-btn-xs"
-                  disabled={cancelingPlan}
-                  onClick={() => setCancelConfirmOpen(false)}
-                >
-                  Keep Plan
-                </button>
-              </div>
-            </div>
           )}
         </div>
+
+        <CancelSubscriptionModal
+          isOpen={cancelModalOpen}
+          planRenewsAt={authUser?.planRenewsAt || ""}
+          onCanceled={handleCanceledPlan}
+          onClose={() => setCancelModalOpen(false)}
+        />
 
         <p className="pp-setting-sub" style={{ marginTop: 12, textAlign: "center" }}>
           Shown in USD. Taxes (such as GST) are displayed before checkout once billing launches — no

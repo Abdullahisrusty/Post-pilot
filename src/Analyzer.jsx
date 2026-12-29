@@ -34,6 +34,7 @@ import PopWindowButton from "./components/analyzer/PopWindowButton.jsx";
 import AuthModal from "./components/analyzer/AuthModal.jsx";
 import AgeConsentModal from "./components/analyzer/AgeConsentModal.jsx";
 import DeleteAccountModal from "./components/analyzer/DeleteAccountModal.jsx";
+import FeedbackModal from "./components/analyzer/FeedbackModal.jsx";
 import { clearEditorDraft } from "./components/analyzer/editorStorage.js";
 import LegalFooter from "./components/LegalFooter";
 import { clearClientQueryCache } from "./lib/queryCache";
@@ -231,6 +232,8 @@ export default function Analyzer() {
   const [igModalOpen, setIgModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [pricingContext, setPricingContext] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [igProfile, setIgProfile] = useState(() => loadStoredJson(IG_STORAGE_KEY, null));
   const [connectedPlatforms, setConnectedPlatforms] = useState(() =>
     loadStoredJson(CONNECTED_PLATFORMS_KEY, [])
@@ -290,6 +293,8 @@ export default function Analyzer() {
     };
     const onNeedUpgrade = (e) => {
       const reason = e?.detail?.reason || "Daily free limit reached — view plans.";
+      const kind = e?.detail?.kind || "limit_reached";
+      setPricingContext({ kind, reason });
       setPricingOpen(true);
       showToast(reason);
     };
@@ -610,6 +615,7 @@ export default function Analyzer() {
       throw new Error(data.error || "Sign in free to keep analyzing ideas.");
     }
     if (res.status === 402 || data.code === "upgrade_required") {
+      setPricingContext({ kind: "limit_reached", reason: data.error || "Daily free limit reached." });
       setPricingOpen(true);
       showToast(data.error || "Daily free limit reached.");
       throw new Error(data.error || "Daily free limit reached.");
@@ -1433,10 +1439,14 @@ export default function Analyzer() {
         onNavigateView={(viewId) => navigateView(viewId)}
         onOpenConnectView={() => navigateView("connect")}
         onOpenIgModal={() => setIgModalOpen(true)}
-        onOpenPricing={() => setPricingOpen(true)}
+        onOpenPricing={() => {
+          setPricingContext(null);
+          setPricingOpen(true);
+        }}
         onExportWorkspace={handleExportWorkspace}
         onClearHistory={clearHistory}
         onOpenDeleteAccount={() => setDeleteAccountOpen(true)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
         onClose={() => setMenuOpen(false)}
       />
 
@@ -1543,12 +1553,21 @@ export default function Analyzer() {
         }}
       />
 
+      <FeedbackModal
+        isOpen={feedbackOpen}
+        onSubmitted={(type) =>
+          showToast(type === "bug_report" ? "Bug report sent — thank you!" : "Feature request sent — thank you!")
+        }
+        onClose={() => setFeedbackOpen(false)}
+      />
+
       {pricingOpen && (
         <Suspense fallback={null}>
           <PricingModal
             isOpen={pricingOpen}
             selectedPlanId={settings.selectedPlanId || "free"}
             authUser={authUser}
+            pricingContext={pricingContext}
             onPlanUpdated={(data) => {
               if (data?.cancelAtPeriodEnd) {
                 setAuthUser((prev) =>
@@ -1559,7 +1578,10 @@ export default function Analyzer() {
                 showToast("Subscription renewal canceled");
               }
             }}
-            onClose={() => setPricingOpen(false)}
+            onClose={() => {
+              setPricingOpen(false);
+              setPricingContext(null);
+            }}
           />
         </Suspense>
       )}

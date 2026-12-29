@@ -338,6 +338,7 @@ export default function VideoEditorView({
   const [shuttleRate, setShuttleRate] = useState(0);
   const [playhead, setPlayhead] = useState(0);
   const [loadingFiles, setLoadingFiles] = useState(false);
+  const [loadingSampleClip, setLoadingSampleClip] = useState(false);
   const [aiBusy, setAiBusy] = useState("");
   const [splitFlash, setSplitFlash] = useState(false);
   const [globalFileDragOver, setGlobalFileDragOver] = useState(false);
@@ -1816,6 +1817,22 @@ export default function VideoEditorView({
     }
   }
 
+  async function handleLoadSampleClip() {
+    if (loadingSampleClip || loadingFiles) return;
+    setLoadingSampleClip(true);
+    try {
+      const { generateSampleClipFile } = await import("./sampleClipGenerator.js");
+      const sampleFile = await generateSampleClipFile({ durationSec: 8 });
+      if (!mountedRef.current) return;
+      await handleAddFiles([sampleFile]);
+      pushToast("8s sample clip loaded — try trimming, captions, or 1080p export", "success");
+    } catch (err) {
+      pushToast(err?.message || "Could not create sample clip in this browser.", "error");
+    } finally {
+      if (mountedRef.current) setLoadingSampleClip(false);
+    }
+  }
+
   async function handleAddFiles(fileList, opts = {}) {
     const allFiles = Array.from(fileList || []);
     const videos = allFiles.filter(
@@ -2801,11 +2818,20 @@ export default function VideoEditorView({
                 .trim(),
             }),
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data.segments) && data.segments.length > 0) {
-              generatedSegments = data.segments;
-            }
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 402 || data?.code === "upgrade_required") {
+            window.dispatchEvent(
+              new CustomEvent("pp:open-pricing", {
+                detail: {
+                  kind: "limit_reached",
+                  reason: data?.error || "You've hit your Free plan limit for AI captions. Upgrade to Pro to keep going.",
+                },
+              })
+            );
+            return;
+          }
+          if (res.ok && Array.isArray(data.segments) && data.segments.length > 0) {
+            generatedSegments = data.segments;
           }
         } catch {
           // Fallback below
@@ -2881,8 +2907,19 @@ export default function VideoEditorView({
           captions: overlays.map((o) => ({ id: o.id, text: o.text })),
         }),
       });
-      if (!res.ok) throw new Error("Translation API unavailable.");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data?.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: {
+              kind: "limit_reached",
+              reason: data?.error || "You've hit your Free plan limit for AI translation. Upgrade to Pro to keep going.",
+            },
+          })
+        );
+        throw new Error(data?.error || "Upgrade to Pro to continue.");
+      }
+      if (!res.ok) throw new Error(data?.error || "Translation API unavailable.");
       if (!Array.isArray(data.captions)) throw new Error("Invalid translation payload.");
       const map = new Map(data.captions.map((c) => [c.id, c.text]));
       commitHistorySnapshot();
@@ -3224,12 +3261,22 @@ export default function VideoEditorView({
           })),
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.matches)) {
-          setSemanticMatches(data.matches);
-          return;
-        }
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data?.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: {
+              kind: "limit_reached",
+              reason: data?.error || "You've hit your Free plan limit for AI search. Upgrade to Pro to keep going.",
+            },
+          })
+        );
+        setSemanticMatches(null);
+        return;
+      }
+      if (res.ok && Array.isArray(data.matches)) {
+        setSemanticMatches(data.matches);
+        return;
       }
       setSemanticMatches(null);
     } catch {
@@ -3559,6 +3606,17 @@ export default function VideoEditorView({
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data?.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: {
+              kind: "limit_reached",
+              reason: data?.error || "You've hit your Free plan limit for AI commands. Upgrade to Pro to keep going.",
+            },
+          })
+        );
+        return;
+      }
       if (!res.ok) {
         pushToast(data.error || "Could not interpret that edit right now.", "error");
         return;
@@ -4103,6 +4161,15 @@ export default function VideoEditorView({
             >
               <Upload size={14} />
               <span>Choose Video Clips</span>
+            </button>
+            <button
+              type="button"
+              className="pp-btn-ghost"
+              disabled={loadingSampleClip || loadingFiles}
+              onClick={handleLoadSampleClip}
+            >
+              <Sparkles size={14} />
+              <span>{loadingSampleClip ? "Creating 8s Sample..." : "Try with 8s Sample Clip"}</span>
             </button>
             <button
               type="button"
@@ -5053,6 +5120,8 @@ export default function VideoEditorView({
             onTogglePlayPause={togglePlayPause}
             onToggleCropMode={() => setCropEditMode((v) => !v)}
             onAddMarker={() => timelineProps.onAddMarkerAt?.(playheadRef.current)}
+            onLoadSampleClip={handleLoadSampleClip}
+            loadingSampleClip={loadingSampleClip}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onSplitAtPlayhead={handleSplitAtPlayhead}

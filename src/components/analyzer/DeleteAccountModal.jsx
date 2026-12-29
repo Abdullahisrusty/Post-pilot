@@ -1,11 +1,22 @@
 import { useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
 
+const DELETE_REASONS = [
+  "Too complex",
+  "Missing a feature",
+  "Found another tool",
+  "Too expensive",
+  "Just testing",
+  "Other",
+];
+
 /**
  * Calm Right-to-Erasure confirmation modal wired to DELETE /api/account.
  */
 export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClose }) {
   const [confirmInput, setConfirmInput] = useState("");
+  const [reason, setReason] = useState("");
+  const [comment, setComment] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
@@ -19,6 +30,21 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
     setDeleting(true);
     setError("");
     try {
+      const trimmedReason = reason.trim();
+      const trimmedComment = comment.trim();
+      if (trimmedReason || trimmedComment) {
+        await fetch("/api/feedback", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventType: "account_delete",
+            reason: trimmedReason,
+            comment: trimmedComment,
+          }),
+        }).catch(() => {});
+      }
+
       const res = await fetch("/api/account", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -29,6 +55,8 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
         throw new Error(data.error || "Could not delete account right now.");
       }
       setConfirmInput("");
+      setReason("");
+      setComment("");
       await onDeleted?.();
     } catch (err) {
       setError(err.message || "Account deletion failed.");
@@ -83,6 +111,36 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
               is kept in security logs for legal compliance (zero name, email, or tokens).
             </li>
           </ul>
+
+          <div className="pp-field" style={{ gap: 8 }}>
+            <span className="pp-label">Before you go — why are you leaving? (Optional)</span>
+            <div className="pp-drawer-bands" style={{ flexWrap: "wrap" }}>
+              {DELETE_REASONS.map((item) => {
+                const active = reason === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    disabled={deleting}
+                    className={`pp-view-pill${active ? " is-active" : ""}`}
+                    onClick={() => setReason(active ? "" : item)}
+                  >
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+            <textarea
+              className="pp-input"
+              rows={2}
+              maxLength={500}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Anything we could improve? (optional, anonymous)"
+              disabled={deleting}
+              style={{ resize: "vertical", minHeight: 58 }}
+            />
+          </div>
 
           <label className="pp-field">
             <span className="pp-label">Type DELETE to confirm</span>

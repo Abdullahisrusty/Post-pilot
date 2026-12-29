@@ -120,6 +120,8 @@ export default function MobileEditsStudio({
   onTogglePlayPause,
   onToggleCropMode,
   onAddMarker,
+  onLoadSampleClip,
+  loadingSampleClip = false,
   onUndo,
   onRedo,
   onSplitAtPlayhead,
@@ -311,6 +313,17 @@ export default function MobileEditsStudio({
                 <Plus size={14} />
                 <span>Add Media</span>
               </button>
+              {onLoadSampleClip && (
+                <button
+                  type="button"
+                  className="pp-mob-chip-btn"
+                  disabled={loadingSampleClip}
+                  onClick={onLoadSampleClip}
+                >
+                  <Film size={14} />
+                  <span>{loadingSampleClip ? "Creating 8s Sample..." : "Try with 8s Sample Clip"}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="pp-mob-chip-btn"

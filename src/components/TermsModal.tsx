@@ -18,7 +18,7 @@ const TERMS_SECTIONS = [
   {
     id: "01",
     title: "Account & Acceptable Use",
-    body: `${BRAND_NAME} is operated as an independent creator software project (effective ${LEGAL.lastUpdated}). You are responsible for safeguarding your login credentials and agree only to upload, edit, and publish media you have the legal right to use.`,
+    body: `${BRAND_NAME} is operated by ${LEGAL.operator} (effective ${LEGAL.lastUpdated}). You are responsible for safeguarding your login credentials and agree only to upload, edit, and publish media you have the legal right to use.`,
   },
   {
     id: "02",

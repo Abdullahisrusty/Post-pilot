@@ -300,6 +300,17 @@ export default function ClipperView({
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data.code === "upgrade_required") {
+        window.dispatchEvent(
+          new CustomEvent("pp:open-pricing", {
+            detail: {
+              kind: "limit_reached",
+              reason: data.error || "You've hit your Free plan limit for Clip Videos. Upgrade to Pro to keep going.",
+            },
+          })
+        );
+        throw new Error(data.error || "Upgrade to Pro to continue.");
+      }
       if (!res.ok) {
         throw new Error(data.error || "Unable to find clips right now.");
       }

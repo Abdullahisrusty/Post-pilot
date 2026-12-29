@@ -30,14 +30,14 @@ export default function LegalFooter({ variant = "app" }: LegalFooterProps) {
       <div className="mx-auto flex max-w-[1140px] flex-col gap-1.5 md:flex-row md:items-start md:justify-between md:gap-6">
         <div className="min-w-0">
           <p>
-            © {year} {LEGAL.brandName} · {LEGAL.businessType} · {LEGAL.address}
+            © {year} {LEGAL.operator} · {LEGAL.jurisdiction}
           </p>
           <p>
             {g.designation}: {g.name} ·{" "}
             <a className={linkClass} href={`mailto:${g.email}`}>
               {g.email}
             </a>
-            {g.phone ? ` · ${g.phone}` : ""} ·{" "}
+            {" · "}
             <Link className={linkClass} to="/grievance">
               Grievance redressal
             </Link>

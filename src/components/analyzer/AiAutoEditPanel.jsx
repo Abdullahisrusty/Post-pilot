@@ -468,12 +468,22 @@ export default function AiAutoEditPanel({
               : null,
           }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.plan && !data.fallbackToLocal) {
-            finalPlan = data.plan;
-            modeLabel = `GritReach AI (${data.modelUsed || "Director"})`;
-          }
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 402 || data?.code === "upgrade_required") {
+          window.dispatchEvent(
+            new CustomEvent("pp:open-pricing", {
+              detail: {
+                kind: "limit_reached",
+                reason: data?.error || "You've hit your Free plan limit for AI Edit. Upgrade to Pro to keep going.",
+              },
+            })
+          );
+          setStatusMsg(data?.error || "Free plan limit reached. Upgrade to Pro to keep going.");
+          return;
+        }
+        if (res.ok && data?.plan && !data.fallbackToLocal) {
+          finalPlan = data.plan;
+          modeLabel = `GritReach AI (${data.modelUsed || "Director"})`;
         }
       } catch {
         // Clean local fallback handled below.

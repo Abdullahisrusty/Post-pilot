@@ -1,0 +1,162 @@
+import { useEffect, useState } from "react";
+import { Bug, Lightbulb, Send, X } from "lucide-react";
+
+/**
+ * Lightweight anonymized Bug Report / Feature Request modal backed by POST /api/feedback.
+ */
+export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
+  const [eventType, setEventType] = useState("bug_report");
+  const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    setError("");
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !submitting) onClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, submitting, onClose]);
+
+  if (!isOpen) return null;
+
+  const canSubmit = comment.trim().length > 0 && !submitting;
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (!canSubmit) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventType,
+          reason: eventType === "bug_report" ? "Bug Report" : "Feature Request",
+          comment: comment.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Could not send feedback right now.");
+      }
+      setComment("");
+      onSubmitted?.(eventType);
+      onClose?.();
+    } catch (err) {
+      setError(err.message || "Could not send feedback right now.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      className="pp-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pp-feedback-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose?.();
+      }}
+    >
+      <div className="pp-modal pp-glass pp-delete-acct-modal">
+        <div className="pp-modal-header">
+          <div className="pp-modal-title-row">
+            <h2 id="pp-feedback-title" className="pp-modal-title">
+              Report Bug / Request Feature
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="pp-icon-btn"
+            disabled={submitting}
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="pp-delete-acct-form">
+          <p className="pp-modal-desc">
+            Anonymous &amp; DPDP-safe — no email or account ID is attached.
+          </p>
+
+          <div className="pp-drawer-bands" role="group" aria-label="Feedback type">
+            <button
+              type="button"
+              disabled={submitting}
+              className={`pp-view-pill${eventType === "bug_report" ? " is-active" : ""}`}
+              onClick={() => setEventType("bug_report")}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <Bug size={13} aria-hidden="true" />
+              <span>Bug Report</span>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              className={`pp-view-pill${eventType === "feature_request" ? " is-active" : ""}`}
+              onClick={() => setEventType("feature_request")}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <Lightbulb size={13} aria-hidden="true" />
+              <span>Feature Request</span>
+            </button>
+          </div>
+
+          <label className="pp-field">
+            <span className="pp-label">
+              {eventType === "bug_report" ? "What happened?" : "What should we build next?"}
+            </span>
+            <textarea
+              className="pp-input"
+              rows={4}
+              maxLength={500}
+              autoFocus
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder={
+                eventType === "bug_report"
+                  ? "Describe the issue and where you saw it (max 500 chars)..."
+                  : "Describe the feature or workflow improvement (max 500 chars)..."
+              }
+              disabled={submitting}
+              style={{ resize: "vertical", minHeight: 92 }}
+            />
+          </label>
+
+          {error && (
+            <div className="pp-error" role="alert">
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="pp-delete-acct-actions">
+            <button
+              type="button"
+              className="pp-btn-ghost pp-btn-sm"
+              disabled={submitting}
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="pp-btn-primary pp-btn-sm"
+              disabled={!canSubmit}
+            >
+              <Send size={13} aria-hidden="true" />
+              <span>{submitting ? "Sending..." : "Send Feedback"}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

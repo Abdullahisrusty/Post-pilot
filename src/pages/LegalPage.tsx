@@ -127,8 +127,8 @@ export default function LegalPage({ kind }: LegalPageProps) {
           {kind === "privacy" && (
             <>
               <Section title="1. Operator &amp; Scope">
-                This Privacy Policy explains how <strong>{LEGAL.brandName}</strong> (operated as an{" "}
-                {LEGAL.businessType.toLowerCase()}, {LEGAL.address}) handles personal data when you
+                This Privacy Policy explains how <strong>{LEGAL.operator}</strong> (
+                {LEGAL.jurisdiction}) handles personal data when you
                 use our web application, AI advisor, video editor, and social publishing
                 integrations, in accordance with India&apos;s Digital Personal Data Protection Act,
                 2023 (DPDP Act) and the Information Technology (Reasonable Security Practices and
@@ -260,7 +260,7 @@ export default function LegalPage({ kind }: LegalPageProps) {
                 <a className="text-white underline" href={`mailto:${g.email}`}>
                   {g.email}
                 </a>{" "}
-                {g.phone ? `· Phone: ${g.phone} ` : ""}· Hours: {g.hours}.
+                · Hours: {g.hours}.
               </Section>
             </>
           )}
@@ -269,7 +269,7 @@ export default function LegalPage({ kind }: LegalPageProps) {
             <>
               <Section title="1. Acceptance of Terms &amp; Operator">
                 By accessing or using <strong>{LEGAL.brandName}</strong> (effective{" "}
-                {LEGAL.lastUpdated}), operated as an {LEGAL.businessType.toLowerCase()}, you agree
+                {LEGAL.lastUpdated}), operated by <strong>{LEGAL.operator}</strong>, you agree
                 to these Terms &amp; Conditions. If you do not agree, please discontinue use of the
                 service. Questions may be sent to{" "}
                 <a className="text-white underline" href={`mailto:${LEGAL.supportEmail}`}>
@@ -320,8 +320,8 @@ export default function LegalPage({ kind }: LegalPageProps) {
                   .
                 </p>
                 <p className="mt-2">
-                  These Terms are governed by the laws of India, with disputes subject to the
-                  competent courts in {LEGAL.jurisdictionCity}.
+                  These Terms are governed by the laws of {LEGAL.jurisdiction}, with disputes subject to the
+                  competent courts in {LEGAL.jurisdiction}.
                 </p>
               </Section>
             </>
@@ -384,10 +384,10 @@ export default function LegalPage({ kind }: LegalPageProps) {
                     <strong>Role:</strong> {g.designation}
                   </div>
                   <div>
-                    <strong>Project:</strong> {LEGAL.brandName} ({LEGAL.businessType})
+                    <strong>Operator:</strong> {LEGAL.operator}
                   </div>
                   <div>
-                    <strong>Location:</strong> {LEGAL.address}
+                    <strong>Location:</strong> {LEGAL.jurisdiction}
                   </div>
                   <div>
                     <strong>Email:</strong>{" "}
@@ -395,11 +395,6 @@ export default function LegalPage({ kind }: LegalPageProps) {
                       {g.email}
                     </a>
                   </div>
-                  {g.phone && (
-                    <div>
-                      <strong>Phone:</strong> {g.phone}
-                    </div>
-                  )}
                   <div>
                     <strong>Hours:</strong> {g.hours}
                   </div>

@@ -371,12 +371,26 @@ export async function transcribeVideoAssetsWithCache(videoAssets = [], { onProgr
       form.append("audio", wavFile);
       form.append("durationSec", String(Math.round(cursorSec)));
       const res = await fetch("/api/transcribe", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402 || data?.code === "upgrade_required") {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("pp:open-pricing", {
+              detail: {
+                kind: "limit_reached",
+                reason: data?.error || "You've hit your Free plan transcription limit. Upgrade to Pro to keep going.",
+              },
+            })
+          );
+        }
+        throw new Error(data?.error || "Upgrade to Pro to continue.");
+      }
       if (res.ok) {
-        const data = await res.json();
         apiWords = Array.isArray(data?.words) ? data.words : [];
         apiSegments = Array.isArray(data?.segments) ? data.segments : [];
       }
-    } catch {
+    } catch (err) {
+      if (err?.message && /upgrade to pro/i.test(err.message)) throw err;
       // Fallback gracefully with local audio pause & speech energy slots.
     }
 

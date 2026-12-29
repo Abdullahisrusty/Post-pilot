@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3,
+  Bug,
   Calendar,
   Clapperboard,
   Cloud,
@@ -57,6 +58,7 @@ export default function AppMenuDrawer({
   onExportWorkspace,
   onClearHistory,
   onOpenDeleteAccount,
+  onOpenFeedback,
   onClose,
 }) {
   const [clearedNote, setClearedNote] = useState(false);
@@ -403,6 +405,21 @@ export default function AppMenuDrawer({
                 <span>Export workspace backup (JSON)</span>
               </span>
               <span className="pp-drawer-link-meta">{projectsCount} projects</span>
+            </button>
+
+            <button
+              type="button"
+              className="pp-drawer-link-row"
+              onClick={() => {
+                onClose();
+                onOpenFeedback?.();
+              }}
+            >
+              <span className="pp-drawer-link-left">
+                <Bug size={14} aria-hidden="true" />
+                <span>Report Bug / Feedback</span>
+              </span>
+              <span className="pp-drawer-link-meta">Send note</span>
             </button>
 
             <button
