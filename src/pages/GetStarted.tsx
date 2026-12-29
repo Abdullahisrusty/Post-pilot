@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { MotionConfig, motion } from "motion/react";
 import { ArrowRight, LogIn, UserPlus, X } from "lucide-react";
 import { BRAND_NAME } from "../config/brand";
@@ -14,6 +14,7 @@ import "../landing.css";
 
 export default function GetStarted() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("signup");
@@ -46,6 +47,10 @@ export default function GetStarted() {
       navigate(`/studio${window.location.search}`, { replace: true });
       return;
     }
+    const stateNotice = (location.state as { authNotice?: string } | null)?.authNotice;
+    if (stateNotice) {
+      setAuthNotice(stateNotice);
+    }
     const authErr = params.get("auth_error");
     if (authErr) {
       setAuthNotice(authErr);
@@ -65,7 +70,7 @@ export default function GetStarted() {
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [navigate, location.state]);
 
   const goToStudio = () => {
     navigate("/studio");

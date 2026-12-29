@@ -41,7 +41,7 @@ export default function CookieConsent() {
       role="dialog"
       aria-modal="false"
       aria-labelledby="pp-cookie-title"
-      className="pp-landing-root pp-editorial-sans fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-[640px] rounded-2xl border border-white/20 bg-[#0E1822]/92 p-4 text-[#F1F5F9] shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:right-4 sm:left-4"
+      className="pp-landing-root pp-editorial-sans fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-[640px] rounded-2xl border border-white/16 bg-[#111113]/95 p-4 text-[#f4f2ec] shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:right-4 sm:left-4"
     >
       <div className="flex items-start gap-3">
         <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/18 bg-white/8">
@@ -94,7 +94,7 @@ export default function CookieConsent() {
               <button
                 type="button"
                 onClick={() => decide(embeds)}
-                className="rounded-full bg-[#F4F3EF] px-4 py-1.5 text-xs font-bold text-[#0B131A] hover:bg-white"
+                className="min-h-[32px] rounded-full bg-[#f4f2ec] px-4 py-1.5 text-xs font-bold text-[#09090a] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 Save choices
               </button>
@@ -103,21 +103,21 @@ export default function CookieConsent() {
                 <button
                   type="button"
                   onClick={() => decide(true)}
-                  className="rounded-full bg-[#F4F3EF] px-4 py-1.5 text-xs font-bold text-[#0B131A] hover:bg-white"
+                  className="min-h-[32px] rounded-full bg-[#f4f2ec] px-4 py-1.5 text-xs font-bold text-[#09090a] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 >
                   Accept all
                 </button>
                 <button
                   type="button"
                   onClick={() => decide(false)}
-                  className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white hover:bg-white/18"
+                  className="min-h-[32px] rounded-full border border-white/20 bg-white/8 px-4 py-1.5 text-xs font-semibold text-[#f4f2ec] transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 >
                   Essential only
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowDetails(true)}
-                  className="px-2 py-1.5 text-xs font-semibold text-[#CBD5E1] underline underline-offset-2 hover:text-white"
+                  className="min-h-[32px] px-2 py-1.5 text-xs font-semibold text-[#d4d4d8] underline underline-offset-2 transition hover:text-white focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
                 >
                   Customize
                 </button>

@@ -29,6 +29,10 @@
   .pp-landing-root button:not(:disabled) {
     cursor: pointer;
   }
+
+  .pp-landing-root {
+    overflow-x: clip;
+  }
 }
 
 .pp-editorial-sans {

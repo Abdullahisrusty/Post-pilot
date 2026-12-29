@@ -50,26 +50,26 @@ export default function LegalPage({ kind }: LegalPageProps) {
   }, [info.title, kind]);
 
   return (
-    <div className="pp-landing-root pp-editorial-sans min-h-[100svh] bg-[#0B1118] text-[#E2E8F0]">
-      <header className="border-b border-white/10 bg-[#0E1620]/85 backdrop-blur-md">
+    <div className="pp-landing-root pp-editorial-sans min-h-[100svh] bg-[#09090a] text-[#e5e5e3]">
+      <header className="border-b border-white/10 bg-[#111113]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-[920px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#F1F5F9] transition hover:bg-white/12"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-[#f4f2ec] transition hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Home</span>
             </Link>
             <Link
               to="/studio"
-              className="rounded-full bg-[#F4F3EF] px-3.5 py-1.5 text-xs font-bold text-[#0B131A] transition hover:bg-white"
+              className="inline-flex min-h-[34px] items-center rounded-full bg-[#f4f2ec] px-3.5 py-1.5 text-xs font-bold text-[#09090a] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               Open Studio
             </Link>
           </div>
 
-          <nav aria-label="Legal sections" className="flex flex-wrap gap-2 text-xs">
+          <nav aria-label="Legal sections" className="flex flex-wrap gap-1.5 text-xs">
             {(
               [
                 { to: "/privacy", label: "Privacy", active: kind === "privacy" },
@@ -81,10 +81,10 @@ export default function LegalPage({ kind }: LegalPageProps) {
               <Link
                 key={item.to}
                 to={item.to}
-                className={`rounded-full px-3 py-1 font-semibold transition ${
+                className={`inline-flex min-h-[32px] items-center rounded-full px-3 py-1 font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 ${
                   item.active
-                    ? "bg-white/18 text-white"
-                    : "text-[#94A3B8] hover:bg-white/8 hover:text-white"
+                    ? "bg-white/16 text-white"
+                    : "text-[#a1a1aa] hover:bg-white/8 hover:text-white"
                 }`}
               >
                 {item.label}
@@ -96,17 +96,17 @@ export default function LegalPage({ kind }: LegalPageProps) {
 
       <main className="mx-auto max-w-[920px] px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex items-start gap-3">
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[#F4F3EF]">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[#f4f2ec]">
             <Icon className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <p className="font-mono text-[11px] tracking-[0.16em] text-[#94A3B8] uppercase">
-              {LEGAL.brandName} · Updated {LEGAL.lastUpdated}
+            <p className="font-mono text-[11px] tracking-[0.16em] text-[#a1a1aa] uppercase">
+              {LEGAL.brandName} · Effective {LEGAL.lastUpdated}
             </p>
-            <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#f4f2ec] sm:text-3xl">
               {info.title}
             </h1>
-            <p className="mt-1 text-sm text-[#94A3B8]">{info.subtitle}</p>
+            <p className="mt-1 text-sm text-[#a1a1aa]">{info.subtitle}</p>
           </div>
         </div>
 
@@ -126,13 +126,18 @@ export default function LegalPage({ kind }: LegalPageProps) {
         <div className="mt-6 space-y-4">
           {kind === "privacy" && (
             <>
-              <Section title="1. Data Fiduciary & Scope">
-                This Privacy Policy explains how <strong>{LEGAL.businessName}</strong> (operating{" "}
-                <strong>{LEGAL.brandName}</strong>, located at {LEGAL.address}) handles personal
-                data when you use our web application, AI advisor, video editor, and social
-                publishing integrations, in accordance with India&apos;s Digital Personal Data
-                Protection Act, 2023 (DPDP Act) and the Information Technology (Reasonable Security
-                Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011.
+              <Section title="1. Operator &amp; Scope">
+                This Privacy Policy explains how <strong>{LEGAL.brandName}</strong> (operated as an{" "}
+                {LEGAL.businessType.toLowerCase()}, {LEGAL.address}) handles personal data when you
+                use our web application, AI advisor, video editor, and social publishing
+                integrations, in accordance with India&apos;s Digital Personal Data Protection Act,
+                2023 (DPDP Act) and the Information Technology (Reasonable Security Practices and
+                Procedures and Sensitive Personal Data or Information) Rules, 2011. For all privacy
+                inquiries, contact{" "}
+                <a className="text-white underline" href={`mailto:${LEGAL.privacyEmail}`}>
+                  {LEGAL.privacyEmail}
+                </a>
+                .
               </Section>
 
               <Section title="2. What Data We Collect (Data Minimization)">
@@ -250,45 +255,74 @@ export default function LegalPage({ kind }: LegalPageProps) {
                 </ul>
               </Section>
 
-              <Section title="6. Grievance Officer">
+              <Section title="6. Privacy &amp; Grievance Contact">
                 <strong>{g.name}</strong> ({g.designation}) · Email:{" "}
                 <a className="text-white underline" href={`mailto:${g.email}`}>
                   {g.email}
                 </a>{" "}
-                · Phone: {g.phone} · Hours: {g.hours}.
+                {g.phone ? `· Phone: ${g.phone} ` : ""}· Hours: {g.hours}.
               </Section>
             </>
           )}
 
           {kind === "terms" && (
             <>
-              <Section title="1. Acceptance of Terms">
-                By accessing or using {LEGAL.brandName}, operated by{" "}
-                <strong>{LEGAL.businessName}</strong>, you agree to these Terms &amp; Conditions.
-                If you do not agree, please discontinue use of the service.
+              <Section title="1. Acceptance of Terms &amp; Operator">
+                By accessing or using <strong>{LEGAL.brandName}</strong> (effective{" "}
+                {LEGAL.lastUpdated}), operated as an {LEGAL.businessType.toLowerCase()}, you agree
+                to these Terms &amp; Conditions. If you do not agree, please discontinue use of the
+                service. Questions may be sent to{" "}
+                <a className="text-white underline" href={`mailto:${LEGAL.supportEmail}`}>
+                  {LEGAL.supportEmail}
+                </a>
+                .
               </Section>
 
-              <Section title="2. Creator Content Ownership">
-                You retain 100% ownership and copyright over all videos, scripts, audio, captions,
-                and assets you create or upload. {LEGAL.brandName} claims no ownership over your
-                content.
+              <Section title="2. Creator Content Ownership &amp; Acceptable Use">
+                <p>
+                  You retain 100% ownership and copyright over all videos, scripts, audio, captions,
+                  and assets you create or upload. {LEGAL.brandName} claims no ownership over your
+                  content.
+                </p>
+                <p className="mt-2">
+                  You agree only to upload, edit, and publish media that you have the legal right
+                  to use, and not to misuse the platform for unlawful content, spam, automated
+                  abuse, or bypassing technical or platform rate limits.
+                </p>
               </Section>
 
-              <Section title="3. AI Estimates & Advisory Disclaimer">
-                Hook scores, viral moment suggestions, retention curves, and projected view bands
-                are automated estimates. They do not guarantee algorithmic reach, views, or revenue.
+              <Section title="3. AI Estimates &amp; Advisory Disclaimer">
+                Hook scores, viral clip suggestions, retention curves, generated scripts, captions,
+                and projected view bands are automated estimates generated by AI models. They are
+                advisory only and do not guarantee algorithmic reach, views, monetization, or
+                revenue.
               </Section>
 
-              <Section title="4. Connected Social Platforms & Compliance">
-                When publishing to YouTube, Instagram, or Facebook, you remain responsible for
-                complying with each platform&apos;s Terms of Service, copyright rules, and the
-                Information Technology (Intermediary Guidelines and Digital Media Ethics Code)
-                Rules, 2021.
+              <Section title="4. Third-Party YouTube &amp; Meta OAuth Terms">
+                When you connect YouTube (Google OAuth), Instagram, or Facebook (Meta OAuth),{" "}
+                {LEGAL.brandName} requests only the permissions needed to inspect channel metadata
+                and upload videos you explicitly trigger. Tokens are encrypted at rest
+                (AES-256-GCM) and can be disconnected anytime in Studio → Accounts or your Google /
+                Meta security settings. You remain responsible for complying with YouTube&apos;s
+                Terms of Service, Google API Services User Data Policy, Meta Platform Terms,
+                copyright law, and India&apos;s IT Rules, 2021.
               </Section>
 
-              <Section title="5. Governing Law & Jurisdiction">
-                These Terms are governed by the laws of India. Disputes are subject to the
-                exclusive jurisdiction of the competent courts in {LEGAL.jurisdictionCity}, India.
+              <Section title="5. Account Deletion, Data Export &amp; Governing Law">
+                <p>
+                  You may export a JSON copy of your stored workspace data anytime via{" "}
+                  <strong>Menu → Download My Data</strong>, or permanently erase your cloud account
+                  and connected OAuth tokens via <strong>Menu → Delete My Account</strong> or by
+                  emailing{" "}
+                  <a className="text-white underline" href={`mailto:${LEGAL.supportEmail}`}>
+                    {LEGAL.supportEmail}
+                  </a>
+                  .
+                </p>
+                <p className="mt-2">
+                  These Terms are governed by the laws of India, with disputes subject to the
+                  competent courts in {LEGAL.jurisdictionCity}.
+                </p>
               </Section>
             </>
           )}
@@ -344,16 +378,16 @@ export default function LegalPage({ kind }: LegalPageProps) {
                 </p>
                 <div className="mt-3 rounded-xl border border-white/12 bg-black/25 p-3.5 text-xs leading-relaxed">
                   <div>
-                    <strong>Name:</strong> {g.name}
+                    <strong>Contact:</strong> {g.name}
                   </div>
                   <div>
-                    <strong>Designation:</strong> {g.designation}
+                    <strong>Role:</strong> {g.designation}
                   </div>
                   <div>
-                    <strong>Entity:</strong> {LEGAL.businessName} ({LEGAL.brandName})
+                    <strong>Project:</strong> {LEGAL.brandName} ({LEGAL.businessType})
                   </div>
                   <div>
-                    <strong>Address:</strong> {LEGAL.address}
+                    <strong>Location:</strong> {LEGAL.address}
                   </div>
                   <div>
                     <strong>Email:</strong>{" "}
@@ -361,9 +395,11 @@ export default function LegalPage({ kind }: LegalPageProps) {
                       {g.email}
                     </a>
                   </div>
-                  <div>
-                    <strong>Phone:</strong> {g.phone}
-                  </div>
+                  {g.phone && (
+                    <div>
+                      <strong>Phone:</strong> {g.phone}
+                    </div>
+                  )}
                   <div>
                     <strong>Hours:</strong> {g.hours}
                   </div>
@@ -397,9 +433,9 @@ function Section({
   return (
     <section
       id={id}
-      className="rounded-2xl border border-white/12 bg-white/[0.03] p-5 text-xs leading-relaxed text-[#CBD5E1] sm:text-[13px]"
+      className="rounded-2xl border border-white/10 bg-[#111113] p-5 text-xs leading-relaxed text-[#d4d4d8] sm:text-[13px]"
     >
-      <h2 className="text-sm font-bold text-white sm:text-base">{title}</h2>
+      <h2 className="text-sm font-bold text-[#f4f2ec] sm:text-base">{title}</h2>
       <div className="mt-2">{children}</div>
     </section>
   );

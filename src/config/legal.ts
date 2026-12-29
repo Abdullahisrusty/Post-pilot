@@ -1,31 +1,30 @@
 import { BRAND_NAME, CONTACT_EMAIL, PRIVACY_EMAIL, SITE_DOMAIN, SITE_ORIGIN } from "./brand";
 
 /**
- * Single source of truth for legal / business identity details shown in the
+ * Single source of truth for legal / operator identity details shown in the
  * footer, legal pages, and grievance section.
  *
- * Values wrapped in [square brackets] are placeholders to verify before public launch.
  * Live URLs remain anchored on post-pilot-3vm.pages.dev until a custom domain is verified.
  */
 export const LEGAL = {
   brandName: BRAND_NAME,
   siteDomain: SITE_DOMAIN,
   siteOrigin: SITE_ORIGIN,
-  businessName: "[Registered business / proprietor name]",
-  businessType: "[Sole proprietorship / LLP / Pvt Ltd]",
-  address: "[Registered address, City, State, PIN code, India]",
+  businessName: "GritReach",
+  businessType: "Independent creator software project",
+  address: "Operated independently online (India)",
   supportEmail: CONTACT_EMAIL,
   privacyEmail: PRIVACY_EMAIL,
-  jurisdictionCity: "[Your city]",
+  jurisdictionCity: "India",
   grievanceOfficer: {
-    name: "[Grievance Officer full name]",
-    designation: "Grievance Officer",
+    name: "GritReach Support & Grievance Desk",
+    designation: "Grievance & Privacy Contact",
     email: PRIVACY_EMAIL,
-    phone: "[+91 XXXXX XXXXX]",
+    phone: "",
     hours: "Monday to Friday, 10:00 to 18:00 IST",
   },
-  lastUpdated: "27 December 2026",
-  policyVersion: "2026-12-27",
+  lastUpdated: "29 December 2026",
+  policyVersion: "2026-12-29",
 };
 
 /** True if a legal value is still an unfilled [placeholder]. */

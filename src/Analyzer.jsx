@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { BRAND_NAME } from "./config/brand";
 import {
   AlertTriangle,
@@ -190,6 +190,7 @@ function buildIdeaPayload(ideaText, captionText, clip, igProfile, connectedPlatf
 }
 
 export default function Analyzer() {
+  const navigate = useNavigate();
   const [settings, setSettings] = useState(() => {
     const stored = loadStoredJson(SETTINGS_STORAGE_KEY, {});
     return {
@@ -1410,8 +1411,18 @@ export default function Analyzer() {
           }).catch(() => {});
           setAuthUser(null);
           setPlatformConnections([]);
+          setMenuOpen(false);
+          setAuthOpen(false);
+          setIgModalOpen(false);
+          setPricingOpen(false);
+          setDeleteAccountOpen(false);
+          setPublishTarget(null);
+          setPendingView(null);
+          setAuthReason("");
+          setMiniGamesState({ open: false, game: "bubbles" });
+          setEditorMounted(false);
           clearClientQueryCache();
-          showToast("Signed out of Cloud Sync");
+          navigate("/get-started", { replace: true });
         }}
         igProfile={igProfile}
         connectedCount={connectedPlatforms.length}
@@ -1445,8 +1456,21 @@ export default function Analyzer() {
           }).catch(() => {});
           setAuthUser(null);
           setPlatformConnections([]);
+          setMenuOpen(false);
+          setAuthOpen(false);
+          setIgModalOpen(false);
+          setPricingOpen(false);
+          setDeleteAccountOpen(false);
+          setPublishTarget(null);
+          setPendingView(null);
+          setAuthReason("");
+          setMiniGamesState({ open: false, game: "bubbles" });
+          setEditorMounted(false);
           clearClientQueryCache();
-          showToast("Signed out — parental consent required under 18");
+          navigate("/get-started", {
+            replace: true,
+            state: { authNotice: "Signed out — parental consent required under 18." },
+          });
         }}
       />
 
@@ -1461,6 +1485,14 @@ export default function Analyzer() {
           setProjects([]);
           setHistory([]);
           setIgProfile(null);
+          setMenuOpen(false);
+          setAuthOpen(false);
+          setIgModalOpen(false);
+          setPricingOpen(false);
+          setPublishTarget(null);
+          setPendingView(null);
+          setAuthReason("");
+          setMiniGamesState({ open: false, game: "bubbles" });
           setEditorMounted(false);
           clearClientQueryCache();
           await clearEditorDraft();
@@ -1472,7 +1504,10 @@ export default function Analyzer() {
           } catch {
             // Ignore local storage errors
           }
-          showToast("Account and cloud data erased.");
+          navigate("/get-started", {
+            replace: true,
+            state: { authNotice: "Account and cloud data erased." },
+          });
         }}
         onClose={() => setDeleteAccountOpen(false)}
       />

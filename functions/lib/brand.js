@@ -5,12 +5,8 @@ export const BRAND_NAME = "GritReach";
 export const PAGES_PREVIEW_ORIGIN = "https://post-pilot-3vm.pages.dev";
 export const SITE_DOMAIN = CUSTOM_DOMAIN || "post-pilot-3vm.pages.dev";
 export const SITE_ORIGIN = CUSTOM_DOMAIN ? `https://${CUSTOM_DOMAIN}` : PAGES_PREVIEW_ORIGIN;
-export const CONTACT_EMAIL = CUSTOM_DOMAIN
-  ? `hello@${CUSTOM_DOMAIN}`
-  : "noreply@post-pilot-3vm.pages.dev";
-export const PRIVACY_EMAIL = CUSTOM_DOMAIN
-  ? `privacy@${CUSTOM_DOMAIN}`
-  : "noreply@post-pilot-3vm.pages.dev";
+export const CONTACT_EMAIL = "atom@gritreach.online";
+export const PRIVACY_EMAIL = "atom@gritreach.online";
 
 export const ALLOWED_WEB_ORIGINS = [
   ...(CUSTOM_DOMAIN ? [`https://${CUSTOM_DOMAIN}`, `https://www.${CUSTOM_DOMAIN}`] : []),

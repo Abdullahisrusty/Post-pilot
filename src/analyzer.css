@@ -42,6 +42,7 @@
 
   --rig-string-start: rgba(255, 255, 255, 0.34);
   --rig-string-end: rgba(255, 255, 255, 0.14);
+  --focus-ring: rgba(244, 242, 236, 0.45);
 
   --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -83,6 +84,7 @@
 
   --rig-string-start: rgba(17, 19, 24, 0.42);
   --rig-string-end: rgba(17, 19, 24, 0.18);
+  --focus-ring: rgba(20, 22, 27, 0.38);
 }
 
 [data-theme="light"] .pp-page {
@@ -165,7 +167,7 @@
 [data-theme="light"] .pp-attach-btn.is-active,
 [data-theme="light"] .pp-hook-loop-btn.is-active,
 [data-theme="light"] .pp-ab-badge {
-  color: #3730a3;
+  color: var(--text-primary);
 }
 
 [data-theme="light"] .pp-clip-card,
@@ -1366,7 +1368,7 @@ button.pp-finding-pill:hover {
 }
 
 .pp-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 
@@ -1500,15 +1502,23 @@ button.pp-finding-pill:hover {
 .pp-view-pill:focus-visible,
 .pp-btn-primary:focus-visible,
 .pp-chip-copy:focus-visible,
-.pp-btn-ghost:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.35);
+.pp-btn-ghost:focus-visible,
+.pp-btn-danger:focus-visible,
+.pp-icon-btn:focus-visible,
+.pp-nav-pill:focus-visible,
+.pp-ig-link-btn:focus-visible,
+.pp-menu-btn:focus-visible,
+.pp-drawer-link-row:focus-visible,
+.pp-switch:focus-visible,
+.pp-inline-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 .pp-view-pill.is-active {
   background: var(--accent-highlight-soft);
   border-color: var(--accent-highlight-border);
-  color: #e4e6ff;
+  color: var(--text-primary);
 }
 
 /* Action Footer */
@@ -13344,17 +13354,26 @@ button.pp-finding-pill:hover {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border-radius: 9px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
   border: 1px solid #b91c1c;
   background: #dc2626;
   color: #ffffff;
   font-family: inherit;
-  font-weight: 700;
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--transition-fast), transform 100ms ease,
+    opacity var(--transition-fast);
 }
 
 .pp-btn-danger:hover:not(:disabled) {
   background: #b91c1c;
+}
+
+.pp-btn-danger:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.99);
 }
 
 .pp-btn-danger:disabled {
