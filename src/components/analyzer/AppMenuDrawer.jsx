@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { BRAND_NAME } from "../../config/brand";
 import PostPilotLogo from "./PostPilotLogo.jsx";
+import PopWindowButton from "./PopWindowButton.jsx";
 import { VIEW_BANDS } from "./constants.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 import { openCookieSettings } from "../../lib/consent";
@@ -211,11 +212,12 @@ export default function AppMenuDrawer({
             ].map((win, idx) => {
               const Icon = win.icon;
               return (
-                <button
+                <PopWindowButton
                   key={win.id}
                   type="button"
                   style={{ "--st": 3 + idx }}
                   className={`pp-drawer-link-row pp-stair-item${activeView === win.id ? " is-active" : ""}`}
+                  aria-current={activeView === win.id ? "page" : undefined}
                   onClick={() => {
                     onClose();
                     onNavigateView?.(win.id);
@@ -226,7 +228,7 @@ export default function AppMenuDrawer({
                     <span>{win.label}</span>
                   </span>
                   <span className="pp-drawer-link-meta">{win.meta}</span>
-                </button>
+                </PopWindowButton>
               );
             })}
           </div>

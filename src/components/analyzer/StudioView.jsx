@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import ScriptDirectorDeck from "./ScriptDirectorDeck.jsx";
+import PopWindowButton from "./PopWindowButton.jsx";
 import { createProjectRecord } from "./projectsStore.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 
@@ -846,7 +847,7 @@ export default function StudioView({
 
               <div className="pp-director-topbar-actions">
                 <div className="pp-segmented-tabs" role="tablist" aria-label="Canvas mode">
-                  <button
+                  <PopWindowButton
                     type="button"
                     role="tab"
                     aria-selected={canvasMode === "beats"}
@@ -854,8 +855,8 @@ export default function StudioView({
                     onClick={() => setCanvasMode("beats")}
                   >
                     <span>Beat Builder</span>
-                  </button>
-                  <button
+                  </PopWindowButton>
+                  <PopWindowButton
                     type="button"
                     role="tab"
                     aria-selected={canvasMode === "clean"}
@@ -863,7 +864,7 @@ export default function StudioView({
                     onClick={() => setCanvasMode("clean")}
                   >
                     <span>Clean Script</span>
-                  </button>
+                  </PopWindowButton>
                 </div>
 
                 <button
@@ -929,20 +930,20 @@ export default function StudioView({
 
             {/* Mobile switcher (< 920px) */}
             <div className="pp-director-mobile-switch" role="tablist" aria-label="Studio pane">
-              <button
+              <PopWindowButton
                 type="button"
                 className={`pp-seg-tab${mobilePane === "script" ? " is-active" : ""}`}
                 onClick={() => setMobilePane("script")}
               >
                 Script &amp; Hooks
-              </button>
-              <button
+              </PopWindowButton>
+              <PopWindowButton
                 type="button"
                 className={`pp-seg-tab${mobilePane === "director" ? " is-active" : ""}`}
                 onClick={() => setMobilePane("director")}
               >
                 Director&apos;s Deck
-              </button>
+              </PopWindowButton>
             </div>
 
             <div className="pp-director-grid">

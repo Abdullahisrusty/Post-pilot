@@ -94,14 +94,14 @@
 }
 
 [data-theme="light"] .pp-glass {
-  background: #e2e4e8;
-  border-color: rgba(15, 23, 42, 0.15);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background: rgba(252, 251, 248, 0.95);
+  border-color: rgba(15, 23, 42, 0.16);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
-    0 14px 32px -20px rgba(15, 23, 42, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05),
+    0 16px 34px -20px rgba(15, 23, 42, 0.18),
     0 2px 8px -2px rgba(15, 23, 42, 0.06);
 }
 
@@ -149,13 +149,15 @@
 [data-theme="light"] .pp-textarea,
 [data-theme="light"] .pp-input,
 [data-theme="light"] .pp-search-input {
-  background: rgba(255, 255, 255, 0.56);
-  border-color: rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #14161b;
 }
 
 [data-theme="light"] .pp-textarea:focus,
 [data-theme="light"] .pp-input:focus {
-  background: rgba(255, 255, 255, 0.86);
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.42);
   box-shadow: 0 0 0 3px rgba(20, 24, 31, 0.1);
 }
 
@@ -188,17 +190,17 @@
 [data-theme="light"] .pp-export-popover {
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.46) 0%,
-    rgba(233, 236, 242, 0.36) 55%,
-    rgba(216, 221, 229, 0.42) 100%
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(244, 243, 239, 0.86) 55%,
+    rgba(236, 237, 240, 0.88) 100%
   ) !important;
-  -webkit-backdrop-filter: blur(36px) saturate(180%) !important;
-  backdrop-filter: blur(36px) saturate(180%) !important;
-  border-color: rgba(255, 255, 255, 0.65) !important;
+  -webkit-backdrop-filter: blur(36px) saturate(165%) !important;
+  backdrop-filter: blur(36px) saturate(165%) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.08),
-    0 28px 70px -16px rgba(15, 23, 42, 0.26) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+    0 28px 70px -16px rgba(15, 23, 42, 0.28) !important;
 }
 
 [data-theme="light"] .pp-project-thumb-placeholder,
@@ -347,13 +349,14 @@ body {
 .pp-bg-grid {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px);
   background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(ellipse 85% 85% at 50% 45%, #000 35%, transparent 100%);
   mask-image: radial-gradient(ellipse 85% 85% at 50% 45%, #000 35%, transparent 100%);
 }
 
 [data-theme="light"] .pp-bg-grid {
-  background-image: radial-gradient(rgba(30, 41, 59, 0.13) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
 }
 
 .pp-bg-orb {
@@ -394,11 +397,23 @@ body {
   justify-content: space-evenly;
   gap: 88px;
   transform: rotate(-16deg);
-  color: rgba(255, 255, 255, 0.05);
+  color: rgba(244, 242, 236, 0.03);
+  -webkit-mask-image: radial-gradient(
+    ellipse 68% 62% at 52% 48%,
+    rgba(0, 0, 0, 0.14) 0%,
+    rgba(0, 0, 0, 0.45) 55%,
+    rgba(0, 0, 0, 0.85) 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 68% 62% at 52% 48%,
+    rgba(0, 0, 0, 0.14) 0%,
+    rgba(0, 0, 0, 0.45) 55%,
+    rgba(0, 0, 0, 0.85) 100%
+  );
 }
 
 [data-theme="light"] .pp-bg-tiled-marks {
-  color: rgba(30, 41, 59, 0.11);
+  color: rgba(15, 23, 42, 0.042);
 }
 
 .pp-bg-mark-row {
@@ -422,17 +437,29 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 0, 0, 0.25) 0%,
+    rgba(0, 0, 0, 0.65) 48%,
+    #000 100%
+  );
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 0, 0, 0.25) 0%,
+    rgba(0, 0, 0, 0.65) 48%,
+    #000 100%
+  );
 }
 
 .pp-bg-rings {
   position: absolute;
   width: min(760px, 94vw);
   height: min(760px, 94vw);
-  color: rgba(244, 242, 236, 0.07);
+  color: rgba(244, 242, 236, 0.038);
 }
 
 [data-theme="light"] .pp-bg-rings {
-  color: rgba(30, 41, 59, 0.13);
+  color: rgba(15, 23, 42, 0.05);
 }
 
 .pp-bg-emblem {
@@ -440,21 +467,21 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  color: rgba(244, 242, 236, 0.1);
+  color: rgba(244, 242, 236, 0.042);
   transform: translateY(-10px);
 }
 
 .pp-bg-emblem svg {
-  color: rgba(244, 242, 236, 0.16);
+  color: rgba(244, 242, 236, 0.052);
 }
 
 [data-theme="light"] .pp-bg-emblem {
-  color: rgba(30, 41, 59, 0.18);
+  color: rgba(15, 23, 42, 0.052);
 }
 
 [data-theme="light"] .pp-bg-emblem svg {
-  color: rgba(30, 41, 59, 0.24);
-  filter: drop-shadow(0 8px 22px rgba(15, 23, 42, 0.1));
+  color: rgba(15, 23, 42, 0.06);
+  filter: none;
 }
 
 .pp-bg-wordmark {
@@ -479,13 +506,14 @@ body {
 .pp-glass {
   position: relative;
   overflow: hidden;
-  background: rgba(15, 16, 24, 0.62);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
+  background: rgba(16, 17, 22, 0.84);
+  border-color: rgba(244, 242, 236, 0.14);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  backdrop-filter: blur(22px) saturate(155%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
-    0 24px 52px -24px rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 20px 44px -20px rgba(0, 0, 0, 0.82);
   transform: perspective(960px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1);
   transition:
     transform 460ms cubic-bezier(0.22, 1.4, 0.36, 1),
@@ -669,6 +697,8 @@ body {
 
 /* Hero */
 .pp-hero {
+  position: relative;
+  z-index: 2;
   margin-bottom: 32px;
 }
 
@@ -878,12 +908,12 @@ body {
 
 /* Composer Form Panel */
 .pp-composer {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
 }
 
 .pp-composer:focus-within {
-  border-color: var(--border-default);
+  border-color: var(--border-strong);
 }
 
 .pp-composer.is-dragging {
@@ -1372,9 +1402,9 @@ button.pp-finding-pill:hover {
 .pp-textarea {
   width: 100%;
   min-height: 112px;
-  background: rgba(11, 12, 16, 0.56);
+  background: rgba(11, 12, 16, 0.78);
   color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 14px 15px;
   font-family: inherit;
@@ -1421,9 +1451,9 @@ button.pp-finding-pill:hover {
 .pp-input {
   width: 100%;
   height: 38px;
-  background: rgba(11, 12, 16, 0.56);
+  background: rgba(11, 12, 16, 0.78);
   color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   padding: 0 12px;
   font-family: inherit;
@@ -1672,7 +1702,7 @@ button.pp-finding-pill:hover {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .pp-meta-pills {
@@ -1702,7 +1732,7 @@ button.pp-finding-pill:hover {
 
 /* Reusable Result Card */
 .pp-card {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   padding: 20px 22px;
 }
@@ -1722,10 +1752,10 @@ button.pp-finding-pill:hover {
   margin-top: 14px;
   padding: 8px 12px;
   border-radius: var(--radius-md);
-  background: rgba(15, 16, 22, 0.52);
+  background: rgba(15, 16, 22, 0.8);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
 }
 
 .pp-history-label {
@@ -5078,8 +5108,15 @@ button.pp-finding-pill:hover {
 }
 
 .pp-drawer-link-row.is-active {
-  border-color: var(--accent-highlight-border);
-  background: var(--accent-highlight-soft);
+  position: relative;
+  border-color: rgba(244, 242, 236, 0.28);
+  background: rgba(244, 242, 236, 0.1);
+  font-weight: 600;
+}
+
+[data-theme="light"] .pp-drawer-link-row.is-active {
+  border-color: rgba(24, 24, 27, 0.22);
+  background: rgba(24, 24, 27, 0.07);
 }
 
 /* Friendly Quickstart Guide & Starter Chips */
@@ -8043,23 +8080,22 @@ button.pp-finding-pill:hover {
   top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
+  gap: 5px;
+  padding: 12px 10px;
   border-radius: 16px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
-  perspective: 720px;
-  transform-style: preserve-3d;
   box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.25);
 }
 
 .pp-side-btn {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 9px 12px 9px 14px;
   border-radius: 12px;
   border: 1px solid transparent;
   background: transparent;
@@ -8068,53 +8104,98 @@ button.pp-finding-pill:hover {
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transform-origin: left center;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center center;
+  translate: 0 0;
   transition:
-    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease,
-    box-shadow 190ms ease;
+    translate 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 170ms ease;
   animation: ppSideStairIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: calc(var(--side-i, 0) * 35ms);
+}
+
+.pp-side-btn::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 999px;
+  background: #111113;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease;
 }
 
 .pp-side-btn-left {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
+}
+
+.pp-side-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(128, 128, 136, 0.08);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .pp-side-btn:hover,
 .pp-side-btn:focus-visible {
   color: var(--text-primary);
   background: var(--bg-surface-elevated);
-  border-color: var(--accent-highlight-border);
-  transform: translate3d(8px, -2px, 24px) scale(1.045) rotateY(-4deg);
-  box-shadow:
-    -6px 12px 24px -10px rgba(0, 0, 0, 0.28),
-    0 0 0 1px var(--accent-highlight-border);
+  border-color: var(--border-default);
+  translate: 3px -1px;
+  box-shadow: 0 8px 18px -12px rgba(0, 0, 0, 0.24);
   z-index: 5;
   outline: none;
 }
 
-.pp-side-btn.is-active {
-  background: #000000;
-  border-color: #000000;
-  color: #ffffff;
-  font-weight: 700;
+.pp-side-btn:hover .pp-side-btn-icon,
+.pp-side-btn:focus-visible .pp-side-btn-icon {
+  background: rgba(128, 128, 136, 0.14);
+  color: var(--text-primary);
 }
 
-.pp-side-btn.is-active .pp-side-btn-copy small,
-.pp-side-btn.is-active svg {
-  color: #ffffff;
+.pp-side-btn.is-active {
+  background: rgba(24, 24, 27, 0.075);
+  border-color: rgba(24, 24, 27, 0.22);
+  color: #111113;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 4px 12px -8px rgba(15, 23, 42, 0.18);
+}
+
+.pp-side-btn.is-active::before {
+  height: 18px;
+  opacity: 1;
+}
+
+.pp-side-btn.is-active .pp-side-btn-icon {
+  background: #18181b;
+  color: #faf9f6;
+}
+
+.pp-side-btn.is-active .pp-side-btn-copy small {
+  color: rgba(17, 17, 19, 0.7);
 }
 
 .pp-side-btn.is-active .pp-nav-count {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+  background: #18181b;
+  color: #faf9f6;
 }
 
 .pp-side-btn.is-locked {
@@ -8124,6 +8205,30 @@ button.pp-finding-pill:hover {
 .pp-side-lock {
   color: var(--text-muted);
   flex-shrink: 0;
+}
+
+/* Tactile Outward Pop Button & Shadow/Border Bloom Ring */
+.pp-pop-btn {
+  position: relative;
+  overflow: visible;
+}
+
+.pp-pop-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1.5px solid rgba(24, 24, 27, 0.36);
+  box-shadow:
+    0 0 0 3px rgba(24, 24, 27, 0.08),
+    0 8px 18px -6px rgba(15, 23, 42, 0.22);
+}
+
+:root:not([data-theme="light"]) .pp-pop-ring {
+  border-color: rgba(244, 242, 236, 0.5);
+  box-shadow:
+    0 0 0 3px rgba(244, 242, 236, 0.12),
+    0 8px 20px -6px rgba(0, 0, 0, 0.55);
 }
 
 .pp-workspace-main {
@@ -8266,7 +8371,7 @@ button.pp-finding-pill:hover {
   }
 
   .pp-side-btn:hover {
-    transform: translateY(-2px) scale(1.03);
+    translate: 0 -2px;
   }
 
   .pp-quickbar-btn.is-mobile-dup {
@@ -8484,11 +8589,12 @@ button.pp-finding-pill:hover {
 [data-theme="light"] .pp-window-quickbar,
 [data-theme="light"] .pp-pro-panel,
 [data-theme="light"] .pp-editor-topbar {
-  background: #e2e4e8;
-  border-color: rgba(15, 23, 42, 0.15);
+  background: rgba(252, 251, 248, 0.95);
+  border-color: rgba(15, 23, 42, 0.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.72),
-    0 12px 28px -16px rgba(15, 23, 42, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 14px 30px -18px rgba(15, 23, 42, 0.16),
+    0 2px 6px -1px rgba(15, 23, 42, 0.05);
 }
 
 [data-theme="light"] .pp-btn-ghost,
@@ -9593,14 +9699,18 @@ button.pp-finding-pill:hover {
 .pp-cyl-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 300;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.22);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  background: rgba(9, 10, 14, 0.48);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+[data-theme="light"] .pp-cyl-backdrop {
+  background: rgba(15, 23, 42, 0.36);
 }
 
 @media (max-width: 640px) {
@@ -9616,15 +9726,19 @@ button.pp-finding-pill:hover {
   max-width: 350px;
   overflow: hidden;
   border-radius: 38px;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  background: rgba(24, 26, 31, 0.46);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  backdrop-filter: blur(28px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(
+    155deg,
+    rgba(22, 24, 30, 0.88) 0%,
+    rgba(13, 14, 18, 0.92) 100%
+  );
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
+  backdrop-filter: blur(32px) saturate(165%);
   padding: 22px;
   color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 24px 64px -12px rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 28px 72px -14px rgba(0, 0, 0, 0.62);
   animation: pp-cyl-rise 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -9887,21 +10001,42 @@ button.pp-finding-pill:hover {
 
 /* Dark Mode: Pure Black + Warm Off-White Highlights (Zero Navy / Zero Purple) */
 :root:not([data-theme="light"]) .pp-side-btn.is-active {
-  background: #000000;
-  border-color: #3f3f46;
-  color: #ffffff;
-  font-weight: 700;
+  background: rgba(244, 242, 236, 0.11);
+  border-color: rgba(244, 242, 236, 0.26);
+  color: #f4f2ec;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 16px -10px rgba(0, 0, 0, 0.6);
 }
 
-:root:not([data-theme="light"]) .pp-side-btn.is-active .pp-side-btn-copy small,
-:root:not([data-theme="light"]) .pp-side-btn.is-active svg {
-  color: #ffffff;
+:root:not([data-theme="light"]) .pp-side-btn.is-active::before {
+  background: #f4f2ec;
+}
+
+:root:not([data-theme="light"]) .pp-side-btn.is-active .pp-side-btn-icon {
+  background: #f4f2ec;
+  color: #09090a;
+}
+
+:root:not([data-theme="light"]) .pp-side-btn.is-active .pp-side-btn-copy small {
+  color: rgba(244, 242, 236, 0.72);
+}
+
+:root:not([data-theme="light"]) .pp-side-btn.is-active .pp-nav-count {
+  background: rgba(244, 242, 236, 0.18);
+  color: #f4f2ec;
 }
 
 :root:not([data-theme="light"]) .pp-quickbar-btn.is-active {
-  background: #000000 !important;
-  border-color: #3f3f46 !important;
-  color: #ffffff !important;
+  background: #f4f2ec !important;
+  border-color: #f4f2ec !important;
+  color: #09090a !important;
+}
+
+:root:not([data-theme="light"]) .pp-quickbar-btn.is-active .pp-nav-count {
+  background: rgba(9, 9, 10, 0.14);
+  color: #09090a;
 }
 
 :root:not([data-theme="light"]) .pp-platform-tab-btn.is-active,
@@ -9914,9 +10049,15 @@ button.pp-finding-pill:hover {
 /* Unified Watery Foggy Glass on ALL Popups, Modals & Drawers */
 .pp-modal-backdrop,
 .pp-drawer-backdrop {
-  background: rgba(10, 12, 16, 0.28) !important;
-  -webkit-backdrop-filter: blur(16px) !important;
-  backdrop-filter: blur(16px) !important;
+  z-index: 260;
+  background: rgba(9, 10, 14, 0.46) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(135%) !important;
+  backdrop-filter: blur(18px) saturate(135%) !important;
+}
+
+[data-theme="light"] .pp-modal-backdrop,
+[data-theme="light"] .pp-drawer-backdrop {
+  background: rgba(15, 23, 42, 0.36) !important;
 }
 
 .pp-modal,
@@ -9925,17 +10066,17 @@ button.pp-finding-pill:hover {
 .pp-pricing-modal,
 .pp-export-popover {
   border-radius: 28px !important;
-  border: 1px solid rgba(244, 242, 236, 0.28) !important;
+  border: 1px solid rgba(244, 242, 236, 0.24) !important;
   background: linear-gradient(
     155deg,
-    rgba(28, 28, 32, 0.56) 0%,
-    rgba(16, 16, 20, 0.5) 100%
+    rgba(24, 25, 30, 0.86) 0%,
+    rgba(14, 15, 19, 0.88) 100%
   ) !important;
-  -webkit-backdrop-filter: blur(36px) saturate(175%) !important;
-  backdrop-filter: blur(36px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(36px) saturate(165%) !important;
+  backdrop-filter: blur(36px) saturate(165%) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    0 28px 68px -16px rgba(0, 0, 0, 0.48) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 28px 68px -16px rgba(0, 0, 0, 0.58) !important;
 }
 
 .pp-drawer {
@@ -12677,6 +12818,18 @@ button.pp-finding-pill:hover {
   .pp-tr-card-b,
   .pp-cap-sw-pop {
     animation: none !important;
+  }
+
+  .pp-pop-ring {
+    display: none !important;
+  }
+
+  .pp-side-btn,
+  .pp-side-btn:hover,
+  .pp-quickbar-btn,
+  .pp-quickbar-btn:hover {
+    translate: none !important;
+    transform: none !important;
   }
 }
 

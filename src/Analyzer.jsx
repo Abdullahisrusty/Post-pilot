@@ -30,6 +30,7 @@ import RecentHistoryBar from "./components/analyzer/RecentHistoryBar.jsx";
 import ConnectAccountsView from "./components/analyzer/ConnectAccountsView.jsx";
 import ABComparisonResults from "./components/analyzer/ABComparisonResults.jsx";
 import AppMenuDrawer from "./components/analyzer/AppMenuDrawer.jsx";
+import PopWindowButton from "./components/analyzer/PopWindowButton.jsx";
 import AuthModal from "./components/analyzer/AuthModal.jsx";
 import AgeConsentModal from "./components/analyzer/AgeConsentModal.jsx";
 import DeleteAccountModal from "./components/analyzer/DeleteAccountModal.jsx";
@@ -987,18 +988,21 @@ export default function Analyzer() {
                     }
                   : undefined;
               return (
-                <button
+                <PopWindowButton
                   key={item.id}
                   type="button"
                   style={{ "--side-i": idx }}
                   className={`pp-side-btn${isActive ? " is-active" : ""}${locked ? " is-locked" : ""}`}
+                  aria-current={isActive ? "page" : undefined}
                   onMouseEnter={prefetchEditor}
                   onFocus={prefetchEditor}
                   onClick={() => navigateView(item.id)}
                   title={locked ? `${item.tip} (Sign in required)` : item.tip}
                 >
                   <span className="pp-side-btn-left">
-                    <Icon size={14} aria-hidden="true" />
+                    <span className="pp-side-btn-icon" aria-hidden="true">
+                      <Icon size={15} />
+                    </span>
                     <span className="pp-side-btn-copy">
                       <span>{item.label}</span>
                       <small>{item.sub}</small>
@@ -1009,7 +1013,7 @@ export default function Analyzer() {
                   ) : locked ? (
                     <Lock size={11} className="pp-side-lock" aria-hidden="true" />
                   ) : null}
-                </button>
+                </PopWindowButton>
               );
             })}
           </aside>
@@ -1019,17 +1023,18 @@ export default function Analyzer() {
             {/* Clean, Self-Explanatory Quick Actions Bar */}
             {!isMobileEditsActive && (
             <div className="pp-window-quickbar" role="toolbar" aria-label="Quick workspace actions">
-              <button
+              <PopWindowButton
                 type="button"
                 className={`pp-quickbar-btn is-publish${publishTarget ? " is-active" : ""}`}
                 onClick={handleOpenPublishQuickAction}
               >
                 <Send size={13} aria-hidden="true" />
                 <span>Publish Video</span>
-              </button>
-              <button
+              </PopWindowButton>
+              <PopWindowButton
                 type="button"
                 className={`pp-quickbar-btn is-mobile-dup${activeView === "editor" ? " is-active" : ""}`}
+                aria-pressed={activeView === "editor"}
                 onMouseEnter={() => {
                   import("./components/analyzer/VideoEditorView.jsx").catch(() => {});
                 }}
@@ -1037,16 +1042,17 @@ export default function Analyzer() {
               >
                 <SlidersHorizontal size={13} aria-hidden="true" />
                 <span>Edit Video</span>
-              </button>
-              <button
+              </PopWindowButton>
+              <PopWindowButton
                 type="button"
                 className={`pp-quickbar-btn is-mobile-dup${activeView === "projects" ? " is-active" : ""}`}
+                aria-pressed={activeView === "projects"}
                 onClick={() => navigateView("projects")}
               >
                 <FolderKanban size={13} aria-hidden="true" />
                 <span>Your Videos</span>
                 {projects.length > 0 && <span className="pp-nav-count">{projects.length}</span>}
-              </button>
+              </PopWindowButton>
             </div>
             )}
 

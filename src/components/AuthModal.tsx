@@ -283,7 +283,7 @@ export default function AuthModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/22 px-4 pb-6 backdrop-blur-md sm:items-center sm:pb-4"
+          className="fixed inset-0 z-[300] flex items-end justify-center bg-[#090B10]/48 px-4 pb-6 backdrop-blur-lg backdrop-saturate-150 sm:items-center sm:pb-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -297,7 +297,7 @@ export default function AuthModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 64, scale: 0.97 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="relative w-full max-w-[350px] overflow-hidden rounded-[38px] border border-white/32 bg-[#181A1F]/44 p-6 text-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl backdrop-saturate-150"
+            className="relative w-full max-w-[350px] overflow-hidden rounded-[38px] border border-white/24 bg-[#14161C]/88 p-6 text-white shadow-[0_28px_72px_-12px_rgba(0,0,0,0.6)] backdrop-blur-2xl backdrop-saturate-150"
           >
             <div
               aria-hidden="true"
