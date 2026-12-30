@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Mail, X } from "lucide-react";
 import BrandLogo from "../ui/BrandLogo";
 import { clearClientQueryCache } from "../../lib/queryCache";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
 
 /**
  * Minimal cylindrical bottom-sheet sign-in modal with tinted glass & blurred backdrop.
@@ -28,6 +29,8 @@ export default function AuthModal({
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const emailInputRef = useRef(null);
+
+  useBodyScrollLock(isOpen);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -197,7 +200,7 @@ export default function AuthModal({
 
   return (
     <div
-      className="pp-cyl-backdrop"
+      className="pp-cyl-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-auth-modal-title"
@@ -205,7 +208,7 @@ export default function AuthModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="pp-cyl-modal">
+      <div className="pp-cyl-modal glass-modal glass-modal-anim">
         <div className="pp-cyl-specular" aria-hidden="true" />
 
         <div className="pp-cyl-header">

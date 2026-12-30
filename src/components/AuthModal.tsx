@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import { clearClientQueryCache } from "../lib/queryCache";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 
 export type AuthMode = "login" | "signup";
 
@@ -63,6 +64,8 @@ export default function AuthModal({
 
   const titleId = useId();
   const emailInputRef = useRef<HTMLInputElement>(null);
+
+  useBodyScrollLock(isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -283,7 +286,7 @@ export default function AuthModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-[300] flex items-end justify-center bg-[#090B10]/48 px-4 pb-6 backdrop-blur-lg backdrop-saturate-150 sm:items-center sm:pb-4"
+          className="glass-backdrop fixed inset-0 z-[300] flex items-end justify-center px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:items-center sm:pb-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -297,7 +300,7 @@ export default function AuthModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 64, scale: 0.97 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="relative w-full max-w-[350px] overflow-hidden rounded-[38px] border border-white/24 bg-[#14161C]/88 p-6 text-white shadow-[0_28px_72px_-12px_rgba(0,0,0,0.6)] backdrop-blur-2xl backdrop-saturate-150"
+            className="glass-modal glass-modal-anim relative max-h-[88dvh] w-full max-w-[360px] overflow-y-auto rounded-[32px] p-6 text-[#f3f4f6]"
           >
             <div
               aria-hidden="true"

@@ -1391,6 +1391,58 @@ export default function Analyzer() {
         {activeView !== "editor" && <LegalFooter variant="app" />}
       </div>
 
+      {!isMobileEditsActive && (
+        <nav className="gr-mob-bottom-nav" aria-label="Mobile workspace navigation">
+          <button
+            type="button"
+            className={`gr-mob-nav-tab${activeView === "analyzer" ? " is-active" : ""}`}
+            aria-current={activeView === "analyzer" ? "page" : undefined}
+            onClick={() => navigateView("analyzer")}
+          >
+            <Wand2 size={18} strokeWidth={1.7} aria-hidden="true" />
+            <span>Studio</span>
+          </button>
+          <button
+            type="button"
+            className={`gr-mob-nav-tab${activeView === "projects" ? " is-active" : ""}`}
+            aria-current={activeView === "projects" ? "page" : undefined}
+            onClick={() => navigateView("projects")}
+          >
+            <Film size={18} strokeWidth={1.7} aria-hidden="true" />
+            <span>Videos</span>
+          </button>
+          <button
+            type="button"
+            className={`gr-mob-nav-tab${activeView === "editor" ? " is-active" : ""}`}
+            aria-current={activeView === "editor" ? "page" : undefined}
+            onClick={() => navigateView("editor")}
+          >
+            {!authUser && <Lock size={10} className="gr-mob-nav-lock" aria-hidden="true" />}
+            <SlidersHorizontal size={18} strokeWidth={1.7} aria-hidden="true" />
+            <span>Editor</span>
+          </button>
+          <button
+            type="button"
+            className={`gr-mob-nav-tab${activeView === "planner" ? " is-active" : ""}`}
+            aria-current={activeView === "planner" ? "page" : undefined}
+            onClick={() => navigateView("planner")}
+          >
+            {!authUser && <Lock size={10} className="gr-mob-nav-lock" aria-hidden="true" />}
+            <Calendar size={18} strokeWidth={1.7} aria-hidden="true" />
+            <span>Calendar</span>
+          </button>
+          <button
+            type="button"
+            className={`gr-mob-nav-tab${menuOpen ? " is-active" : ""}`}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(true)}
+          >
+            <Menu size={18} strokeWidth={1.7} aria-hidden="true" />
+            <span>More</span>
+          </button>
+        </nav>
+      )}
+
       <InstagramConnectModal
         isOpen={igModalOpen}
         profile={igProfile}

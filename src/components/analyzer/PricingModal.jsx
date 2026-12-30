@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, CreditCard, Lock, Sparkles, X } from "lucide-react";
 import CancelSubscriptionModal from "./CancelSubscriptionModal.jsx";
 import { useLiquidGlass } from "./useLiquidGlass.js";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock.js";
 
 const PLANS = [
   {
@@ -62,6 +63,8 @@ export default function PricingModal({
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.22);
 
+  useBodyScrollLock(isOpen);
+
   useEffect(() => {
     if (!isOpen) return undefined;
     setNotice("");
@@ -98,7 +101,7 @@ export default function PricingModal({
 
   return (
     <div
-      className="pp-modal-backdrop"
+      className="pp-modal-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-pricing-title"
@@ -106,7 +109,7 @@ export default function PricingModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={glassRef} {...glassProps} className="pp-pricing-modal pp-glass">
+      <div ref={glassRef} {...glassProps} className="pp-pricing-modal pp-glass glass-modal glass-modal-anim">
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
             <span className="pp-pricing-icon-badge" aria-hidden="true">

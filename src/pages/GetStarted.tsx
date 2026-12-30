@@ -8,8 +8,10 @@ import AuthModal, { type AuthMode } from "../components/AuthModal";
 import TermsModal, { type LegalTab } from "../components/TermsModal";
 import PullOutGuide from "../components/PullOutGuide";
 import LegalFooter from "../components/LegalFooter";
+import MobileGetStarted from "../components/MobileGetStarted";
 import { MagneticButton } from "../components/ui/MagneticButton";
 import { SpotlightSurface } from "../components/ui/SpotlightSurface";
+import "../styles/mobile-glass.css";
 import "../landing.css";
 
 export default function GetStarted() {
@@ -88,7 +90,16 @@ export default function GetStarted() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="pp-landing-root pp-editorial-sans relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden bg-[#6897C8] selection:bg-[#0B131A] selection:text-[#F4F3EF]">
+      <>
+      {/* MOBILE GET STARTED (<= 768px): Ultra-clean dark-grey stone UI + interactive branching hub */}
+      <MobileGetStarted
+        onGetStarted={goToStudio}
+        onOpenAuth={openAuth}
+        onOpenLegal={openLegal}
+      />
+
+      {/* DESKTOP GET STARTED (> 768px): 100% untouched Grand Tetons hero */}
+      <div className="pp-landing-root pp-editorial-sans relative hidden min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden bg-[#6897C8] selection:bg-[#0B131A] selection:text-[#F4F3EF] md:flex">
         {/* LAYER 1 (z-0): Full-bleed Grand Tetons sky + mountain + meadow base */}
         <img
           src="/assets/hero-mountains.webp?v=4k"
@@ -228,11 +239,12 @@ export default function GetStarted() {
         </section>
 
         <LegalFooter variant="landing" />
+      </div>
 
         {authNotice && (
           <div
             role="alert"
-            className="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/30 bg-[#181A1F]/70 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xl"
+            className="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/20 bg-[#141619]/85 px-4 py-2 text-xs font-medium text-[#f3f4f6] shadow-xl backdrop-blur-xl"
           >
             <span>{authNotice}</span>
             <button
@@ -266,7 +278,7 @@ export default function GetStarted() {
           initialTab={legalTab}
           onClose={() => setLegalModalOpen(false)}
         />
-      </div>
+      </>
     </MotionConfig>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { X } from "lucide-react";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
 
 const CANCEL_REASONS = [
   "Too expensive",
@@ -24,6 +25,8 @@ export default function CancelSubscriptionModal({
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 
@@ -70,7 +73,7 @@ export default function CancelSubscriptionModal({
 
   return (
     <div
-      className="pp-modal-backdrop"
+      className="pp-modal-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-cancel-sub-title"
@@ -78,7 +81,7 @@ export default function CancelSubscriptionModal({
         if (e.target === e.currentTarget && !submitting) onClose?.();
       }}
     >
-      <div className="pp-modal pp-glass pp-delete-acct-modal">
+      <div className="pp-modal pp-glass pp-delete-acct-modal glass-modal glass-modal-anim">
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
             <h2 id="pp-cancel-sub-title" className="pp-modal-title">

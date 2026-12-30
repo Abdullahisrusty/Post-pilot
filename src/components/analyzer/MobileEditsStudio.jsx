@@ -44,6 +44,7 @@ import {
   STICKER_PRESETS,
 } from "./videoEditorEngine.js";
 import { formatDuration } from "./videoUtils.js";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock.js";
 
 const DEFAULT_MOBILE_DOCK = [
   { id: "ai_edit_sheet", label: "AI Edit", icon: Sparkles },
@@ -221,6 +222,8 @@ export default function MobileEditsStudio({
               : activeTool === "stickers"
                 ? "Stickers"
                 : "";
+
+  useBodyScrollLock(Boolean(customSheetTitle || aiSheetOpen || exportSheetOpen));
 
   return (
     <div className="pp-mob-studio" role="region" aria-label="Phone Video Editor">
@@ -462,7 +465,7 @@ export default function MobileEditsStudio({
             if (e.target === e.currentTarget) setActiveTool("");
           }}
         >
-          <div className="pp-mob-sheet">
+          <div className="pp-mob-sheet glass-sheet-anim">
             <div className="pp-mob-sheet-grab" aria-hidden="true" />
             <div className="pp-mob-sheet-head">
               <strong>{customSheetTitle}</strong>
@@ -700,7 +703,7 @@ export default function MobileEditsStudio({
             if (e.target === e.currentTarget) setExportSheetOpen(false);
           }}
         >
-          <div className="pp-mob-sheet">
+          <div className="pp-mob-sheet glass-sheet-anim">
             <div className="pp-mob-sheet-grab" aria-hidden="true" />
             <div className="pp-mob-sheet-head">
               <strong>Export Video</strong>

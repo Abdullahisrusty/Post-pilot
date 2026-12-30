@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bug, Lightbulb, Send, X } from "lucide-react";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
 
 /**
  * Lightweight anonymized Bug Report / Feature Request modal backed by POST /api/feedback.
@@ -9,6 +10,8 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useBodyScrollLock(isOpen);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -56,7 +59,7 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
 
   return (
     <div
-      className="pp-modal-backdrop"
+      className="pp-modal-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-feedback-title"
@@ -64,7 +67,7 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
         if (e.target === e.currentTarget && !submitting) onClose?.();
       }}
     >
-      <div className="pp-modal pp-glass pp-delete-acct-modal">
+      <div className="pp-modal pp-glass pp-delete-acct-modal glass-modal glass-modal-anim">
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
             <h2 id="pp-feedback-title" className="pp-modal-title">

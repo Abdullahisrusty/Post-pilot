@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
 
 const DELETE_REASONS = [
   "Too complex",
@@ -19,6 +20,8 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
   const [comment, setComment] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+
+  useBodyScrollLock(Boolean(isOpen && authUser));
 
   if (!isOpen || !authUser) return null;
 
@@ -67,7 +70,7 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
 
   return (
     <div
-      className="pp-modal-backdrop"
+      className="pp-modal-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-delete-acct-title"
@@ -75,7 +78,7 @@ export default function DeleteAccountModal({ isOpen, authUser, onDeleted, onClos
         if (e.target === e.currentTarget && !deleting) onClose?.();
       }}
     >
-      <div className="pp-modal pp-glass pp-delete-acct-modal">
+      <div className="pp-modal pp-glass pp-delete-acct-modal glass-modal glass-modal-anim">
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
             <AlertTriangle size={17} aria-hidden="true" />

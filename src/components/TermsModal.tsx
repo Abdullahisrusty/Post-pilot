@@ -5,6 +5,7 @@ import { Cookie, ExternalLink, FileText, ShieldCheck, X } from "lucide-react";
 import { BRAND_NAME, CONTACT_EMAIL, PRIVACY_EMAIL } from "../config/brand";
 import { LEGAL } from "../config/legal";
 import { getCookieConsent, saveCookieConsent } from "../lib/consent";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 
 export type LegalTab = "terms" | "privacy" | "cookies";
 
@@ -90,6 +91,8 @@ export default function TermsModal({
   const [allowEmbeds, setAllowEmbeds] = useState<boolean>(() => getCookieConsent()?.embeds ?? false);
   const [cookieSavedMsg, setCookieSavedMsg] = useState("");
 
+  useBodyScrollLock(isOpen);
+
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
@@ -122,7 +125,7 @@ export default function TermsModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/24 p-4 backdrop-blur-md"
+          className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -136,7 +139,7 @@ export default function TermsModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="relative flex max-h-[86svh] w-full max-w-[590px] flex-col overflow-hidden rounded-[32px] border border-white/34 bg-[#181A1F]/48 text-white shadow-[0_28px_70px_-14px_rgba(0,0,0,0.46)] backdrop-blur-2xl backdrop-saturate-150"
+            className="glass-modal glass-modal-anim relative flex max-h-[86dvh] w-full max-w-[590px] flex-col overflow-hidden rounded-[28px] text-[#f3f4f6]"
           >
             <div
               aria-hidden="true"

@@ -1,0 +1,560 @@
+/* ============================================================================
+   GRITREACH MOBILE DESIGN SYSTEM (<= 768px) & REUSABLE LIQUID-GLASS POPUPS
+   Strictly minimalist matte charcoal & slate grey — zero purple, zero neon.
+   Desktop (> 768px) remains 100% untouched.
+   ============================================================================ */
+
+/* ---- Shared Liquid-Glass Popup / Bottom-Sheet System (all viewports) ---- */
+.glass-backdrop {
+  background: rgba(8, 9, 11, 0.56);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.glass-modal,
+.glass-sheet,
+.glass-bottom-nav {
+  background: rgba(20, 22, 26, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 24px 64px -16px rgba(0, 0, 0, 0.68);
+  color: #f3f4f6;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-backdrop {
+    background: rgba(8, 9, 11, 0.84);
+  }
+  .glass-modal,
+  .glass-sheet,
+  .glass-bottom-nav {
+    background: rgba(18, 20, 24, 0.96);
+  }
+}
+
+.glass-modal-anim {
+  animation: grGlassPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.glass-sheet-anim {
+  animation: grGlassSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes grGlassPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes grGlassSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Mobile SVG Branching Hub animated light-pulse */
+.gr-branch-pulse {
+  stroke-dasharray: 28 190;
+  stroke-dashoffset: 218;
+  animation: grBranchPulse 3.6s linear infinite;
+}
+
+.gr-branch-pulse.is-delay-1 {
+  animation-delay: -0.9s;
+}
+.gr-branch-pulse.is-delay-2 {
+  animation-delay: -1.8s;
+}
+.gr-branch-pulse.is-delay-3 {
+  animation-delay: -2.7s;
+}
+
+@keyframes grBranchPulse {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Mobile stone atmospheric background texture */
+.gr-mob-stone-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: #0c0d0f;
+  background-image: url("/assets/mobile-stone-bg.jpg");
+  background-size: 320px 320px;
+  background-repeat: repeat;
+  filter: grayscale(1) brightness(0.28) contrast(1.1);
+  transform: translateZ(0);
+}
+
+.gr-mob-stone-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 88% 78% at 50% 38%,
+    rgba(12, 13, 15, 0.24) 0%,
+    rgba(12, 13, 15, 0.72) 62%,
+    rgba(12, 13, 15, 0.94) 100%
+  );
+}
+
+/* Mobile Bottom Navigation Bar (hidden on desktop > 768px) */
+.gr-mob-bottom-nav {
+  display: none;
+}
+
+/* ============================================================================
+   MOBILE-ONLY LAYOUT & CROSS-BROWSER HARDENING (<= 768px)
+   ============================================================================ */
+@media (max-width: 768px) {
+  html,
+  body {
+    overflow-x: hidden;
+    background-color: #0c0d0f;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Eliminate tap flash & 300ms delay */
+  button,
+  a,
+  [role="button"],
+  [role="tab"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari auto-zoom on focus for every input control */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  /* Minimum 44x44 touch targets on key interactive controls */
+  .pp-icon-btn,
+  .pp-menu-btn,
+  .pp-ig-link-btn,
+  .pp-cyl-icon-btn,
+  .pp-btn-primary,
+  .pp-btn-ghost,
+  .pp-btn-danger,
+  .pp-mob-icon-btn,
+  .pp-mob-tr-play,
+  .pp-mob-dock-btn {
+    min-height: 44px;
+  }
+
+  .pp-icon-btn,
+  .pp-menu-btn,
+  .pp-cyl-icon-btn,
+  .pp-mob-icon-btn,
+  .pp-mob-tr-play {
+    min-width: 44px;
+  }
+
+  /* ---- Signed-in Mobile Workspace Dark Matte Charcoal Override ---- */
+  .pp-app {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: #0c0d0f !important;
+    color: #f3f4f6 !important;
+    overflow-x: clip;
+  }
+
+  /* Subtle stone texture layer behind signed-in mobile studio */
+  .pp-app::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-color: #0c0d0f;
+    background-image: url("/assets/mobile-stone-bg.jpg");
+    background-size: 320px 320px;
+    filter: grayscale(1) brightness(0.24) contrast(1.08);
+  }
+
+  .pp-app::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse 92% 82% at 50% 24%,
+      rgba(12, 13, 15, 0.25) 0%,
+      rgba(12, 13, 15, 0.78) 65%,
+      rgba(12, 13, 15, 0.96) 100%
+    );
+  }
+
+  .pp-bg-watermark {
+    opacity: 0.04 !important;
+  }
+
+  .pp-container {
+    position: relative;
+    z-index: 1;
+    padding: calc(10px + env(safe-area-inset-top)) 14px calc(86px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .pp-header {
+    padding-bottom: 10px !important;
+    margin-bottom: 12px !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  }
+
+  .pp-brand-name {
+    color: #f3f4f6 !important;
+  }
+
+  .pp-ig-link-btn,
+  .pp-menu-btn {
+    background: rgba(20, 22, 26, 0.78) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    color: #f3f4f6 !important;
+  }
+
+  /* Hide desktop sidebar & quickbar on phones — replaced by Liquid-Glass Bottom Nav */
+  .pp-sidebar,
+  .pp-window-quickbar {
+    display: none !important;
+  }
+
+  .pp-workspace-shell {
+    display: block !important;
+    width: 100% !important;
+  }
+
+  .pp-workspace-main {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Harmonize mobile cards into dark matte charcoal / slate */
+  .pp-app .pp-card,
+  .pp-app .pp-composer,
+  .pp-app .pp-kpi-card,
+  .pp-app .pp-project-card,
+  .pp-app .pp-sched-cal-card,
+  .pp-app .pp-sched-queue,
+  .pp-app .pp-sched-empty-card,
+  .pp-app .pp-ai-clip-card,
+  .pp-app .pp-coaching-col {
+    background: rgba(20, 22, 25, 0.88) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    color: #f3f4f6 !important;
+    box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55) !important;
+  }
+
+  .pp-app .pp-title,
+  .pp-app .pp-window-title,
+  .pp-app .pp-card-title,
+  .pp-app .pp-sched-title,
+  .pp-app .pp-kpi-value,
+  .pp-app .pp-label,
+  .pp-app .pp-coaching-summary,
+  .pp-app .pp-project-title,
+  .pp-app .pp-project-title-btn {
+    color: #f3f4f6 !important;
+  }
+
+  .pp-app .pp-subtitle,
+  .pp-app .pp-window-subtitle,
+  .pp-app .pp-setting-sub,
+  .pp-app .pp-body-text,
+  .pp-app .pp-kpi-label,
+  .pp-app .pp-kpi-sub,
+  .pp-app .pp-sched-sub,
+  .pp-app .pp-coaching-col ul,
+  .pp-app .pp-coaching-col ol,
+  .pp-app .pp-footer-note {
+    color: #9ca3af !important;
+  }
+
+  .pp-app .pp-input,
+  .pp-app .pp-textarea,
+  .pp-app select {
+    background: #141619 !important;
+    border: 1px solid #23262b !important;
+    color: #f3f4f6 !important;
+  }
+
+  .pp-app .pp-input::placeholder,
+  .pp-app .pp-textarea::placeholder {
+    color: #6b7280 !important;
+  }
+
+  .pp-app .pp-btn-primary {
+    background: #f3f4f6 !important;
+    color: #0c0d0f !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  }
+
+  .pp-app .pp-btn-ghost {
+    background: #1c1f24 !important;
+    color: #f3f4f6 !important;
+    border: 1px solid #2b2f36 !important;
+  }
+
+  .pp-app .pp-view-pill,
+  .pp-app .pp-videos-hub-tabs,
+  .pp-app .pp-platform-tab-btn,
+  .pp-app .pp-sched-filter-pills {
+    background: #141619 !important;
+    border-color: #23262b !important;
+    color: #9ca3af !important;
+  }
+
+  .pp-app .pp-view-pill.is-active,
+  .pp-app .pp-videos-hub-tab.is-active,
+  .pp-app .pp-platform-tab-btn.is-active,
+  .pp-app .pp-sched-filter-btn.is-active {
+    background: #f3f4f6 !important;
+    color: #0c0d0f !important;
+    border-color: #f3f4f6 !important;
+  }
+
+  /* ---- Liquid-Glass Fixed Bottom Navigation Bar (<= 768px) ---- */
+  .gr-mob-bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 60;
+    height: 60px;
+    padding: 4px;
+    border-radius: 22px;
+    align-items: stretch;
+    justify-content: space-around;
+    gap: 2px;
+    background: rgba(20, 22, 26, 0.78);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 18px 42px -12px rgba(0, 0, 0, 0.72);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .gr-mob-bottom-nav {
+      background: rgba(18, 20, 24, 0.96);
+    }
+  }
+
+  .gr-mob-nav-tab {
+    flex: 1 1 0;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 17px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #9ca3af;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: background 180ms ease, color 180ms ease, transform 160ms ease;
+    position: relative;
+  }
+
+  .gr-mob-nav-tab:active {
+    transform: scale(0.95);
+  }
+
+  .gr-mob-nav-tab.is-active {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f3f4f6;
+  }
+
+  .gr-mob-nav-lock {
+    position: absolute;
+    top: 7px;
+    right: calc(50% - 17px);
+    opacity: 0.75;
+  }
+
+  /* ---- Mobile Modals / Sheets -> Liquid-Glass with Internal Scrolling ---- */
+  .pp-modal-backdrop,
+  .pp-cyl-backdrop,
+  .pp-drawer-backdrop,
+  .pp-sched-modal-backdrop,
+  .pp-mob-sheet-backdrop {
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom)) !important;
+    background: rgba(8, 9, 11, 0.62) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    backdrop-filter: blur(10px) !important;
+    align-items: flex-end !important;
+  }
+
+  .pp-modal,
+  .pp-pricing-modal,
+  .pp-delete-acct-modal,
+  .pp-cyl-modal,
+  .pp-sched-modal,
+  .pp-sched-drawer {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 88dvh !important;
+    overflow-y: auto !important;
+    border-radius: 26px !important;
+    background: rgba(20, 22, 26, 0.78) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+    backdrop-filter: blur(20px) saturate(140%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 24px 64px -16px rgba(0, 0, 0, 0.72) !important;
+    color: #f3f4f6 !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pp-drawer {
+    width: min(94vw, 390px) !important;
+    max-height: 100dvh !important;
+    background: rgba(18, 20, 24, 0.88) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
+    backdrop-filter: blur(22px) saturate(140%) !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.12) !important;
+    color: #f3f4f6 !important;
+  }
+
+  .pp-modal-header,
+  .pp-modal-title,
+  .pp-drawer-header,
+  .pp-drawer-plan-name,
+  .pp-drawer-link-row,
+  .pp-plan-name,
+  .pp-plan-price {
+    color: #f3f4f6 !important;
+  }
+
+  .pp-modal-desc,
+  .pp-stub-status,
+  .pp-plan-desc,
+  .pp-plan-period,
+  .pp-drawer-section-label,
+  .pp-drawer-link-meta {
+    color: #9ca3af !important;
+  }
+
+  .pp-plan-card,
+  .pp-drawer-plan-card,
+  .pp-drawer-link-row {
+    background: rgba(255, 255, 255, 0.04) !important;
+    border-color: rgba(255, 255, 255, 0.1) !important;
+  }
+
+  .pp-delete-acct-actions,
+  .pp-sched-modal-foot {
+    position: sticky;
+    bottom: 0;
+    background: rgba(20, 22, 26, 0.92);
+    padding-top: 10px;
+    padding-bottom: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* ---- Mobile Edits Studio Liquid-Glass Sheet Polish ---- */
+  .pp-mob-studio {
+    background: #0c0d0f !important;
+    color: #f3f4f6 !important;
+    min-height: 100vh;
+    min-height: 100dvh;
+    height: 100dvh;
+  }
+
+  .pp-mob-topbar {
+    background: #0c0d0f !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    padding: 0 10px;
+  }
+
+  .pp-mob-canvas-zone {
+    background: #0c0d0f !important;
+  }
+
+  .pp-mob-transport {
+    background: #141619 !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+  }
+
+  .pp-mob-timeline-well {
+    background: #141619 !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+  }
+
+  .pp-mob-dock {
+    background: rgba(20, 22, 26, 0.82) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+    backdrop-filter: blur(20px) saturate(140%) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+  }
+
+  .pp-mob-sheet,
+  .pp-mob-sheet-host .pp-tool-sheet {
+    background: rgba(20, 22, 26, 0.84) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+    backdrop-filter: blur(20px) saturate(140%) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 -18px 48px -12px rgba(0, 0, 0, 0.72) !important;
+    max-height: 55dvh !important;
+    border-radius: 24px 24px 0 0 !important;
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .pp-modal,
+    .pp-pricing-modal,
+    .pp-delete-acct-modal,
+    .pp-cyl-modal,
+    .pp-sched-modal,
+    .pp-sched-drawer,
+    .pp-drawer,
+    .pp-mob-dock,
+    .pp-mob-sheet,
+    .pp-mob-sheet-host .pp-tool-sheet {
+      background: rgba(18, 20, 24, 0.97) !important;
+    }
+  }
+}
+
+/* ---- Respect Reduced Motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  .glass-modal-anim,
+  .glass-sheet-anim,
+  .gr-branch-pulse {
+    animation: none !important;
+  }
+  .gr-mob-nav-tab {
+    transition: none !important;
+  }
+}

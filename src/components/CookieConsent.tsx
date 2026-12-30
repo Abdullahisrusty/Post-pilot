@@ -41,7 +41,7 @@ export default function CookieConsent() {
       role="dialog"
       aria-modal="false"
       aria-labelledby="pp-cookie-title"
-      className="pp-landing-root pp-editorial-sans fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-[640px] rounded-2xl border border-white/16 bg-[#111113]/95 p-4 text-[#f4f2ec] shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:right-4 sm:left-4"
+      className="pp-landing-root pp-editorial-sans glass-modal glass-modal-anim fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[70] mx-auto max-w-[640px] rounded-2xl p-4 text-[#f3f4f6] sm:inset-x-auto sm:right-4 sm:left-4"
     >
       <div className="flex items-start gap-3">
         <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/18 bg-white/8">

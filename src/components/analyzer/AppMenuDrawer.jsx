@@ -33,6 +33,7 @@ import PopWindowButton from "./PopWindowButton.jsx";
 import { VIEW_BANDS } from "./constants.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 import { openCookieSettings } from "../../lib/consent";
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
 
 /**
  * 3-line Menu slide-over panel housing dark/light mode, glass settings,
@@ -64,6 +65,8 @@ export default function AppMenuDrawer({
   const [clearedNote, setClearedNote] = useState(false);
   const [exportingData, setExportingData] = useState(false);
   const { ref: glassRef, glassProps } = useLiquidGlass(0.2);
+
+  useBodyScrollLock(isOpen);
 
   async function handleDownloadMyData() {
     if (!authUser || exportingData) return;
@@ -103,7 +106,7 @@ export default function AppMenuDrawer({
 
   return (
     <div
-      className="pp-drawer-backdrop"
+      className="pp-drawer-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="App settings and menu"
@@ -111,7 +114,7 @@ export default function AppMenuDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside ref={glassRef} {...glassProps} className="pp-drawer pp-glass">
+      <aside ref={glassRef} {...glassProps} className="pp-drawer pp-glass glass-sheet glass-sheet-anim">
         <header className="pp-drawer-header">
           <div className="pp-brand">
             <span className="pp-brand-mark" aria-hidden="true">
