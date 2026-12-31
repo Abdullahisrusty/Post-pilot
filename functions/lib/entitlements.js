@@ -9,17 +9,17 @@ import { logSecurityEvent } from "./logger.js";
  * and users.plan_status ('active').
  */
 export const FEATURE_LIMITS = {
-  analyze: { period: "day", anon: 3, free: 10, pro: 100 },
-  assistant: { period: "day", anon: 8, free: 10, pro: 150 },
-  editor_ai: { period: "day", anon: 0, free: 10, pro: 150 },
-  ai_edit_plan: { period: "day", anon: 0, free: 12, pro: 150 },
-  transcribe: { period: "month", anon: 0, free: 15, pro: 300 }, // minutes/month
-  clip_moments: { period: "month", anon: 0, free: 3, pro: 30 },
-  script_writer: { period: "month", anon: 0, free: 5, pro: 100 }, // blueprints/month
-  script_edit: { period: "day", anon: 0, free: 25, pro: 250 }, // lightweight hooks_only & rewrite_beat edits
-  video_metadata: { period: "month", anon: 0, free: 5, pro: 100 },
-  video_review: { period: "day", anon: 0, free: 15, pro: 150 },
-  publish: { period: "month", anon: 0, free: 5, pro: null }, // null = unlimited
+  analyze: { period: "day", anon: 3, free: 5, pro: 100 },
+  assistant: { period: "day", anon: 5, free: 5, pro: 150 },
+  editor_ai: { period: "day", anon: 0, free: 5, pro: 150 },
+  ai_edit_plan: { period: "day", anon: 0, free: 3, pro: 150 },
+  transcribe: { period: "month", anon: 0, free: 10, pro: 300 }, // minutes/month
+  clip_moments: { period: "month", anon: 0, free: 2, pro: 30 },
+  script_writer: { period: "month", anon: 0, free: 3, pro: 100 }, // blueprints/month
+  script_edit: { period: "day", anon: 0, free: 15, pro: 250 }, // lightweight hooks_only & rewrite_beat edits
+  video_metadata: { period: "month", anon: 0, free: 3, pro: 100 },
+  video_review: { period: "day", anon: 0, free: 5, pro: 150 },
+  publish: { period: "month", anon: 0, free: 3, pro: null }, // null = unlimited
 };
 
 export const PLAN_POLICIES = {
@@ -37,10 +37,21 @@ export const PLAN_POLICIES = {
   },
 };
 
+/**
+ * Pro plan features stay hard-locked server-side until a real payment gateway
+ * webhook secret is configured AND PRO_PLAN_ENABLED="true".
+ */
+export function isProBillingLive(env) {
+  const hasWebhookSecret = Boolean(String(env?.BILLING_WEBHOOK_SECRET || "").trim());
+  const proEnabled = String(env?.PRO_PLAN_ENABLED || "").trim().toLowerCase() === "true";
+  return hasWebhookSecret && proEnabled;
+}
+
 export function resolveEffectivePlan(user, env) {
   const betaUnlimited = String(env?.BETA_UNLIMITED_MODE || "").trim().toLowerCase() === "true";
   if (betaUnlimited) return "pro";
   if (!user) return "anon";
+  if (!isProBillingLive(env)) return "free";
   if (
     user.planStatus === "active" &&
     (user.plan === "pro" || user.plan === "studio")
@@ -53,11 +64,13 @@ export function resolveEffectivePlan(user, env) {
 export function getUserPlanPolicy(user, env) {
   const effective = resolveEffectivePlan(user, env);
   const betaUnlimited = String(env?.BETA_UNLIMITED_MODE || "").trim().toLowerCase() === "true";
+  const billingLive = isProBillingLive(env);
   const base = effective === "pro" ? PLAN_POLICIES.pro : PLAN_POLICIES.free;
   return {
     ...base,
     effectivePlan: effective,
     betaUnlimited,
+    proLocked: !billingLive && !betaUnlimited,
   };
 }
 
@@ -167,12 +180,16 @@ export async function checkAiEntitlement(request, env, { feature, requireAuth = 
 
     if (effectivePlan === "free") {
       const unitNote = feature === "transcribe" ? " min" : "";
+      const lockedSuffix = policy.proLocked
+        ? " Pro upgrades are locked until payments launch soon."
+        : " Upgrade to Pro for higher limits.";
       return {
         ok: false,
         response: jsonResponse(
           {
-            error: `Free plan limit (${limit}${unitNote}/${cfg.period}) reached for this feature. Upgrade to Pro for higher limits.`,
+            error: `Free plan limit (${limit}${unitNote}/${cfg.period}) reached for this feature.${lockedSuffix}`,
             code: "upgrade_required",
+            proLocked: Boolean(policy.proLocked),
             feature,
             limit,
             used: currentCount,

@@ -1093,9 +1093,7 @@ export default function Analyzer() {
               <div className="gr-desk-stat-row">
                 <span>Plan</span>
                 <strong className="gr-desk-tnum">
-                  {settings.selectedPlanId === "pro" || settings.selectedPlanId === "studio"
-                    ? "Pro · 4K"
-                    : "Free · 1080p"}
+                  {planPolicy?.effectivePlan === "pro" ? "Pro · 4K" : "Free · 1080p"}
                 </strong>
               </div>
               <div className="gr-desk-stat-row">
@@ -1799,11 +1797,7 @@ export default function Analyzer() {
               projects={projects}
               history={history}
               connectedCount={connectedPlatforms.length}
-              planLabel={
-                settings.selectedPlanId === "pro" || settings.selectedPlanId === "studio"
-                  ? "Pro"
-                  : "Free"
-              }
+              planLabel={planPolicy?.effectivePlan === "pro" ? "Pro" : "Free"}
               activeHistoryId={activeHistoryId}
               onSelectHistory={(item) => {
                 handleSelectHistory(item);
@@ -1916,7 +1910,7 @@ export default function Analyzer() {
         historyCount={history.length}
         projectsCount={projects.length}
         activeView={activeView}
-        selectedPlanId={settings.selectedPlanId || "free"}
+        selectedPlanId={planPolicy?.effectivePlan === "pro" ? "pro" : "free"}
         onNavigateView={(viewId) => navigateView(viewId)}
         onOpenConnectView={() => navigateView("connect")}
         onOpenIgModal={() => setIgModalOpen(true)}
@@ -2046,7 +2040,7 @@ export default function Analyzer() {
         <Suspense fallback={null}>
           <PricingModal
             isOpen={pricingOpen}
-            selectedPlanId={settings.selectedPlanId || "free"}
+            selectedPlanId={planPolicy?.effectivePlan === "pro" ? "pro" : "free"}
             authUser={authUser}
             pricingContext={pricingContext}
             onPlanUpdated={(data) => {

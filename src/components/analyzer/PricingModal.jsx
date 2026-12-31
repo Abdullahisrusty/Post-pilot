@@ -14,26 +14,26 @@ const PLANS = [
     description: "Everything you need to test ideas, write scripts, caption Shorts, and publish cleanly.",
     features: [
       "1080p HD Free · Zero Watermarks",
-      "10 live YouTube idea checks / day (3 signed out)",
-      "15 min / month Shorts word-level auto captions",
-      "5 Script & Production blueprints / month",
-      "1 connected platform · 5 publishes / month",
+      "5 live YouTube idea checks / day (3 signed out)",
+      "3 AI Auto-Edits / day · 10 min / mo auto captions",
+      "3 Script & Production blueprints / month",
+      "1 connected platform · 3 publishes / month",
     ],
   },
   {
     id: "pro",
     name: "Pro",
-    badge: "Launching Soon",
+    badge: "Locked · Coming Soon",
     highlighted: true,
     monthlyPrice: 19,
     annualPrice: 14,
-    foundingNote: "Founding Creator — Lock $9/mo for life (first 50 creators)",
+    foundingNote: "Locked until payment gateway launches — Founding Creator $9/mo lock",
     description: "For daily creators shipping across YouTube, Instagram, and Facebook in 4K.",
     features: [
-      "4K local exports — zero watermarks",
+      "4K local exports — zero watermarks (Pro-only)",
       "300 min / month Shorts word-level auto captions",
       "100 live YouTube outlier checks / day",
-      "100 Script & Production blueprints / month",
+      "150 AI Auto-Edits / day · 100 Script blueprints / mo",
       "Unlimited Flip-Publish across YouTube, Instagram & Facebook",
     ],
   },
@@ -250,12 +250,16 @@ export default function PricingModal({
                     type="button"
                     className="pp-btn-primary pp-plan-cta"
                     onClick={handleProInterest}
+                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
                   >
-                    {isCurrent
-                      ? "Pro Active"
-                      : foundingNoted
-                        ? "Noted · Paid checkout launching soon"
-                        : "Paid checkout launching soon"}
+                    {!isCurrent && <Lock size={13} aria-hidden="true" />}
+                    <span>
+                      {isCurrent
+                        ? "Pro Active"
+                        : foundingNoted
+                          ? "Locked · Spot Saved (Coming Soon)"
+                          : "Pro Locked · Coming Soon"}
+                    </span>
                   </button>
                 )}
               </section>
