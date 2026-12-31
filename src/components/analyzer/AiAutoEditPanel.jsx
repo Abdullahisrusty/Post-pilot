@@ -3,18 +3,42 @@ import {
   ArrowUp,
   Check,
   ChevronRight,
+  Clock,
   Film,
   Image as ImageIcon,
   Layers,
   Loader2,
   Music,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
+  Scissors,
+  SlidersHorizontal,
   Sparkles,
   Sticker,
   Video,
+  Volume2,
+  VolumeX,
+  Wand2,
   X,
 } from "lucide-react";
+import {
+  EFFECT_PRESETS,
+  SLASH_COMMANDS,
+  SMART_EDIT_RECIPES,
+  TRANSITION_PRESETS,
+} from "./aiSlashPresets.js";
+import {
+  AudioCommandPopup,
+  CaptionsCommandPopup,
+  EffectsPreviewPopup,
+  HookCommandPopup,
+  PacingCommandPopup,
+  SlashCommandMenu,
+  TimeCommandPopup,
+  TransitionsPreviewPopup,
+} from "./AiSlashCommandPopups.jsx";
 import { transcribeVideoAssetsWithCache } from "./audioStitcher.js";
 import { buildTimelineStateFromPlan } from "./editPlanApplier.js";
 import { buildLocalAutoEditPlan } from "./localAutoEditPlanner.js";
@@ -137,6 +161,175 @@ export default function AiAutoEditPanel({
   const [cachedTranscripts, setCachedTranscripts] = useState(() => new Map());
   const [overlayQuestion, setOverlayQuestion] = useState(null); // { ratioId, role, startSec, endSec }
   const [overlayConfirmedKey, setOverlayConfirmedKey] = useState("");
+
+  // Desktop 3-column sandwich state (active only when raw clips are added) + Slash Commands
+  const previewVideoRef = useRef(null);
+  const [activeClipIdx, setActiveClipIdx] = useState(0);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [previewAspect, setPreviewAspect] = useState("9:16");
+  const [manualMute, setManualMute] = useState(false);
+  const [manualVolume, setManualVolume] = useState(100);
+  const [manualTrimStart, setManualTrimStart] = useState(0);
+  const [manualTrimEnd, setManualTrimEnd] = useState(0);
+  const [activeEffect, setActiveEffect] = useState(EFFECT_PRESETS[0]);
+  const [activeTransition, setActiveTransition] = useState("crossfade");
+  const [captionConfig, setCaptionConfig] = useState({
+    enabled: true,
+    styleId: "hormozi",
+    position: "bottom",
+    label: "Bold Pop",
+  });
+  const [audioConfig, setAudioConfig] = useState({
+    fadeIn: true,
+    fadeOut: true,
+    duckMusic: true,
+  });
+  const [pacingConfig, setPacingConfig] = useState({
+    silenceCut: "balanced",
+    speed: 1,
+    targetSec: "auto",
+  });
+  const [timedDirectives, setTimedDirectives] = useState([]);
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+  const [slashQuery, setSlashQuery] = useState("");
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [activeSlashPopup, setActiveSlashPopup] = useState(""); // '' | 'time' | 'transitions' | 'effects' | 'captions' | 'audio' | 'hook' | 'pacing'
+
+  const activePreviewClip = videoAssets[activeClipIdx] || videoAssets[0] || null;
+  const hasRawVideos = videoAssets.length > 0;
+
+  useEffect(() => {
+    if (activeClipIdx >= videoAssets.length && videoAssets.length > 0) {
+      setActiveClipIdx(0);
+    }
+  }, [activeClipIdx, videoAssets.length]);
+
+  useEffect(() => {
+    if (!activePreviewClip) {
+      setPreviewPlaying(false);
+      setPreviewTime(0);
+      setManualTrimStart(0);
+      setManualTrimEnd(0);
+      return;
+    }
+    setManualTrimStart(0);
+    setManualTrimEnd(Number((activePreviewClip.duration || 0).toFixed(1)));
+    setPreviewTime(0);
+    setPreviewPlaying(false);
+  }, [activePreviewClip]);
+
+  useEffect(() => {
+    const vid = previewVideoRef.current;
+    if (!vid) return;
+    vid.muted = manualMute;
+    vid.volume = Math.max(0, Math.min(1, manualVolume / 100));
+    vid.playbackRate = Math.max(0.5, Math.min(2, Number(pacingConfig.speed) || 1));
+  }, [manualMute, manualVolume, pacingConfig.speed, activePreviewClip]);
+
+  function togglePreviewPlayback() {
+    const vid = previewVideoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      if (vid.currentTime < manualTrimStart || (manualTrimEnd > 0 && vid.currentTime >= manualTrimEnd)) {
+        vid.currentTime = manualTrimStart;
+      }
+      vid.play().then(() => setPreviewPlaying(true)).catch(() => {});
+    } else {
+      vid.pause();
+      setPreviewPlaying(false);
+    }
+  }
+
+  function appendDirectiveToPrompt(text) {
+    setPrompt((prev) => {
+      const cleaned = prev.replace(/(?:^|\s)\/[a-z]*$/i, "").trim();
+      return cleaned ? `${cleaned}\n${text}` : text;
+    });
+    textareaRef.current?.focus();
+  }
+
+  function handleSelectSlashCommand(cmd) {
+    setSlashMenuOpen(false);
+    setSlashQuery("");
+    setPrompt((prev) => prev.replace(/(?:^|\s)\/[a-z]*$/i, "").trim());
+    if (cmd === "/time") {
+      setActiveSlashPopup("time");
+    } else if (cmd === "/transitions") {
+      setActiveSlashPopup("transitions");
+    } else if (cmd === "/effects") {
+      setActiveSlashPopup("effects");
+    } else if (cmd === "/captions") {
+      setActiveSlashPopup("captions");
+    } else if (cmd === "/audio") {
+      setActiveSlashPopup("audio");
+    } else if (cmd === "/hook") {
+      setActiveSlashPopup("hook");
+    } else if (cmd === "/pacing") {
+      setActiveSlashPopup("pacing");
+    } else if (cmd === "/broll") {
+      appendDirectiveToPrompt(
+        "/broll place attached images cleanly as B-roll / PiP overlays across key moments"
+      );
+      pushToast?.("Added /broll command.", "info");
+    }
+  }
+
+  function mergeSlashOverridesIntoBuiltState(st) {
+    if (!st) return st;
+    const trPreset =
+      TRANSITION_PRESETS.find((t) => t.id === activeTransition) || TRANSITION_PRESETS[0];
+    const nextClips = (st.clips || []).map((c, idx) => ({
+      ...c,
+      speed: pacingConfig.speed !== 1 ? pacingConfig.speed : c.speed,
+      volume: manualMute ? 0 : Math.max(0, Math.min(1, manualVolume / 100)),
+      fadeIn: Boolean(audioConfig.fadeIn),
+      fadeOut: Boolean(audioConfig.fadeOut),
+      filterPreset:
+        activeEffect?.id && activeEffect.id !== "none"
+          ? activeEffect.filterPreset || "original"
+          : c.filterPreset,
+      transitionIn:
+        idx > 0 && activeTransition
+          ? {
+              ...(c.transitionIn || {}),
+              type: trPreset.id,
+              duration: trPreset.duration,
+              durationSec: trPreset.duration,
+            }
+          : c.transitionIn,
+    }));
+
+    const existingOverlays = Array.isArray(st.overlays) ? [...st.overlays] : [];
+    for (const td of timedDirectives) {
+      if (td.mode === "change" && td.actionId === "add_text" && td.detail) {
+        existingOverlays.push({
+          id: `ov_${td.id}`,
+          text: td.detail,
+          startSec: td.startSec,
+          endSec: td.endSec,
+          xPct: 50,
+          yPct: td.actionLabel === "3s Hook" ? 26 : 78,
+          fontSize: td.actionLabel === "3s Hook" ? 44 : 36,
+          styleId: "bold-pop",
+        });
+      }
+    }
+
+    return {
+      ...st,
+      aspectId: previewAspect || st.aspectId,
+      clips: nextClips,
+      overlays: existingOverlays,
+      autoCaptions: {
+        ...(st.autoCaptions || {}),
+        enabled: captionConfig.enabled && Boolean(st.transcriptWords?.length > 0),
+        styleId: captionConfig.styleId === "off" ? "hormozi" : captionConfig.styleId,
+        position: captionConfig.position || "bottom",
+      },
+      autoDucking: Boolean(audioConfig.duckMusic),
+    };
+  }
 
   useEffect(() => {
     mountedRef.current = true;
@@ -589,6 +782,31 @@ export default function AiAutoEditPanel({
   }
 
   function handleComposerKeyDown(e) {
+    if (slashMenuOpen) {
+      const filtered = SLASH_COMMANDS.filter(
+        (item) => !slashQuery || item.cmd.includes(slashQuery.toLowerCase())
+      );
+      if (e.key === "ArrowDown" && filtered.length > 0) {
+        e.preventDefault();
+        setSlashIndex((i) => (i + 1) % filtered.length);
+        return;
+      }
+      if (e.key === "ArrowUp" && filtered.length > 0) {
+        e.preventDefault();
+        setSlashIndex((i) => (i - 1 + filtered.length) % filtered.length);
+        return;
+      }
+      if (e.key === "Enter" && filtered.length > 0) {
+        e.preventDefault();
+        handleSelectSlashCommand(filtered[slashIndex % filtered.length].cmd);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashMenuOpen(false);
+        return;
+      }
+    }
     const isCoarseMobile =
       typeof window !== "undefined" &&
       (window.innerWidth <= 768 || window.matchMedia?.("(pointer: coarse)")?.matches);
@@ -602,12 +820,20 @@ export default function AiAutoEditPanel({
   const editingImage = imageAssets.find((i) => i.id === editingChipId);
   const showActiveFeed =
     historyItems.length > 0 || buildStepIdx >= 0 || Boolean(planResult) || Boolean(overlayQuestion);
+  const activeTimedTextOverlay = timedDirectives.find(
+    (d) =>
+      d.mode === "change" &&
+      d.actionId === "add_text" &&
+      d.detail &&
+      previewTime >= d.startSec &&
+      previewTime <= d.endSec
+  );
 
   return (
     <div
       className={`pp-gemini-edit-shell${variant === "dark" ? " is-dark-surface" : ""}${
         dragOver ? " is-over" : ""
-      }`}
+      }${hasRawVideos ? " has-desktop-sandwich" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);
@@ -644,6 +870,175 @@ export default function AiAutoEditPanel({
         }}
       />
 
+      {/* LEFT COLUMN (Desktop >= 1024px ONLY when raw clips are added): Manual Editing Tools */}
+      {hasRawVideos && activePreviewClip && (
+        <aside className="gr-ai-left-tools" aria-label="Manual editing tools">
+          <div className="gr-ai-pane-head">
+            <SlidersHorizontal size={13} aria-hidden="true" />
+            <span>Manual Tools</span>
+          </div>
+
+          {videoAssets.length > 1 && (
+            <div className="gr-ai-tool-group">
+              <span className="gr-ai-tool-label">Active Clip</span>
+              <div className="gr-ai-tool-pills">
+                {videoAssets.map((v, idx) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className={`gr-slash-pill${idx === activeClipIdx ? " is-active" : ""}`}
+                    onClick={() => setActiveClipIdx(idx)}
+                  >
+                    Clip {idx + 1}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="gr-ai-tool-group">
+            <span className="gr-ai-tool-label">Aspect Ratio</span>
+            <div className="gr-ai-tool-pills">
+              {["9:16", "16:9", "1:1", "4:5"].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={`gr-slash-pill${previewAspect === r ? " is-active" : ""}`}
+                  onClick={() => setPreviewAspect(r)}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="gr-ai-tool-group">
+            <div className="gr-ai-tool-row-between">
+              <span className="gr-ai-tool-label">Trim Range</span>
+              <span className="gr-ai-tool-val">
+                {formatDuration(manualTrimStart)} – {formatDuration(manualTrimEnd)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0.5, activePreviewClip.duration || 10)}
+              step={0.1}
+              value={manualTrimStart}
+              aria-label="Trim start"
+              onChange={(e) => {
+                const v = Math.min(manualTrimEnd - 0.5, Number(e.target.value) || 0);
+                setManualTrimStart(Math.max(0, v));
+                if (previewVideoRef.current) previewVideoRef.current.currentTime = Math.max(0, v);
+              }}
+            />
+            <input
+              type="range"
+              min={0.5}
+              max={Math.max(0.5, activePreviewClip.duration || 10)}
+              step={0.1}
+              value={manualTrimEnd}
+              aria-label="Trim end"
+              onChange={(e) => {
+                const v = Math.max(manualTrimStart + 0.5, Number(e.target.value) || 0.5);
+                setManualTrimEnd(v);
+              }}
+            />
+          </div>
+
+          <div className="gr-ai-tool-group">
+            <div className="gr-ai-tool-row-between">
+              <span className="gr-ai-tool-label">Clip Audio</span>
+              <button
+                type="button"
+                className={`gr-slash-pill${manualMute ? " is-active" : ""}`}
+                onClick={() => setManualMute((m) => !m)}
+              >
+                {manualMute ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                <span>{manualMute ? "Muted" : `${manualVolume}%`}</span>
+              </button>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              disabled={manualMute}
+              value={manualVolume}
+              aria-label="Clip volume"
+              onChange={(e) => setManualVolume(Number(e.target.value) || 0)}
+            />
+          </div>
+
+          <div className="gr-ai-tool-group">
+            <span className="gr-ai-tool-label">Quick Slash Tools</span>
+            <div className="gr-ai-tool-stack">
+              <button
+                type="button"
+                className="gr-ai-tool-action"
+                onClick={() => setActiveSlashPopup("time")}
+              >
+                <Clock size={13} aria-hidden="true" />
+                <span>/time at {formatDuration(previewTime)}</span>
+              </button>
+              <button
+                type="button"
+                className="gr-ai-tool-action"
+                onClick={() => setActiveSlashPopup("transitions")}
+              >
+                <Scissors size={13} aria-hidden="true" />
+                <span>/transitions ({activeTransition})</span>
+              </button>
+              <button
+                type="button"
+                className="gr-ai-tool-action"
+                onClick={() => setActiveSlashPopup("effects")}
+              >
+                <Wand2 size={13} aria-hidden="true" />
+                <span>/effects ({activeEffect.label})</span>
+              </button>
+              <button
+                type="button"
+                className="gr-ai-tool-action"
+                onClick={() => setActiveSlashPopup("hook")}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>/hook (3s opener)</span>
+              </button>
+              <button
+                type="button"
+                className="gr-ai-tool-action"
+                onClick={() => setActiveSlashPopup("captions")}
+              >
+                <Layers size={13} aria-hidden="true" />
+                <span>/captions ({captionConfig.label})</span>
+              </button>
+              <button
+                type="button"
+                className="gr-ai-tool-action"
+                onClick={() => setActiveSlashPopup("pacing")}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>/pacing ({pacingConfig.speed}x)</span>
+              </button>
+            </div>
+          </div>
+
+          {onSwitchToTimeline && (
+            <button
+              type="button"
+              className="pp-btn-ghost pp-btn-xs"
+              style={{ marginTop: "auto", width: "100%", justifyContent: "center" }}
+              onClick={onSwitchToTimeline}
+            >
+              Open Full Timeline
+            </button>
+          )}
+        </aside>
+      )}
+
+      {/* MIDDLE COLUMN (The Hamburger): Edit with AI + Slash Popups + Composer */}
+      <div className="gr-ai-center-col">
       {/* CLEAN OPEN UPPER AREA */}
       <div className="pp-gemini-stage">
         {!showActiveFeed ? (
@@ -883,7 +1278,7 @@ export default function AiAutoEditPanel({
                     type="button"
                     className="pp-gemini-apply-btn"
                     onClick={() => {
-                      const st = planResult.builtState;
+                      const st = mergeSlashOverridesIntoBuiltState(planResult.builtState);
                       for (const c of st?.clips || []) {
                         if (c?.objectUrl) {
                           handedOffUrlsRef.current.add(c.objectUrl);
@@ -923,8 +1318,170 @@ export default function AiAutoEditPanel({
         )}
       </div>
 
-      {/* UNIFIED ASK-GEMINI STYLE COMPOSER BOX */}
+      {/* UNIFIED ASK-GEMINI STYLE COMPOSER BOX + SLASH COMMANDS */}
       <div className="pp-gemini-composer-dock">
+        {timedDirectives.length > 0 && (
+          <div className="gr-slash-active-bar" aria-label="Active timed commands">
+            {timedDirectives.map((d) => (
+              <span key={d.id} className="gr-slash-active-chip">
+                <Clock size={10} aria-hidden="true" />
+                <span>
+                  {d.startSec}s–{d.endSec}s · {d.mode === "keep" ? "Locked" : d.actionLabel}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Remove timed rule"
+                  onClick={() => setTimedDirectives((prev) => prev.filter((x) => x.id !== d.id))}
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {hasRawVideos && !activeSlashPopup && !slashMenuOpen && (
+          <div className="gr-ai-recipe-strip" aria-label="One-click smart edit recipes">
+            {SMART_EDIT_RECIPES.map((rec) => (
+              <button
+                key={rec.id}
+                type="button"
+                className="gr-ai-recipe-chip"
+                onClick={() => {
+                  setPrompt(rec.prompt);
+                  textareaRef.current?.focus();
+                }}
+              >
+                <Sparkles size={11} aria-hidden="true" />
+                <span>{rec.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeSlashPopup === "time" && (
+          <TimeCommandPopup
+            currentTime={previewTime}
+            maxDuration={activePreviewClip?.duration || 60}
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              setTimedDirectives((prev) => [...prev, payload]);
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.("Timed instruction added.", "info");
+            }}
+          />
+        )}
+
+        {activeSlashPopup === "transitions" && (
+          <TransitionsPreviewPopup
+            currentTransition={activeTransition}
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              setActiveTransition(payload.transitionId);
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.(`Transition set: ${payload.label}`, "info");
+            }}
+          />
+        )}
+
+        {activeSlashPopup === "effects" && (
+          <EffectsPreviewPopup
+            currentEffectId={activeEffect.id}
+            currentTime={previewTime}
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              const found = EFFECT_PRESETS.find((e) => e.id === payload.effectId) || EFFECT_PRESETS[0];
+              setActiveEffect(found);
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.(`Effect applied: ${payload.label}`, "info");
+            }}
+          />
+        )}
+
+        {activeSlashPopup === "captions" && (
+          <CaptionsCommandPopup
+            currentConfig={captionConfig}
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              setCaptionConfig({
+                enabled: payload.enabled,
+                styleId: payload.styleId,
+                position: payload.position,
+                label: payload.label,
+              });
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.(`Captions: ${payload.label}`, "info");
+            }}
+          />
+        )}
+
+        {activeSlashPopup === "audio" && (
+          <AudioCommandPopup
+            currentConfig={{
+              muteClip: manualMute,
+              clipVolume: manualVolume,
+              fadeIn: audioConfig.fadeIn,
+              fadeOut: audioConfig.fadeOut,
+              duckMusic: audioConfig.duckMusic,
+            }}
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              setManualMute(payload.muteClip);
+              setManualVolume(payload.clipVolume);
+              setAudioConfig({
+                fadeIn: payload.fadeIn,
+                fadeOut: payload.fadeOut,
+                duckMusic: payload.duckMusic,
+              });
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.("Audio settings updated.", "info");
+            }}
+          />
+        )}
+
+        {activeSlashPopup === "hook" && (
+          <HookCommandPopup
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              setTimedDirectives((prev) => [...prev, payload]);
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.("3s opening hook added.", "info");
+            }}
+          />
+        )}
+
+        {activeSlashPopup === "pacing" && (
+          <PacingCommandPopup
+            currentConfig={pacingConfig}
+            onClose={() => setActiveSlashPopup("")}
+            onApply={(payload) => {
+              setPacingConfig({
+                silenceCut: payload.silenceCut,
+                speed: payload.speed,
+                targetSec: payload.targetSec,
+              });
+              appendDirectiveToPrompt(payload.directiveText);
+              setActiveSlashPopup("");
+              pushToast?.(`Pacing set (${payload.speed}x).`, "info");
+            }}
+          />
+        )}
+
+        {slashMenuOpen && !activeSlashPopup && (
+          <SlashCommandMenu
+            query={slashQuery}
+            selectedIndex={slashIndex}
+            onSelect={handleSelectSlashCommand}
+            onClose={() => setSlashMenuOpen(false)}
+          />
+        )}
+
         <div className="pp-gemini-composer-box">
           {/* Chip metadata popover when tapping an attachment chip */}
           {(editingVideo || editingImage) && (
@@ -1083,9 +1640,21 @@ export default function AiAutoEditPanel({
             rows={1}
             maxLength={800}
             className="pp-gemini-textarea"
-            placeholder="Describe your edit"
+            placeholder="Describe your edit — or type / for /time, /transitions, /effects"
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setPrompt(val);
+              const slashMatch = val.match(/(?:^|\s)(\/[a-z]*)$/i);
+              if (slashMatch) {
+                setSlashQuery(slashMatch[1]);
+                setSlashMenuOpen(true);
+                setSlashIndex(0);
+              } else {
+                setSlashMenuOpen(false);
+                setSlashQuery("");
+              }
+            }}
             onKeyDown={handleComposerKeyDown}
           />
 
@@ -1218,6 +1787,20 @@ export default function AiAutoEditPanel({
                 )}
               </div>
 
+              <button
+                type="button"
+                className={`gr-slash-trigger-btn${slashMenuOpen || activeSlashPopup ? " is-active" : ""}`}
+                onClick={() => {
+                  setActiveSlashPopup("");
+                  setSlashQuery("");
+                  setSlashMenuOpen((v) => !v);
+                }}
+                title="Slash commands (/time, /transitions, /effects)"
+                aria-label="Open slash commands"
+              >
+                /
+              </button>
+
               <select
                 aria-label="Edit style"
                 className="pp-gemini-style-pill"
@@ -1252,6 +1835,126 @@ export default function AiAutoEditPanel({
           </div>
         </div>
       </div>
+      </div>
+
+      {/* RIGHT COLUMN (Desktop >= 1024px ONLY when raw clips are added): Live Main Video Preview */}
+      {hasRawVideos && activePreviewClip && (
+        <aside className="gr-ai-right-preview" aria-label="Main video preview">
+          <div className="gr-ai-pane-head">
+            <Film size={13} aria-hidden="true" />
+            <span className="gr-ai-preview-filename">{activePreviewClip.name}</span>
+            <span className="gr-ai-preview-badge">{previewAspect}</span>
+          </div>
+
+          <div
+            className={`gr-ai-video-stage is-ratio-${previewAspect.replace(":", "-")} ${
+              activeEffect.motion || ""
+            }`}
+          >
+            <video
+              ref={previewVideoRef}
+              key={activePreviewClip.objectUrl}
+              src={activePreviewClip.objectUrl}
+              playsInline
+              preload="metadata"
+              className="gr-ai-video-el"
+              style={{ filter: activeEffect.filter }}
+              onClick={togglePreviewPlayback}
+              onTimeUpdate={(e) => {
+                const t = e.currentTarget.currentTime || 0;
+                setPreviewTime(t);
+                if (manualTrimEnd > 0 && t >= manualTrimEnd) {
+                  e.currentTarget.currentTime = manualTrimStart;
+                  if (!e.currentTarget.paused) {
+                    e.currentTarget.play().catch(() => {});
+                  }
+                }
+              }}
+              onEnded={() => setPreviewPlaying(false)}
+            />
+            {activeTimedTextOverlay && (
+              <div className="gr-ai-live-text-overlay">{activeTimedTextOverlay.detail}</div>
+            )}
+            {captionConfig.enabled && !activeTimedTextOverlay && (
+              <div className={`gr-ai-caption-preview is-pos-${captionConfig.position || "bottom"}`}>
+                {captionConfig.label} captions
+              </div>
+            )}
+          </div>
+
+          {/* Interactive Mini Timeline Bar showing clip trim + /time markers */}
+          <div className="gr-ai-mini-tl" aria-label="Mini timeline overview">
+            <div className="gr-ai-mini-tl-track">
+              {videoAssets.map((v, idx) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`gr-ai-mini-tl-clip${idx === activeClipIdx ? " is-active" : ""}`}
+                  onClick={() => setActiveClipIdx(idx)}
+                  title={`${v.name} (${formatDuration(v.duration)})`}
+                >
+                  <span>{idx + 1}</span>
+                </button>
+              ))}
+              {timedDirectives.map((d) => {
+                const dur = Math.max(1, activePreviewClip?.duration || 10);
+                const leftPct = Math.min(96, Math.max(0, (d.startSec / dur) * 100));
+                const widthPct = Math.max(4, Math.min(100 - leftPct, ((d.endSec - d.startSec) / dur) * 100));
+                return (
+                  <span
+                    key={d.id}
+                    className={`gr-ai-mini-tl-marker${d.mode === "keep" ? " is-locked" : ""}`}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    title={`${d.startSec}s–${d.endSec}s · ${d.actionLabel}`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="gr-ai-transport">
+            <button
+              type="button"
+              className="gr-ai-play-btn"
+              onClick={togglePreviewPlayback}
+              aria-label={previewPlaying ? "Pause preview" : "Play preview"}
+            >
+              {previewPlaying ? <Pause size={14} /> : <Play size={14} />}
+            </button>
+
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0.5, activePreviewClip.duration || 10)}
+              step={0.05}
+              value={previewTime}
+              aria-label="Scrub video preview"
+              className="gr-ai-scrubber"
+              onChange={(e) => {
+                const t = Number(e.target.value) || 0;
+                setPreviewTime(t);
+                if (previewVideoRef.current) previewVideoRef.current.currentTime = t;
+              }}
+            />
+
+            <span className="gr-ai-timecode">
+              {formatDuration(previewTime)} / {formatDuration(activePreviewClip.duration || 0)}
+            </span>
+          </div>
+
+          <div className="gr-ai-preview-actions">
+            <button
+              type="button"
+              className="pp-btn-ghost pp-btn-xs"
+              style={{ width: "100%", justifyContent: "center" }}
+              onClick={() => setActiveSlashPopup("time")}
+            >
+              <Clock size={12} aria-hidden="true" />
+              <span>Add /time edit at {formatDuration(previewTime)}</span>
+            </button>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

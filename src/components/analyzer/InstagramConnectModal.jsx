@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { normalizeInstagramHandle } from "./videoUtils.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
-import ConsentCheckbox from "../ConsentCheckbox.jsx";
 
 /**
  * Minimal iOS-26-glass modal to link the creator's Instagram handle and account type.
@@ -51,7 +50,7 @@ export default function InstagramConnectModal({
 
   return (
     <div
-      className="pp-modal-backdrop"
+      className="pp-modal-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-ig-modal-title"
@@ -59,8 +58,13 @@ export default function InstagramConnectModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={ref} {...glassProps} className="pp-modal pp-glass">
-        <div className="pp-modal-header">
+      <div
+        ref={ref}
+        {...glassProps}
+        className="pp-modal pp-glass glass-modal glass-modal-anim"
+        style={{ maxWidth: 350, padding: "20px 20px 22px" }}
+      >
+        <div className="pp-modal-header" style={{ marginBottom: 14 }}>
           <div className="pp-modal-title-row">
             <span className="pp-ig-icon-badge" aria-hidden="true">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
@@ -78,7 +82,7 @@ export default function InstagramConnectModal({
               </svg>
             </span>
             <h2 id="pp-ig-modal-title" className="pp-modal-title">
-              {profile?.handle ? "Instagram Account Linked" : "Link Instagram"}
+              Instagram
             </h2>
           </div>
           <button
@@ -91,81 +95,52 @@ export default function InstagramConnectModal({
           </button>
         </div>
 
-        <p className="pp-modal-desc">
-          Attach your Instagram handle and account type so GritReach tailors audio licensing and
-          feedback to your profile. Saved locally in your browser.
-        </p>
+        <form onSubmit={handleSubmit} className="pp-modal-form" style={{ gap: 10 }}>
+          <a
+            href="/api/oauth/connect?platform=instagram"
+            className="pp-btn-primary"
+            style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
+          >
+            <span>Connect with Instagram OAuth</span>
+          </a>
 
-        <form onSubmit={handleSubmit} className="pp-modal-form">
-          <div className="pp-field">
-            <label htmlFor="pp-ig-handle" className="pp-label">
-              Instagram handle or profile URL
-            </label>
-            <input
-              id="pp-ig-handle"
-              type="text"
-              className="pp-input"
-              value={rawInput}
-              onChange={(e) => {
-                setRawInput(e.target.value);
-                setFormError("");
+          <input
+            id="pp-ig-handle"
+            type="text"
+            className="pp-input"
+            aria-label="Instagram username"
+            value={rawInput}
+            onChange={(e) => {
+              setRawInput(e.target.value);
+              setFormError("");
+            }}
+            placeholder="@username"
+            autoFocus
+          />
+
+          <button
+            type="submit"
+            className="pp-btn-ghost"
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            {profile?.handle ? "Update Username" : "Save Username"}
+          </button>
+
+          {profile?.handle && (
+            <button
+              type="button"
+              className="pp-mini-link-btn"
+              style={{ alignSelf: "center" }}
+              onClick={() => {
+                onUnlink();
+                onClose();
               }}
-              placeholder="@yourhandle or instagram.com/yourhandle"
-              autoFocus
-            />
-          </div>
-
-          <div className="pp-field">
-            <span className="pp-label">Account type</span>
-            <div className="pp-segmented-2" role="group" aria-label="Instagram account type">
-              {[
-                { id: "creator", label: "Creator / Personal" },
-                { id: "business", label: "Business" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={accountType === opt.id}
-                  className={`pp-view-pill${accountType === opt.id ? " is-active" : ""}`}
-                  onClick={() => setAccountType(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+            >
+              Unlink
+            </button>
+          )}
 
           {formError && <p className="pp-modal-error">{formError}</p>}
-
-          <ConsentCheckbox id="pp-ig-link-consent">
-            I consent to saving my Instagram handle locally in this browser for tailored feedback.
-          </ConsentCheckbox>
-
-          <div className="pp-modal-actions">
-            {profile?.handle ? (
-              <button
-                type="button"
-                className="pp-btn-ghost"
-                onClick={() => {
-                  onUnlink();
-                  onClose();
-                }}
-              >
-                Unlink
-              </button>
-            ) : (
-              <span />
-            )}
-
-            <div className="pp-modal-actions-right">
-              <button type="button" className="pp-btn-ghost" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className="pp-btn-primary">
-                {profile?.handle ? "Update Link" : "Link Account"}
-              </button>
-            </div>
-          </div>
         </form>
       </div>
     </div>

@@ -1086,4 +1086,777 @@
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 16px !important;
   }
+
+  /* ============================================================================
+     DESKTOP-ONLY (>= 1024px) EDIT WITH AI 3-COLUMN SANDWICH + SLASH COMMANDS
+     Manual Tools (Left) | Edit with AI (Middle) | Main Video Preview (Right)
+     Activated ONLY once raw clips are added (.has-desktop-sandwich)
+     ============================================================================ */
+  .pp-gemini-edit-shell.has-desktop-sandwich {
+    display: grid !important;
+    grid-template-columns: 244px minmax(0, 1fr) 332px !important;
+    gap: 14px !important;
+    align-items: stretch !important;
+    max-width: 100% !important;
+    height: calc(100dvh - 148px) !important;
+    min-height: 540px !important;
+  }
+
+  .pp-gemini-edit-shell.has-desktop-sandwich .gr-ai-center-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.72);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      0 1px 2px rgba(0, 0, 0, 0.03),
+      0 12px 32px -12px rgba(0, 0, 0, 0.06);
+    padding: 12px;
+    overflow: hidden;
+  }
+
+  [data-theme="dark"] .pp-gemini-edit-shell.has-desktop-sandwich .gr-ai-center-col,
+  [data-theme="dark"] .gr-ai-left-tools,
+  [data-theme="dark"] .gr-ai-right-preview {
+    background: rgba(22, 24, 29, 0.86);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #f4f4f5;
+  }
+
+  .gr-ai-left-tools,
+  .gr-ai-right-preview {
+    display: flex !important;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    padding: 14px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.74);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      0 1px 2px rgba(0, 0, 0, 0.03),
+      0 12px 32px -12px rgba(0, 0, 0, 0.06);
+  }
+
+  .gr-ai-pane-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #111111;
+  }
+
+  [data-theme="dark"] .gr-ai-pane-head {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+    color: #f4f4f5;
+  }
+
+  .gr-ai-preview-filename {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gr-ai-preview-badge {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    background: rgba(0, 0, 0, 0.06);
+    font-size: 10px;
+    font-weight: 700;
+    font-feature-settings: "tnum" 1;
+  }
+
+  .gr-ai-tool-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .gr-ai-tool-row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .gr-ai-tool-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748b;
+  }
+
+  .gr-ai-tool-val {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #111111;
+    font-feature-settings: "tnum" 1;
+  }
+
+  [data-theme="dark"] .gr-ai-tool-val {
+    color: #e4e4e7;
+  }
+
+  .gr-ai-tool-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .gr-ai-tool-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .gr-ai-tool-action {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 11px;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    background: rgba(255, 255, 255, 0.78);
+    color: #18181b;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+
+  .gr-ai-tool-action:hover {
+    border-color: rgba(0, 0, 0, 0.18);
+    background: #ffffff;
+  }
+
+  [data-theme="dark"] .gr-ai-tool-action {
+    border-color: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+    color: #f4f4f5;
+  }
+
+  /* Right Main Video Preview Stage */
+  .gr-ai-video-stage {
+    position: relative;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 250px;
+    max-height: 410px;
+    border-radius: 16px;
+    background: #0d1015;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+  }
+
+  .gr-ai-video-el {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    cursor: pointer;
+    transition: filter 180ms ease, transform 240ms ease;
+  }
+
+  .gr-ai-video-stage.is-ratio-9-16 .gr-ai-video-el {
+    aspect-ratio: 9 / 16;
+    object-fit: cover;
+    max-height: 100%;
+    width: auto;
+  }
+
+  .gr-ai-video-stage.is-ratio-1-1 .gr-ai-video-el {
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    max-height: 100%;
+    width: auto;
+  }
+
+  .gr-ai-video-stage.is-ratio-4-5 .gr-ai-video-el {
+    aspect-ratio: 4 / 5;
+    object-fit: cover;
+    max-height: 100%;
+    width: auto;
+  }
+
+  .gr-ai-live-text-overlay {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 18px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(13, 16, 21, 0.8);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 800;
+    text-align: center;
+    letter-spacing: -0.01em;
+    pointer-events: none;
+  }
+
+  .gr-ai-caption-preview {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px 9px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.88);
+    color: #111111;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  .gr-ai-caption-preview.is-pos-bottom {
+    bottom: 12px;
+  }
+  .gr-ai-caption-preview.is-pos-center {
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .gr-ai-caption-preview.is-pos-top {
+    top: 12px;
+  }
+
+  /* Smart 1-click recipes strip above composer */
+  .gr-ai-recipe-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+
+  .gr-ai-recipe-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 9999px;
+    border: 1px solid rgba(0, 0, 0, 0.09);
+    background: rgba(255, 255, 255, 0.82);
+    color: #27272a;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+
+  .gr-ai-recipe-chip:hover {
+    border-color: rgba(0, 0, 0, 0.22);
+    background: #ffffff;
+    color: #111111;
+  }
+
+  [data-theme="dark"] .gr-ai-recipe-chip {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e4e4e7;
+  }
+
+  /* Mini visual timeline strip under right preview */
+  .gr-ai-mini-tl {
+    width: 100%;
+    padding: 6px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.035);
+    border: 1px solid rgba(0, 0, 0, 0.06);
+  }
+
+  [data-theme="dark"] .gr-ai-mini-tl {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .gr-ai-mini-tl-track {
+    position: relative;
+    display: flex;
+    gap: 3px;
+    height: 20px;
+    align-items: center;
+  }
+
+  .gr-ai-mini-tl-clip {
+    flex: 1 1 0;
+    height: 18px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    background: rgba(255, 255, 255, 0.85);
+    color: #52525b;
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gr-ai-mini-tl-clip.is-active {
+    background: #111111;
+    border-color: #111111;
+    color: #ffffff;
+  }
+
+  .gr-ai-mini-tl-marker {
+    position: absolute;
+    bottom: -2px;
+    height: 4px;
+    border-radius: 9999px;
+    background: #d97706;
+    pointer-events: none;
+  }
+
+  .gr-ai-mini-tl-marker.is-locked {
+    background: #059669;
+  }
+
+  .gr-ai-transport {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .gr-ai-play-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 9999px;
+    border: 0;
+    background: #111111;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  [data-theme="dark"] .gr-ai-play-btn {
+    background: #f4f4f5;
+    color: #111111;
+  }
+
+  .gr-ai-scrubber {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: #111111;
+  }
+
+  .gr-ai-timecode {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #52525b;
+    font-feature-settings: "tnum" 1;
+    white-space: nowrap;
+  }
+
+  [data-theme="dark"] .gr-ai-timecode {
+    color: #a1a1aa;
+  }
+
+  /* Slash Command Trigger, Menu & Popups (Desktop >= 1024px) */
+  .gr-slash-trigger-btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9999px;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    background: rgba(0, 0, 0, 0.03);
+    color: #18181b;
+    font-size: 13px;
+    font-weight: 800;
+    font-family: "JetBrains Mono", monospace;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+
+  .gr-slash-trigger-btn:hover,
+  .gr-slash-trigger-btn.is-active {
+    background: #111111;
+    color: #ffffff;
+    border-color: #111111;
+  }
+
+  .gr-slash-active-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .gr-slash-active-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 9999px;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    background: rgba(255, 255, 255, 0.88);
+    font-size: 11px;
+    font-weight: 600;
+    color: #18181b;
+  }
+
+  .gr-slash-active-chip button {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    display: inline-flex;
+    cursor: pointer;
+    color: #71717a;
+  }
+
+  .gr-slash-menu,
+  .gr-slash-popup {
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    border: 1px solid rgba(0, 0, 0, 0.09);
+    background: rgba(255, 255, 255, 0.94);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: #111111;
+  }
+
+  [data-theme="dark"] .gr-slash-menu,
+  [data-theme="dark"] .gr-slash-popup {
+    background: rgba(22, 24, 29, 0.96);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f4f4f5;
+  }
+
+  .gr-slash-menu-head,
+  .gr-slash-popup-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #52525b;
+  }
+
+  .gr-slash-popup-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #111111;
+  }
+
+  [data-theme="dark"] .gr-slash-popup-title {
+    color: #f4f4f5;
+  }
+
+  .gr-slash-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 10px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    color: inherit;
+  }
+
+  .gr-slash-item.is-active,
+  .gr-slash-item:hover {
+    background: rgba(0, 0, 0, 0.055);
+  }
+
+  [data-theme="dark"] .gr-slash-item.is-active,
+  [data-theme="dark"] .gr-slash-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .gr-slash-item-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.05);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .gr-slash-item-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .gr-slash-item-copy strong {
+    font-size: 12px;
+    font-family: "JetBrains Mono", monospace;
+  }
+
+  .gr-slash-item-copy small {
+    font-size: 11px;
+    color: #64748b;
+  }
+
+  .gr-slash-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .gr-slash-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(0, 0, 0, 0.09);
+    background: rgba(0, 0, 0, 0.025);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    color: #52525b;
+  }
+
+  .gr-slash-mode-btn.is-active {
+    background: #111111;
+    border-color: #111111;
+    color: #ffffff;
+  }
+
+  .gr-slash-time-row {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+  }
+
+  .gr-slash-field {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #64748b;
+  }
+
+  .gr-slash-chip-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .gr-slash-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 9999px;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    background: rgba(0, 0, 0, 0.03);
+    font-size: 11px;
+    font-weight: 600;
+    color: #3f3f46;
+    cursor: pointer;
+  }
+
+  .gr-slash-pill.is-active {
+    background: #111111;
+    border-color: #111111;
+    color: #ffffff;
+  }
+
+  [data-theme="dark"] .gr-slash-pill {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #d4d4d8;
+  }
+
+  [data-theme="dark"] .gr-slash-pill.is-active {
+    background: #f4f4f5;
+    border-color: #f4f4f5;
+    color: #111111;
+  }
+
+  .gr-slash-note {
+    margin: 0;
+    font-size: 11.5px;
+    color: #52525b;
+    line-height: 1.45;
+  }
+
+  .gr-slash-popup-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .gr-slash-scope-pills {
+    display: flex;
+    gap: 5px;
+  }
+
+  /* Live Grand Tetons Mountain Preview Stage for /transitions and /effects */
+  .gr-mtn-preview-stage {
+    position: relative;
+    width: 100%;
+    height: 132px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #0d1015;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+  }
+
+  .gr-mtn-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 42%;
+  }
+
+  .gr-mtn-layer.is-scene-a {
+    filter: brightness(0.95) saturate(0.95);
+  }
+
+  .gr-mtn-layer.is-scene-b {
+    filter: contrast(1.12) saturate(1.22) sepia(0.16);
+    transform-origin: center center;
+  }
+
+  .gr-mtn-badge {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    z-index: 5;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 9999px;
+    background: rgba(13, 16, 21, 0.76);
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 600;
+    backdrop-filter: blur(8px);
+  }
+
+  .gr-tr-anim--crossfade {
+    animation: grTrCrossfade 1.6s ease-in-out both;
+  }
+  .gr-tr-anim--slide-left {
+    animation: grTrSlideLeft 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gr-tr-anim--zoom-in {
+    animation: grTrZoomIn 1.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .gr-tr-anim--blur-dissolve {
+    animation: grTrBlurDissolve 1.6s ease-in-out both;
+  }
+  .gr-tr-anim--dip-black {
+    animation: grTrDipBlack 1.6s ease-in-out both;
+  }
+  .gr-tr-anim--flash {
+    animation: grTrFlash 1.2s ease-out both;
+  }
+  .gr-tr-anim--none {
+    animation: grTrHardCut 1.2s steps(1) both;
+  }
+
+  .is-zoom-slow .gr-mtn-layer,
+  .is-zoom-slow .gr-ai-video-el {
+    animation: grEffSlowZoom 4s ease-in-out infinite alternate;
+  }
+
+  .is-punch-in .gr-mtn-layer,
+  .is-punch-in .gr-ai-video-el {
+    transform: scale(1.12);
+  }
+
+  .is-vignette::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle, transparent 52%, rgba(0, 0, 0, 0.55) 100%);
+  }
+}
+
+/* Keep desktop sandwich side-panes & slash trigger hidden on mobile (< 1024px) */
+@media (max-width: 1023px) {
+  .gr-ai-left-tools,
+  .gr-ai-right-preview,
+  .gr-slash-trigger-btn,
+  .gr-ai-recipe-strip {
+    display: none !important;
+  }
+  .gr-ai-center-col {
+    display: contents;
+  }
+}
+
+@keyframes grTrCrossfade {
+  0% { opacity: 0; }
+  55%, 100% { opacity: 1; }
+}
+@keyframes grTrSlideLeft {
+  0% { transform: translateX(100%); }
+  55%, 100% { transform: translateX(0); }
+}
+@keyframes grTrZoomIn {
+  0% { opacity: 0; transform: scale(1.32); }
+  55%, 100% { opacity: 1; transform: scale(1); }
+}
+@keyframes grTrBlurDissolve {
+  0% { opacity: 0; filter: blur(14px) saturate(1.2); }
+  55%, 100% { opacity: 1; filter: blur(0px) contrast(1.12) saturate(1.22); }
+}
+@keyframes grTrDipBlack {
+  0% { opacity: 0; filter: brightness(0); }
+  35% { opacity: 1; filter: brightness(0); }
+  75%, 100% { opacity: 1; filter: brightness(1) contrast(1.12); }
+}
+@keyframes grTrFlash {
+  0% { opacity: 0; filter: brightness(3); }
+  35% { opacity: 1; filter: brightness(2.6); }
+  80%, 100% { opacity: 1; filter: brightness(1) contrast(1.12); }
+}
+@keyframes grTrHardCut {
+  0% { opacity: 0; }
+  50%, 100% { opacity: 1; }
+}
+@keyframes grEffSlowZoom {
+  from { transform: scale(1); }
+  to { transform: scale(1.12); }
 }

@@ -535,6 +535,36 @@ export default function InsightsView({
         </div>
       </div>
 
+      {/* Zero-Posts / Zero-Reels Notice for Connected Accounts */}
+      {livePlatform.live && (livePlatform.recentVideos?.length || 0) === 0 && (
+        <div
+          className="pp-card pp-glass"
+          style={{
+            padding: "14px 16px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <AlertCircle size={16} aria-hidden="true" style={{ flexShrink: 0, opacity: 0.75 }} />
+            <p className="pp-body-text" style={{ margin: 0 }}>
+              {activePlatform === "youtube"
+                ? "Your YouTube channel has 0 posts and 0 videos yet. Upload your first video or Short to see live analytics."
+                : activePlatform === "instagram"
+                  ? "Your Instagram account has 0 posts and 0 Reels yet. Publish your first Reel to see live analytics."
+                  : "Your Facebook Page has 0 posts and 0 Reels yet. Publish your first Reel to see live analytics."}
+            </p>
+          </div>
+          <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onOpenAnalyzer}>
+            <Sparkles size={13} aria-hidden="true" />
+            <span>Plan First Video</span>
+          </button>
+        </div>
+      )}
+
       {/* Collapsible Channel Notes Notepad */}
       <div className="pp-card pp-glass pp-notes-card">
         <div className="pp-notes-head">

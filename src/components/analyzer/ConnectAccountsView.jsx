@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ArrowLeft, Check, ExternalLink, Loader2, LogIn, Plug, Unplug, X } from "lucide-react";
 import PostPilotLogo from "./PostPilotLogo.jsx";
 import { useLiquidGlass } from "./useLiquidGlass.js";
-import ConsentCheckbox from "../ConsentCheckbox.jsx";
 
 const APPS = [
   {
@@ -91,7 +90,6 @@ function LinkAccountModal({
   });
   const [handle, setHandle] = useState("");
   const [accountUrl, setAccountUrl] = useState("");
-  const [showAdvancedToken, setShowAdvancedToken] = useState(false);
   const [accessToken, setAccessToken] = useState("");
   const [pageId, setPageId] = useState("");
   const [igUserId, setIgUserId] = useState("");
@@ -106,7 +104,6 @@ function LinkAccountModal({
     setPageId(existingConnection?.page_id || "");
     setIgUserId(existingConnection?.ig_user_id || "");
     setAccessToken("");
-    setShowAdvancedToken(false);
     setError("");
     let cancelled = false;
 
@@ -219,7 +216,7 @@ function LinkAccountModal({
 
   return (
     <div
-      className="pp-modal-backdrop"
+      className="pp-modal-backdrop glass-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-stub-modal-title"
@@ -227,20 +224,20 @@ function LinkAccountModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={ref} {...glassProps} className="pp-modal pp-glass">
-        <div className="pp-modal-header">
+      <div
+        ref={ref}
+        {...glassProps}
+        className="pp-modal pp-glass glass-modal glass-modal-anim"
+        style={{ maxWidth: 360, padding: "20px 20px 22px" }}
+      >
+        <div className="pp-modal-header" style={{ marginBottom: 14 }}>
           <div className="pp-modal-title-row">
             <span className={`pp-stub-app-badge pp-stub-app-badge--${app.id}`} aria-hidden="true">
               <AppIcon id={app.id} />
             </span>
-            <div>
-              <h2 id="pp-stub-modal-title" className="pp-modal-title">
-                Link {app.name} Account
-              </h2>
-              <span className="pp-stub-status">
-                {oauthState.configured ? "OAuth 2.0 Ready" : "Handle & Channel Sync"}
-              </span>
-            </div>
+            <h2 id="pp-stub-modal-title" className="pp-modal-title">
+              {app.name}
+            </h2>
           </div>
           <button type="button" className="pp-icon-btn" onClick={onClose} aria-label="Close popup">
             <X size={15} />
@@ -248,156 +245,65 @@ function LinkAccountModal({
         </div>
 
         {!authUser || oauthState.requiresSignIn ? (
-          <div className="pp-modal-form" style={{ marginTop: 12 }}>
-            <p className="pp-modal-desc" style={{ margin: 0 }}>
-              Sign in to your GritReach account first to connect your <strong>{app.name}</strong>{" "}
-              channel.
-            </p>
-            <div className="pp-modal-actions">
-              <button type="button" className="pp-btn-ghost" onClick={onClose}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="pp-btn-primary"
-                onClick={() => {
-                  onClose();
-                  onOpenAuth?.(
-                    `Sign in to your GritReach account first to connect your ${app.name} channel.`
-                  );
-                }}
-              >
-                <LogIn size={14} />
-                <span>Sign In to GritReach</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form className="pp-modal-form" onSubmit={handleSaveManual} style={{ marginTop: 12 }}>
-            {oauthState.loading ? (
-              <div className="pp-setting-sub">Checking OAuth credentials...</div>
-            ) : oauthState.configured && oauthState.authUrl ? (
-              <a className="pp-btn-primary" href={oauthState.authUrl} style={{ justifyContent: "center" }}>
-                <ExternalLink size={14} />
-                <span>Continue with {app.name} OAuth</span>
-              </a>
-            ) : oauthState.message ? (
-              <p className="pp-setting-sub" style={{ margin: 0 }}>
-                {oauthState.message}
-              </p>
-            ) : null}
-
-            <div className="pp-field">
-              <label htmlFor="pp-acct-handle" className="pp-label">
-                {app.name} Handle
-              </label>
-              <input
-                id="pp-acct-handle"
-                type="text"
-                className="pp-input"
-                placeholder={app.placeholderHandle}
-                value={handle}
-                onChange={(e) => setHandle(e.target.value)}
-              />
-            </div>
-
-            <div className="pp-field">
-              <label htmlFor="pp-acct-url" className="pp-label">
-                Channel / Profile URL
-              </label>
-              <input
-                id="pp-acct-url"
-                type="url"
-                className="pp-input"
-                placeholder={app.placeholderUrl}
-                value={accountUrl}
-                onChange={(e) => setAccountUrl(e.target.value)}
-              />
-            </div>
-
+          <div className="pp-modal-form" style={{ gap: 10 }}>
             <button
               type="button"
-              className="pp-mini-link-btn"
-              onClick={() => setShowAdvancedToken((v) => !v)}
-              style={{ alignSelf: "flex-start" }}
+              className="pp-btn-primary"
+              style={{ width: "100%", justifyContent: "center" }}
+              onClick={() => {
+                onClose();
+                onOpenAuth?.(`Sign in first to connect ${app.name}.`);
+              }}
             >
-              {showAdvancedToken
-                ? "Hide Direct API Upload Token"
-                : "Advanced: Paste API Token for 1-Click Upload"}
+              <LogIn size={14} />
+              <span>Sign In to GritReach</span>
+            </button>
+          </div>
+        ) : (
+          <form className="pp-modal-form" onSubmit={handleSaveManual} style={{ gap: 10 }}>
+            {/* Bar 1: Official OAuth Connect */}
+            {oauthState.loading ? (
+              <div
+                className="pp-btn-ghost"
+                style={{ width: "100%", justifyContent: "center", opacity: 0.7 }}
+              >
+                <Loader2 size={14} className="pp-spin" />
+                <span>Checking OAuth…</span>
+              </div>
+            ) : oauthState.configured && oauthState.authUrl ? (
+              <a
+                className="pp-btn-primary"
+                href={oauthState.authUrl}
+                style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
+              >
+                <ExternalLink size={14} />
+                <span>Connect with {app.name} OAuth</span>
+              </a>
+            ) : null}
+
+            {/* Bar 2: Username / Handle */}
+            <input
+              id="pp-acct-handle"
+              type="text"
+              className="pp-input"
+              aria-label={`${app.name} username`}
+              placeholder={app.placeholderHandle}
+              value={handle}
+              onChange={(e) => setHandle(e.target.value)}
+            />
+
+            {/* Bar 3: Save Handle */}
+            <button
+              type="submit"
+              className="pp-btn-ghost"
+              disabled={saving || !handle.trim()}
+              style={{ width: "100%", justifyContent: "center" }}
+            >
+              {saving ? <Loader2 size={14} className="pp-spin" /> : <Check size={14} />}
+              <span>Save Username</span>
             </button>
 
-            {showAdvancedToken && (
-              <>
-                <div className="pp-field">
-                  <label htmlFor="pp-acct-token" className="pp-label">
-                    OAuth Access Token
-                  </label>
-                  <input
-                    id="pp-acct-token"
-                    type="password"
-                    className="pp-input"
-                    placeholder="Paste YouTube OAuth or Meta Graph access token"
-                    value={accessToken}
-                    onChange={(e) => setAccessToken(e.target.value)}
-                  />
-                </div>
-
-                {app.id === "facebook" && (
-                  <div className="pp-field">
-                    <label htmlFor="pp-acct-pageid" className="pp-label">
-                      Facebook Page ID
-                    </label>
-                    <input
-                      id="pp-acct-pageid"
-                      type="text"
-                      className="pp-input"
-                      placeholder="Numeric Facebook Page ID"
-                      value={pageId}
-                      onChange={(e) => setPageId(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                {app.id === "instagram" && (
-                  <div className="pp-field">
-                    <label htmlFor="pp-acct-igid" className="pp-label">
-                      Instagram Business Account ID
-                    </label>
-                    <input
-                      id="pp-acct-igid"
-                      type="text"
-                      className="pp-input"
-                      placeholder="Numeric IG User ID from Meta Graph API"
-                      value={igUserId}
-                      onChange={(e) => setIgUserId(e.target.value)}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-
             {error && <div className="pp-modal-error">{error}</div>}
-
-            <ConsentCheckbox id="pp-connect-acct-consent">
-              I consent to storing this account link and token in my workspace to enable publishing.
-            </ConsentCheckbox>
-
-            <div className="pp-modal-actions">
-              <span className="pp-stub-connected-note">
-                <Check size={13} aria-hidden="true" />
-                <span>Saved in D1</span>
-              </span>
-
-              <div className="pp-modal-actions-right">
-                <button type="button" className="pp-btn-ghost" onClick={onClose}>
-                  Close
-                </button>
-                <button type="submit" className="pp-btn-primary" disabled={saving}>
-                  {saving ? <Loader2 size={14} className="pp-spin" /> : null}
-                  <span>Save Link</span>
-                </button>
-              </div>
-            </div>
           </form>
         )}
       </div>
@@ -541,7 +447,6 @@ export default function ConnectAccountsView({
     setDragState(null);
 
     if (targetId) {
-      onConnectPlatform(targetId);
       const matched = APPS.find((a) => a.id === targetId);
       if (matched) setActiveAppModal(matched);
     }
@@ -550,9 +455,6 @@ export default function ConnectAccountsView({
   function handleOpenOrConnect(app) {
     if (!authUser) {
       onSyncAuth?.();
-    }
-    if (!connectedIds.includes(app.id)) {
-      onConnectPlatform(app.id);
     }
     setActiveAppModal(app);
   }
@@ -656,6 +558,7 @@ export default function ConnectAccountsView({
               ref={sourcePortRef}
               type="button"
               className={`pp-cord-port${dragState ? " is-dragging" : ""}`}
+              style={{ touchAction: "none" }}
               onPointerDown={handleStartDrag}
               title="Drag string down to an app below"
               aria-label="Pull string from GritReach logo to connect an app"
@@ -751,7 +654,10 @@ export default function ConnectAccountsView({
         existingConnection={connections.find((c) => c.platform === activeAppModal?.id)}
         authUser={authUser}
         onOpenAuth={onOpenAuth}
-        onSavedConnection={onSavedConnection}
+        onSavedConnection={(conn) => {
+          if (conn?.platform) onConnectPlatform?.(conn.platform);
+          onSavedConnection?.(conn);
+        }}
         onClose={() => setActiveAppModal(null)}
       />
     </section>
