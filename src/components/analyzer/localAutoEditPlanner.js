@@ -53,6 +53,21 @@ export function buildLocalAutoEditPlan({
           ? "crisp"
           : "vibrant";
 
+  // Detect requested transition style between clips
+  let requestedTransition = recipeId === "clean-youtube" ? "dissolve" : "none";
+  if (/blur/i.test(lower) && /transition|fade|between/i.test(lower)) requestedTransition = "blur-dissolve";
+  else if (/slide/i.test(lower) && /transition|between/i.test(lower)) requestedTransition = "slide-left";
+  else if (/zoom/i.test(lower) && /transition|between/i.test(lower)) requestedTransition = "zoom-in";
+  else if (/wipe/i.test(lower)) requestedTransition = "wipe-right";
+  else if (/dip.*black|fade.*black/i.test(lower)) requestedTransition = "dip-black";
+  else if (/dip.*white|flash/i.test(lower)) requestedTransition = "dip-white";
+  else if (/dissolve|crossfade|smooth transition|add transition/i.test(lower)) requestedTransition = "dissolve";
+
+  const muteClipAudio = /\b(mute clip|turn off clip audio|no clip audio|mute video|remove clip audio)\b/i.test(lower);
+  const muteMusicAudio = /\b(mute music|turn off music|no music|mute audio track)\b/i.test(lower);
+  const wantFadeIn = /\bfade in\b/i.test(lower);
+  const wantFadeOut = /\bfade out\b/i.test(lower);
+
   // Build segments from uploaded videos + slide images
   const segments = [];
   let runningSec = 0;
@@ -97,12 +112,10 @@ export function buildLocalAutoEditPlan({
         transitionIn:
           segments.length === 0
             ? "none"
-            : recipeId === "clean-youtube"
-              ? "dissolve"
-              : "none",
-        transitionDurationSec: 0.35,
+            : requestedTransition,
+        transitionDurationSec: 0.4,
         imageMotion: "none",
-        muteAudio: false,
+        muteAudio: muteClipAudio,
       });
       runningSec += Math.max(0.5, sliceEnd - r.s);
     }
@@ -158,21 +171,40 @@ export function buildLocalAutoEditPlan({
   for (let idx = 0; idx < overlayImages.length; idx += 1) {
     const oimg = overlayImages[idx];
     const span = Math.min(3.5, Math.max(1.8, totalDur / Math.max(2, overlayImages.length + 1)));
-    if (ovCursor >= totalDur - 0.5) break;
+    const customStart = Number.isFinite(Number(oimg.overlayStartSec)) ? Number(oimg.overlayStartSec) : ovCursor;
+    const customEnd = Number.isFinite(Number(oimg.overlayEndSec))
+      ? Number(oimg.overlayEndSec)
+      : Math.min(totalDur, customStart + span);
+    if (customStart >= totalDur - 0.25 && !Number.isFinite(Number(oimg.overlayStartSec))) break;
     const isLogo = /logo|brand|watermark/i.test(`${oimg.label || ""} ${oimg.name || ""}`);
     imagePlacements.push({
       assetId: oimg.id,
-      role: "overlay",
-      startSec: Number(ovCursor.toFixed(2)),
-      endSec: Number(Math.min(totalDur, ovCursor + span).toFixed(2)),
-      xPct: isLogo ? 80 : 50,
-      yPct: isLogo ? 16 : 30,
-      scale: isLogo ? 0.45 : 0.85,
+      role: oimg.intendedRole === "background" ? "background" : "overlay",
+      startSec: Number(Math.max(0, Math.min(totalDur - 0.3, customStart)).toFixed(2)),
+      endSec: Number(Math.min(totalDur, Math.max(customStart + 0.5, customEnd)).toFixed(2)),
+      xPct: Number.isFinite(Number(oimg.overlayXPct)) ? Number(oimg.overlayXPct) : isLogo ? 80 : 50,
+      yPct: Number.isFinite(Number(oimg.overlayYPct)) ? Number(oimg.overlayYPct) : isLogo ? 16 : 30,
+      scale: Number.isFinite(Number(oimg.overlayScale)) ? Number(oimg.overlayScale) : isLogo ? 0.45 : 0.85,
       opacity: 1,
       borderRadius: isLogo ? 12 : 8,
-      fit: "contain",
+      fit: oimg.overlayFit || "contain",
     });
-    ovCursor += span + 0.8;
+    ovCursor = Math.max(ovCursor, customEnd) + 0.8;
+  }
+
+  // Extract explicit quoted text overlay if user prompted e.g. `add text "Subscribe" at 3s`
+  const textOverlays = [];
+  const textMatch = String(prompt || "").match(/(?:text|title|caption)\s+["']([^"']{1,80})["']/i);
+  if (textMatch && textMatch[1]) {
+    const atM = String(prompt || "").match(/(?:at|@)\s*(\d+(?:\.\d+)?)\s*s?/i);
+    const tStart = atM ? Math.min(Math.max(0, Number(atM[1]) || 0), Math.max(0, totalDur - 1)) : 0.5;
+    textOverlays.push({
+      text: textMatch[1].trim(),
+      startSec: Number(tStart.toFixed(1)),
+      endSec: Number(Math.min(totalDur, tStart + 3.0).toFixed(1)),
+      style: "bold",
+      yPct: 76,
+    });
   }
 
   const stickers = [];
@@ -195,7 +227,7 @@ export function buildLocalAutoEditPlan({
     segments,
     imagePlacements,
     stickers,
-    textOverlays: [],
+    textOverlays,
     captions: {
       enabled: captionsEnabled,
       styleId,
@@ -209,12 +241,12 @@ export function buildLocalAutoEditPlan({
       saturate: filterPreset === "vibrant" ? 116 : 106,
     },
     music: {
-      useMusic: Boolean(hasMusic),
-      volume: /music low|quiet music|subtle music/i.test(lower) ? 0.22 : 0.3,
+      useMusic: Boolean(hasMusic) && !muteMusicAudio,
+      volume: muteMusicAudio ? 0 : /music low|quiet music|subtle music/i.test(lower) ? 0.22 : 0.3,
       duckUnderSpeech: true,
       duckVolume: 0.24,
-      fadeInSec: 0.4,
-      fadeOutSec: 1.2,
+      fadeInSec: wantFadeIn ? 1.5 : 0.4,
+      fadeOutSec: wantFadeOut ? 2.0 : 1.2,
     },
   };
 }

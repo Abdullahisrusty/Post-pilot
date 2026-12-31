@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
+  ArrowUp,
   Bot,
-  ChevronDown,
   Clock,
   Eye,
   Film,
@@ -11,8 +10,8 @@ import {
   Paperclip,
   Pause,
   Play,
+  Plus,
   RotateCcw,
-  RotateCw,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -20,44 +19,15 @@ import {
   X,
 } from "lucide-react";
 import UsualViewsSelector from "./UsualViewsSelector.jsx";
-import { VIEW_BANDS } from "./constants.js";
 import { readVideoClipMetadata } from "./videoUtils.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
 import SafeZonePreviewModal from "./SafeZonePreviewModal.jsx";
 import ClipPulseMap from "./ClipPulseMap.jsx";
 import HookCaptionLab from "./HookCaptionLab.jsx";
 
-const ASSISTANT_STARTERS = [
-  "What's missing in my videos?",
-  "Compare my top 3 vs bottom 3 videos",
-  "Why did my recent videos underperform?",
-  "3 video ideas based on what already works",
-];
-
-const EXAMPLE_IDEAS = [
-  {
-    label: "Finance Reel",
-    idea: "Stop calling a 7% FD safe. Show a 3-step sticky-note math breakdown of tax + inflation in 28 seconds.",
-    niche: "Personal Finance",
-    caption: "Your 7% FD isn't actually making 7%. Here's the real math.",
-  },
-  {
-    label: "Desk Setup Tip",
-    idea: "Turn off your ceiling tube light and use one 45-degree lamp so phone videos stop looking flat and muddy.",
-    niche: "Tech & Filming",
-    caption: "Your phone camera isn't bad—your overhead light is.",
-  },
-  {
-    label: "Fitness Myth",
-    idea: "Why 20 minutes of fasted cardio won't beat fixing your sleep and protein—explained with 3 visual props.",
-    niche: "Fitness",
-    caption: "Do this before adding another cardio session.",
-  },
-];
-
 /**
- * Primary idea composer with optional video clip attachment, Hook & Caption Lab,
- * A/B hook comparator, niche, and baseline views selector.
+ * Minimalist Analyse composer: clean label, unified input box with `+` tools popover
+ * on the left, short placeholder, and submit button on the right.
  */
 export default function IdeaForm({
   idea,
@@ -78,7 +48,6 @@ export default function IdeaForm({
   onClipChange,
   onClipError,
   igProfile,
-  onOpenIgModal,
   authUser = null,
   connectedPlatforms = [],
   quickAssistantRequest = null,
@@ -94,10 +63,12 @@ export default function IdeaForm({
   const previewVideoRef = useRef(null);
   const chartWrapRef = useRef(null);
   const chatScrollRef = useRef(null);
+  const plusMenuRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isPlayingClip, setIsPlayingClip] = useState(false);
   const [readingClip, setReadingClip] = useState(false);
   const [safeZoneOpen, setSafeZoneOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
   const [clipTime, setClipTime] = useState(0);
   const [loopingHook, setLoopingHook] = useState(false);
@@ -110,12 +81,11 @@ export default function IdeaForm({
     {
       role: "assistant",
       content:
-        "Hey! I'm your GritReach Creator Assistant. Ask what's missing in your videos, compare your top vs bottom performers, or brainstorm your next video.",
+        "Hey! I'm your GritReach AI Assistant. Ask anything about your videos, hooks, or editing.",
     },
   ]);
-  const { ref: glassRef, glassProps } = useLiquidGlass(0.32);
+  const { ref: glassRef, glassProps } = useLiquidGlass(0.24);
 
-  const selectedBand = VIEW_BANDS.find((item) => item.value === band);
   const isComparing = Boolean(abOpen && ideaB?.trim());
   const sendAssistantRef = useRef(null);
 
@@ -127,6 +97,24 @@ export default function IdeaForm({
     }, 60);
     onClearQuickAssistant?.();
   }, [quickAssistantRequest, onClearQuickAssistant]);
+
+  useEffect(() => {
+    if (!plusMenuOpen) return undefined;
+    const onDocDown = (e) => {
+      if (plusMenuRef.current && !plusMenuRef.current.contains(e.target)) {
+        setPlusMenuOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setPlusMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [plusMenuOpen]);
 
   function handleKeyDown(e) {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !loading) {
@@ -262,9 +250,10 @@ export default function IdeaForm({
           })
         );
       }
-      const reply = res.ok && data?.reply
-        ? data.reply
-        : data?.error || "Could not reach the assistant right now. Try again in a second.";
+      const reply =
+        res.ok && data?.reply
+          ? data.reply
+          : data?.error || "Could not reach the assistant right now. Try again in a second.";
       setChatMessages((prev) => [...prev, { role: "assistant", content: reply }]);
     } catch {
       setChatMessages((prev) => [
@@ -280,26 +269,15 @@ export default function IdeaForm({
   }
   sendAssistantRef.current = sendAssistantMessage;
 
-  function openAssistantWithPrompt(promptText) {
-    setAssistantFlipped(true);
-    window.setTimeout(() => {
-      sendAssistantMessage(promptText);
-    }, 60);
-  }
-
-  const connectedChannelNames = (connectedPlatforms || []).map((p) =>
-    p === "youtube" ? "YouTube" : p === "instagram" ? "Instagram" : p === "facebook" ? "Facebook" : p
-  );
-
   return (
     <>
       <div className={`pp-composer-flip-scene${assistantFlipped ? " is-flipped" : ""}`}>
         <div className="pp-composer-flip-inner">
-          {/* FRONT FACE: What is your next video about? */}
+          {/* FRONT FACE: Minimalist Analyse Composer */}
           <form
             ref={glassRef}
             {...glassProps}
-            className={`pp-composer pp-glass pp-composer-face is-front${isDragging ? " is-dragging" : ""}`}
+            className={`pp-composer pp-glass pp-composer-face is-front gr-analyse-form${isDragging ? " is-dragging" : ""}`}
             onSubmit={onSubmit}
             onDragOver={(e) => {
               e.preventDefault();
@@ -313,388 +291,315 @@ export default function IdeaForm({
             onDrop={handleDrop}
             noValidate
           >
-      <div className="pp-composer-main">
-        <div className="pp-field-header">
-          <label htmlFor="post-idea-input" className="pp-label">
-            What is your next video about?
-          </label>
-          <div className="pp-field-header-right">
-            <button
-              type="button"
-              className="pp-flip-assistant-btn"
-              onClick={() => setAssistantFlipped(true)}
-              title="Flip card to chat with the GritReach AI Assistant about the app, Reels, Shorts & videos"
-            >
-              <Bot size={12} aria-hidden="true" />
-              <span>Flip · AI Assistant</span>
-              <RotateCw size={11} aria-hidden="true" />
-            </button>
-            <span className="pp-shortcut-hint" aria-hidden="true">
-              ⌘/Ctrl + Enter
-            </span>
-          </div>
-        </div>
+            <div className="gr-analyse-field">
+              <label htmlFor="post-idea-input" className="gr-analyse-label">
+                What is your next video about?
+              </label>
 
-        <div className="pp-channel-aware-strip">
-          {connectedChannelNames.length > 0 ? (
-            <span className="pp-channel-aware-badge is-connected">
-              <Sparkles size={11} aria-hidden="true" />
-              <span>Using your {connectedChannelNames.join(" & ")} channel data</span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="pp-channel-aware-badge is-disconnected"
-              onClick={() => onOpenAccounts?.()}
-            >
-              <span>Connect YouTube / IG for channel-tailored coaching</span>
-            </button>
-          )}
-          <div className="pp-channel-starter-row">
-            {[
-              "What's missing in my videos?",
-              "Compare my top 3 vs bottom 3 videos",
-              "3 video ideas based on what already works",
-            ].map((q) => (
-              <button
-                key={q}
-                type="button"
-                className="pp-mini-link-btn"
-                onClick={() => openAssistantWithPrompt(q)}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm,video/*"
+                className="pp-sr-only"
+                onChange={handleFileInput}
+                disabled={loading || readingClip}
+              />
 
-        <textarea
-          ref={textareaRef}
-          id="post-idea-input"
-          className="pp-textarea"
-          rows={4}
-          value={idea}
-          onChange={(e) => onIdeaChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={loading}
-          placeholder="Example: 30-second Reel explaining why fixed deposits lose to inflation, using 3 sticky notes on a desk..."
-        />
+              {/* Unified clean input shell: [+]  Type your idea...  [↑] */}
+              <div className="gr-idea-input-shell">
+                <div className="gr-plus-anchor" ref={plusMenuRef}>
+                  <button
+                    type="button"
+                    className={`gr-plus-btn${plusMenuOpen ? " is-open" : ""}`}
+                    onClick={() => setPlusMenuOpen((prev) => !prev)}
+                    aria-label="More tools and attachments"
+                    aria-expanded={plusMenuOpen}
+                    disabled={loading || readingClip}
+                  >
+                    {readingClip ? (
+                      <Loader2 size={18} className="pp-spin" aria-hidden="true" />
+                    ) : (
+                      <Plus size={18} strokeWidth={2} aria-hidden="true" />
+                    )}
+                  </button>
 
-        {!idea.trim() && !clip && (
-          <div className="pp-example-chips" aria-label="Try an example idea">
-            <span className="pp-example-label">Try an example:</span>
-            {EXAMPLE_IDEAS.map((ex) => (
-              <button
-                key={ex.label}
-                type="button"
-                className="pp-mini-link-btn"
-                onClick={() => {
-                  onIdeaChange(ex.idea);
-                  if (!niche.trim()) onNicheChange(ex.niche);
-                  if (!caption.trim()) onCaptionChange(ex.caption);
-                }}
-              >
-                {ex.label}
-              </button>
-            ))}
-          </div>
-        )}
+                  {plusMenuOpen && (
+                    <div className="gr-plus-menu-popover glass-modal glass-modal-anim" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="gr-plus-menu-item"
+                        onClick={() => {
+                          setPlusMenuOpen(false);
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        <Paperclip size={15} aria-hidden="true" />
+                        <span>{clip ? "Replace Video Clip" : "Attach Video Clip"}</span>
+                      </button>
 
-        <div className="pp-attach-toolbar">
-          <div className="pp-attach-actions">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/mp4,video/quicktime,video/webm,video/*"
-              className="pp-sr-only"
-              onChange={handleFileInput}
-              disabled={loading || readingClip}
-            />
-            <button
-              type="button"
-              className="pp-attach-btn"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={loading || readingClip}
-              title="Optional: upload a short video to check pacing, silence gaps, and safe zones"
-            >
-              {readingClip ? (
-                <Loader2 size={13} className="pp-spin" aria-hidden="true" />
-              ) : (
-                <Paperclip size={13} aria-hidden="true" />
-              )}
-              <span>{clip ? "Replace Video Clip" : "Add Video Clip"}</span>
-            </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="gr-plus-menu-item"
+                        onClick={() => {
+                          setPlusMenuOpen(false);
+                          setMoreOptionsOpen((v) => !v);
+                        }}
+                      >
+                        <SlidersHorizontal size={15} aria-hidden="true" />
+                        <span>{moreOptionsOpen ? "Hide Niche & Views" : "Niche & Usual Views"}</span>
+                      </button>
 
-            <button
-              type="button"
-              className={`pp-attach-btn${moreOptionsOpen ? " is-active" : ""}`}
-              onClick={() => setMoreOptionsOpen((v) => !v)}
-              aria-expanded={moreOptionsOpen}
-              disabled={loading}
-            >
-              <SlidersHorizontal size={13} aria-hidden="true" />
-              <span>More Options</span>
-              <ChevronDown size={12} aria-hidden="true" />
-            </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="gr-plus-menu-item"
+                        onClick={() => {
+                          setPlusMenuOpen(false);
+                          onToggleLab?.();
+                        }}
+                      >
+                        <Clock size={15} aria-hidden="true" />
+                        <span>{labOpen ? "Hide Hook 3s Timer" : "Hook 3s Timer"}</span>
+                      </button>
 
-            {igProfile?.handle && (
-              <button
-                type="button"
-                className="pp-ig-inline-pill"
-                onClick={onOpenIgModal}
-                title="Linked Instagram account"
-              >
-                <span className="pp-ig-dot" aria-hidden="true" />
-                <span>@{igProfile.handle}</span>
-                <span className="pp-ig-type-tag">{igProfile.accountType}</span>
-              </button>
-            )}
-          </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="gr-plus-menu-item"
+                        onClick={() => {
+                          setPlusMenuOpen(false);
+                          onToggleAb?.();
+                        }}
+                      >
+                        <Split size={15} aria-hidden="true" />
+                        <span>{abOpen ? "Hide A/B Hook Compare" : "Compare 2 Hooks (A/B)"}</span>
+                      </button>
 
-          <span className="pp-attach-hint">
-            {readingClip
-              ? "Sampling frames & audio track…"
-              : clip
-                ? idea.trim()
-                  ? "Clip frames, pacing & audio included"
-                  : "Clip telemetry ready · add 1 line on topic/speech for best accuracy"
-                : "MP4, MOV, or WebM · drag & drop supported"}
-          </span>
-        </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="gr-plus-menu-item"
+                        onClick={() => {
+                          setPlusMenuOpen(false);
+                          setAssistantFlipped(true);
+                        }}
+                      >
+                        <Bot size={15} aria-hidden="true" />
+                        <span>AI Assistant</span>
+                      </button>
 
-        {clip && (
-          <div className="pp-clip-card">
-            <div className="pp-clip-preview">
-              <button
-                type="button"
-                className="pp-clip-thumb"
-                onClick={togglePreviewPlay}
-                aria-label={isPlayingClip ? "Pause video preview" : "Play video preview"}
-              >
-                <video
-                  ref={previewVideoRef}
-                  src={clip.objectUrl}
-                  muted
-                  playsInline
-                  loop
-                  onTimeUpdate={handleClipTimeUpdate}
-                  onEnded={() => setIsPlayingClip(false)}
-                />
-                <span className="pp-clip-play-badge" aria-hidden="true">
-                  {isPlayingClip ? <Pause size={11} /> : <Play size={11} />}
-                </span>
-              </button>
-
-              <div className="pp-clip-meta">
-                <div className="pp-clip-name">
-                  <Film size={13} aria-hidden="true" />
-                  <span>{clip.name}</span>
-                </div>
-                <div className="pp-clip-specs">
-                  <span>{clip.durationFormatted}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {clip.width}×{clip.height} ({clip.aspectLabel})
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{clip.sizeFormatted}</span>
-                </div>
-                <div className="pp-clip-telemetry">
-                  <span>{clip.hookMotion}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{clip.visualPacing}</span>
-                  {clip.audio?.openingAudio && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>Audio: {clip.audio.openingAudio}</span>
-                    </>
+                      {(idea.trim() || clip) && onSaveDraft && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="gr-plus-menu-item"
+                          onClick={() => {
+                            setPlusMenuOpen(false);
+                            onSaveDraft();
+                          }}
+                        >
+                          <FolderPlus size={15} aria-hidden="true" />
+                          <span>{activeProject ? "Update Project" : "Save Draft"}</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
 
-              <div className="pp-clip-actions">
+                <textarea
+                  ref={textareaRef}
+                  id="post-idea-input"
+                  className="gr-idea-textarea"
+                  rows={2}
+                  value={idea}
+                  onChange={(e) => onIdeaChange(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  disabled={loading}
+                  placeholder="Type your idea..."
+                />
+
                 <button
-                  type="button"
-                  className="pp-btn-ghost"
-                  onClick={() => setSafeZoneOpen(true)}
-                  title="Preview 9:16 Reels / Shorts safe zones"
+                  type="submit"
+                  className="gr-send-btn"
+                  disabled={loading || (!idea.trim() && !clip)}
+                  aria-busy={loading}
+                  aria-label={isComparing ? "Compare both hooks" : "Analyse idea"}
                 >
-                  <Eye size={12} aria-hidden="true" />
-                  <span>Safe Zones</span>
-                </button>
-                <button
-                  type="button"
-                  className="pp-icon-btn"
-                  onClick={() => {
-                    setIsPlayingClip(false);
-                    setSafeZoneOpen(false);
-                    setLoopingHook(false);
-                    setClipTime(0);
-                    onClipChange(null);
-                  }}
-                  aria-label="Remove attached video clip"
-                  title="Remove clip"
-                >
-                  <X size={14} />
+                  {loading ? (
+                    <Loader2 size={17} className="pp-spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowUp size={18} strokeWidth={2.2} aria-hidden="true" />
+                  )}
                 </button>
               </div>
+
+              {clip && (
+                <div className="pp-clip-card">
+                  <div className="pp-clip-preview">
+                    <button
+                      type="button"
+                      className="pp-clip-thumb"
+                      onClick={togglePreviewPlay}
+                      aria-label={isPlayingClip ? "Pause video preview" : "Play video preview"}
+                    >
+                      <video
+                        ref={previewVideoRef}
+                        src={clip.objectUrl}
+                        muted
+                        playsInline
+                        loop
+                        onTimeUpdate={handleClipTimeUpdate}
+                        onEnded={() => setIsPlayingClip(false)}
+                      />
+                      <span className="pp-clip-play-badge" aria-hidden="true">
+                        {isPlayingClip ? <Pause size={11} /> : <Play size={11} />}
+                      </span>
+                    </button>
+
+                    <div className="pp-clip-meta">
+                      <div className="pp-clip-name">
+                        <Film size={13} aria-hidden="true" />
+                        <span>{clip.name}</span>
+                      </div>
+                      <div className="pp-clip-specs">
+                        <span>{clip.durationFormatted}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {clip.width}×{clip.height} ({clip.aspectLabel})
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{clip.sizeFormatted}</span>
+                      </div>
+                      <div className="pp-clip-telemetry">
+                        <span>{clip.hookMotion}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{clip.visualPacing}</span>
+                        {clip.audio?.openingAudio && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Audio: {clip.audio.openingAudio}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pp-clip-actions">
+                      <button
+                        type="button"
+                        className="pp-btn-ghost"
+                        onClick={() => setSafeZoneOpen(true)}
+                        title="Preview 9:16 Reels / Shorts safe zones"
+                      >
+                        <Eye size={12} aria-hidden="true" />
+                        <span>Safe Zones</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pp-icon-btn"
+                        onClick={() => {
+                          setIsPlayingClip(false);
+                          setSafeZoneOpen(false);
+                          setLoopingHook(false);
+                          setClipTime(0);
+                          onClipChange(null);
+                        }}
+                        aria-label="Remove attached video clip"
+                        title="Remove clip"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div ref={chartWrapRef}>
+                    <ClipPulseMap
+                      clip={clip}
+                      currentTime={clipTime}
+                      loopingHook={loopingHook}
+                      onToggleHookLoop={handleToggleHookLoop}
+                      onSeek={handleSeekClip}
+                    />
+                  </div>
+
+                  {Array.isArray(clip.thumbnails) && clip.thumbnails.length > 0 && (
+                    <div className="pp-clip-frames" aria-label="Sampled video frames across clip">
+                      {clip.thumbnails.map((frame, i) => (
+                        <button
+                          key={`${i}-${frame.time}`}
+                          type="button"
+                          className="pp-clip-frame"
+                          onClick={() => handleSeekClip(frame.t ?? 0)}
+                          title={`Jump to ${frame.time}`}
+                        >
+                          <img src={frame.url} alt={`Frame at ${frame.time}`} />
+                          <span className="pp-clip-frame-time">{frame.time}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {abOpen && (
+                <div className="pp-ab-composer">
+                  <div className="pp-field-header">
+                    <label htmlFor="post-idea-b-input" className="pp-label">
+                      Second Hook Option (B)
+                    </label>
+                  </div>
+                  <textarea
+                    id="post-idea-b-input"
+                    className="pp-textarea pp-textarea-compact"
+                    rows={3}
+                    value={ideaB}
+                    onChange={(e) => onIdeaBChange(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    disabled={loading}
+                    placeholder="Type second hook..."
+                  />
+                </div>
+              )}
+
+              {labOpen && (
+                <HookCaptionLab
+                  idea={idea}
+                  caption={caption}
+                  onCaptionChange={onCaptionChange}
+                  disabled={loading}
+                />
+              )}
+
+              {moreOptionsOpen && (
+                <div className="pp-composer-meta">
+                  <div className="pp-field">
+                    <label htmlFor="post-niche-input" className="pp-label">
+                      Topic / Niche <span className="pp-optional-badge">optional</span>
+                    </label>
+                    <input
+                      id="post-niche-input"
+                      type="text"
+                      className="pp-input"
+                      value={niche}
+                      onChange={(e) => onNicheChange(e.target.value)}
+                      disabled={loading}
+                      placeholder="Auto-detected if empty"
+                    />
+                  </div>
+
+                  <div className="pp-field">
+                    <span className="pp-label">
+                      Your usual views <span className="pp-optional-badge">optional</span>
+                    </span>
+                    <UsualViewsSelector value={band} onChange={onBandChange} disabled={loading} />
+                  </div>
+                </div>
+              )}
             </div>
+          </form>
 
-            <div ref={chartWrapRef}>
-              <ClipPulseMap
-                clip={clip}
-                currentTime={clipTime}
-                loopingHook={loopingHook}
-                onToggleHookLoop={handleToggleHookLoop}
-                onSeek={handleSeekClip}
-              />
-            </div>
-
-            {Array.isArray(clip.thumbnails) && clip.thumbnails.length > 0 && (
-              <div className="pp-clip-frames" aria-label="Sampled video frames across clip">
-                {clip.thumbnails.map((frame, i) => (
-                  <button
-                    key={`${i}-${frame.time}`}
-                    type="button"
-                    className="pp-clip-frame"
-                    onClick={() => handleSeekClip(frame.t ?? 0)}
-                    title={`Jump to ${frame.time}`}
-                  >
-                    <img src={frame.url} alt={`Frame at ${frame.time}`} />
-                    <span className="pp-clip-frame-time">{frame.time}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {abOpen && (
-          <div className="pp-ab-composer">
-            <div className="pp-field-header">
-              <label htmlFor="post-idea-b-input" className="pp-label">
-                Second Hook Option (B){" "}
-                <span className="pp-optional-badge">we&apos;ll compare A vs B side by side</span>
-              </label>
-            </div>
-            <textarea
-              id="post-idea-b-input"
-              className="pp-textarea pp-textarea-compact"
-              rows={3}
-              value={ideaB}
-              onChange={(e) => onIdeaBChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              disabled={loading}
-              placeholder="Write a second way to open this video so we can tell you which one is stronger..."
-            />
-          </div>
-        )}
-
-        {labOpen && (
-          <HookCaptionLab
-            idea={idea}
-            caption={caption}
-            onCaptionChange={onCaptionChange}
-            disabled={loading}
-          />
-        )}
-      </div>
-
-      {moreOptionsOpen && (
-        <div className="pp-composer-meta">
-          <div className="pp-field" style={{ gridColumn: "1 / -1" }}>
-            <div className="pp-attach-actions">
-              <button
-                type="button"
-                className={`pp-attach-btn${labOpen ? " is-active" : ""}`}
-                onClick={onToggleLab}
-                aria-expanded={labOpen}
-                disabled={loading}
-              >
-                <Clock size={13} aria-hidden="true" />
-                <span>Hook 3s Timer &amp; Caption Preview</span>
-              </button>
-              <button
-                type="button"
-                className={`pp-attach-btn${abOpen ? " is-active" : ""}`}
-                onClick={onToggleAb}
-                aria-expanded={abOpen}
-                disabled={loading}
-              >
-                <Split size={13} aria-hidden="true" />
-                <span>{abOpen ? "Hide Second Hook" : "Compare 2 Hooks (A/B)"}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="pp-field">
-            <label htmlFor="post-niche-input" className="pp-label">
-              Topic / Niche <span className="pp-optional-badge">optional</span>
-            </label>
-            <input
-              id="post-niche-input"
-              type="text"
-              className="pp-input"
-              value={niche}
-              onChange={(e) => onNicheChange(e.target.value)}
-              disabled={loading}
-              placeholder="Gaming, cooking, finance, tech... (auto-detected if empty)"
-            />
-          </div>
-
-          <div className="pp-field">
-            <span className="pp-label">
-              Your usual views <span className="pp-optional-badge">optional</span>
-            </span>
-            <UsualViewsSelector value={band} onChange={onBandChange} disabled={loading} />
-          </div>
-        </div>
-      )}
-
-      <div className="pp-composer-footer">
-        <span className="pp-footer-note">
-          {selectedBand ? (
-            <>
-              We&apos;ll estimate realistic views based on your usual{" "}
-              <strong>{selectedBand.label}</strong> range.
-            </>
-          ) : (
-            "Tip: pick your usual views above if you want a realistic view prediction."
-          )}
-        </span>
-
-        <div className="pp-composer-footer-actions">
-          {(idea.trim() || clip) && onSaveDraft && (
-            <button
-              type="button"
-              className="pp-btn-ghost"
-              onClick={onSaveDraft}
-              disabled={loading}
-              title="Save this draft to Your Videos"
-            >
-              <FolderPlus size={14} aria-hidden="true" />
-              <span>{activeProject ? "Update Project" : "Save to Your Videos"}</span>
-            </button>
-          )}
-
-          <button type="submit" className="pp-btn-primary" disabled={loading} aria-busy={loading}>
-            {loading ? (
-              <>
-                <Loader2 size={15} className="pp-spin" aria-hidden="true" />
-                <span>{isComparing ? "Comparing Both Hooks..." : "Checking Video..."}</span>
-              </>
-            ) : (
-              <>
-                <span>{isComparing ? "Compare Both Hooks" : "Check My Video"}</span>
-                <ArrowRight size={15} aria-hidden="true" />
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    </form>
-
-          {/* BACK FACE: GritReach AI Creator Assistant Chatbot */}
+          {/* BACK FACE: GritReach AI Assistant */}
           <div className="pp-composer pp-glass pp-composer-face is-back pp-assistant-card">
             <div className="pp-assistant-head">
               <div className="pp-assistant-title-row">
@@ -703,31 +608,29 @@ export default function IdeaForm({
                 </span>
                 <div>
                   <h2 className="pp-assistant-title">GritReach AI Assistant</h2>
-                  <p className="pp-assistant-sub">
-                    {assistantContextLabel ||
-                      (authUser && connectedPlatforms.length > 0
-                        ? `Ready with your ${connectedPlatforms.join(" + ")} connection`
-                        : "General mode — connect a channel for tailored feedback")}
-                  </p>
+                  {assistantContextLabel && (
+                    <p className="pp-assistant-sub">{assistantContextLabel}</p>
+                  )}
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {(assistantNeedsConnect || (!authUser || connectedPlatforms.length === 0)) && onOpenAccounts && (
-                  <button
-                    type="button"
-                    className="pp-mini-link-btn"
-                    onClick={onOpenAccounts}
-                  >
-                    Connect Channel
-                  </button>
-                )}
+                {(assistantNeedsConnect || !authUser || connectedPlatforms.length === 0) &&
+                  onOpenAccounts && (
+                    <button
+                      type="button"
+                      className="pp-mini-link-btn"
+                      onClick={onOpenAccounts}
+                    >
+                      Connect
+                    </button>
+                  )}
                 <button
                   type="button"
                   className="pp-flip-assistant-btn"
                   onClick={() => setAssistantFlipped(false)}
                 >
                   <RotateCcw size={12} aria-hidden="true" />
-                  <span>Flip back</span>
+                  <span>Back</span>
                 </button>
               </div>
             </div>
@@ -756,25 +659,11 @@ export default function IdeaForm({
               )}
             </div>
 
-            <div className="pp-assistant-starters">
-              {ASSISTANT_STARTERS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  className="pp-mini-link-btn"
-                  disabled={chatBusy}
-                  onClick={() => sendAssistantMessage(q)}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-
             <div className="pp-assistant-input-row">
               <input
                 type="text"
                 className="pp-input"
-                placeholder="Ask anything about GritReach, hooks, Reels, editing..."
+                placeholder="Ask anything..."
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 onKeyDown={(e) => {

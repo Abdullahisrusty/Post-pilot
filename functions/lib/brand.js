@@ -1,5 +1,5 @@
 // Flip CUSTOM_DOMAIN to "gritreach.com" once purchased & verified on Cloudflare Pages.
-const CUSTOM_DOMAIN = "";
+const CUSTOM_DOMAIN = "gritreach.online";
 
 export const BRAND_NAME = "GritReach";
 export const PAGES_PREVIEW_ORIGIN = "https://post-pilot-3vm.pages.dev";

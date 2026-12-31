@@ -7,7 +7,6 @@ import {
   Eye,
   Film,
   FolderPlus,
-  Link2,
   Loader2,
   Pause,
   Play,
@@ -37,27 +36,18 @@ import {
 } from "./videoTransform.js";
 import {
   buildCsvMarkers,
-  classifyVideoUrl,
   exportTrimmedVideo,
   formatVodTimestamp,
-  parseTranscriptToChunks,
   scanLongVideoFile,
-  validateSafeVodUrl,
 } from "./clipStudioUtils.js";
 import { createProjectRecord } from "./projectsStore.js";
 import { formatDuration } from "./videoUtils.js";
 import { useLiquidGlass } from "./useLiquidGlass.js";
-import {
-  COOKIE_CONSENT_CHANGED_EVENT,
-  getCookieConsent,
-  openCookieSettings,
-  saveCookieConsent,
-} from "../../lib/consent";
 
 /**
- * Long Video & URL Analyser + In-Browser Clip Studio.
- * Supports scanning long local videos, analyzing YouTube/direct URLs via /api/clip-moments,
- * trimming start/end timestamps, 9:16 reframing, and exporting real video clips in-browser.
+ * In-Browser MP4 Video Clipper.
+ * Supports scanning local videos, trimming start/end timestamps, 9:16 reframing,
+ * word-level auto captions, and exporting real video clips in-browser.
  */
 export default function ClipperView({
   defaultNiche = "",
@@ -75,20 +65,15 @@ export default function ClipperView({
   const objectUrlRef = useRef(null);
   const exportedUrlRef = useRef(null);
 
-  const [sourceMode, setSourceMode] = useState("upload"); // 'upload' | 'url' | 'transcript'
   const [copiedMsg, setCopiedMsg] = useState("");
-  const transcriptFileRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
 
   const [videoSource, setVideoSource] = useState(null);
-  const [urlInput, setUrlInput] = useState("");
-  const [urlLoaded, setUrlLoaded] = useState(null);
 
   const [titleInput, setTitleInput] = useState("");
   const [niche, setNiche] = useState(defaultNiche);
-  const [transcript, setTranscript] = useState("");
   const [notes, setNotes] = useState("");
   const [showContext, setShowContext] = useState(false);
 
@@ -106,13 +91,6 @@ export default function ClipperView({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState(null);
   const [activeClipIdx, setActiveClipIdx] = useState(null);
-  const [embedsAllowed, setEmbedsAllowed] = useState(() => Boolean(getCookieConsent()?.embeds));
-
-  useEffect(() => {
-    const syncConsent = () => setEmbedsAllowed(Boolean(getCookieConsent()?.embeds));
-    window.addEventListener(COOKIE_CONSENT_CHANGED_EVENT, syncConsent);
-    return () => window.removeEventListener(COOKIE_CONSENT_CHANGED_EVENT, syncConsent);
-  }, []);
 
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
@@ -154,19 +132,8 @@ export default function ClipperView({
     };
   }, []);
 
-  const urlInfo = useMemo(() => classifyVideoUrl(urlInput), [urlInput]);
-
-  const playableVideoUrl =
-    sourceMode === "upload"
-      ? videoSource?.objectUrl || ""
-      : urlLoaded?.kind === "direct"
-        ? urlLoaded.normalizedUrl
-        : "";
-
-  const totalDuration =
-    sourceMode === "upload"
-      ? videoSource?.duration || 0
-      : urlLoaded?.duration || 600;
+  const playableVideoUrl = videoSource?.objectUrl || "";
+  const totalDuration = videoSource?.duration || 0;
 
   async function handleFileSelected(file) {
     if (!file) return;
@@ -184,7 +151,6 @@ export default function ClipperView({
     setScanProgress(0);
     try {
       const scanned = await scanLongVideoFile(file, setScanProgress);
-      setSourceMode("upload");
       setVideoSource(scanned);
       setTitleInput(scanned.name.replace(/\.[^.]+$/, ""));
       setStartSec(0);
@@ -195,41 +161,6 @@ export default function ClipperView({
     } finally {
       setScanning(false);
     }
-  }
-
-  function handleLoadUrl(e) {
-    e.preventDefault();
-    setError("");
-    setExportedClip(null);
-    setAiResult(null);
-    setActiveClipIdx(null);
-    setMasterTranscript(null);
-    setCaptionsEnabled(false);
-
-    const safeCheck = validateSafeVodUrl(urlInput);
-    if (!safeCheck.ok) {
-      setError(safeCheck.reason);
-      return;
-    }
-
-    setSourceMode("url");
-    setUrlLoaded({ ...urlInfo, normalizedUrl: safeCheck.url, duration: 0 });
-    setStartSec(0);
-    setEndSec(35);
-  }
-
-  function handleTranscriptFilePicked(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = String(reader.result || "").slice(0, 120000);
-      setTranscript(content);
-      setSourceMode("transcript");
-      if (!titleInput.trim()) {
-        setTitleInput(file.name.replace(/\.[^.]+$/, ""));
-      }
-    };
-    reader.readAsText(file);
   }
 
   function clampRange(nextStart, nextEnd) {
@@ -278,19 +209,15 @@ export default function ClipperView({
     setError("");
     setAiLoading(true);
     try {
-      const parsedChunks = parseTranscriptToChunks(transcript.trim());
       const payload = {
-        url: sourceMode === "url" ? urlLoaded?.normalizedUrl || urlInput.trim() : "",
+        url: "",
         title: titleInput.trim() || videoSource?.name || "",
-        durationSeconds:
-          sourceMode === "upload"
-            ? Math.round(videoSource?.duration || 0)
-            : Math.round(urlLoaded?.duration || 0),
-        transcriptChunks: parsedChunks,
-        transcript: parsedChunks.length === 0 ? transcript.trim() : "",
+        durationSeconds: Math.round(videoSource?.duration || 0),
+        transcriptChunks: [],
+        transcript: "",
         notes: notes.trim(),
         niche: niche.trim(),
-        telemetryPeaks: sourceMode === "upload" ? videoSource?.telemetryPeaks || [] : [],
+        telemetryPeaks: videoSource?.telemetryPeaks || [],
       };
 
       const res = await fetch("/api/clip-moments", {
@@ -389,21 +316,15 @@ export default function ClipperView({
           clipItem.startSec
         )}–${formatDuration(clipItem.endSec)}]\n${clipItem.whyItWorks}`,
         caption: clipItem.caption,
-        notes: urlLoaded?.normalizedUrl
-          ? `Clipped from URL: ${urlLoaded.normalizedUrl} (${formatDuration(
-              clipItem.startSec
-            )}–${formatDuration(clipItem.endSec)})`
-          : `Clipped from ${videoSource?.name || "long video"} (${formatDuration(
-              clipItem.startSec
-            )}–${formatDuration(clipItem.endSec)})`,
+        notes: `Clipped from ${videoSource?.name || "video"} (${formatDuration(
+          clipItem.startSec
+        )}–${formatDuration(clipItem.endSec)})`,
       })
     );
   }
 
   const clipDur = Math.max(0, endSec - startSec);
-  const canAiAnalyze = Boolean(
-    videoSource || urlLoaded || transcript.trim() || notes.trim() || titleInput.trim()
-  );
+  const canAiAnalyze = Boolean(videoSource);
 
   const clipWords = useMemo(() => {
     if (!masterTranscript?.words?.length) return [];
@@ -553,9 +474,6 @@ export default function ClipperView({
         windowStartSec: winStart,
         windowEndSec: res.windowEndSec || (fullFits ? videoSource.duration : winEnd),
       });
-      if (!transcript.trim() && res.text) {
-        setTranscript(res.text);
-      }
       setCaptionsEnabled(true);
     } catch (err) {
       setError(err.message || "Could not generate Auto Captions.");
@@ -585,193 +503,91 @@ export default function ClipperView({
   }
 
   return (
-    <section className="pp-window" aria-label="Long Video and URL Clipper">
+    <section className="pp-window" aria-label="MP4 Video Clipper">
       <div className="pp-window-header">
         <div>
           <span className="pp-section-eyebrow">Cut Long Videos Into Shorts</span>
-          <h1 className="pp-window-title">Long Video &amp; URL Clipper</h1>
+          <h1 className="pp-window-title">MP4 Video Clipper</h1>
           <p className="pp-window-subtitle">
-            Upload a long video (podcast, vlog, tutorial) or paste a link. Step 1: Load your video
-            or link · Step 2: Click <strong>Find Best Clips</strong> or drag Start/End · Step 3:
-            Export a vertical 9:16 clip.
+            Upload an MP4, MOV, or WebM video, trim Start/End or click{" "}
+            <strong>AI Find Best Clips</strong>, and export a 9:16 clip locally in your browser.
           </p>
-        </div>
-
-        <div className="pp-segmented-tabs" role="tablist" aria-label="Video source type">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sourceMode === "upload"}
-            className={`pp-seg-tab${sourceMode === "upload" ? " is-active" : ""}`}
-            onClick={() => setSourceMode("upload")}
-          >
-            <Upload size={13} aria-hidden="true" />
-            <span>Upload Video</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sourceMode === "url"}
-            className={`pp-seg-tab${sourceMode === "url" ? " is-active" : ""}`}
-            onClick={() => setSourceMode("url")}
-          >
-            <Link2 size={13} aria-hidden="true" />
-            <span>Paste URL / VOD</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sourceMode === "transcript"}
-            className={`pp-seg-tab${sourceMode === "transcript" ? " is-active" : ""}`}
-            onClick={() => setSourceMode("transcript")}
-          >
-            <Captions size={13} aria-hidden="true" />
-            <span>Paste Transcript / .srt</span>
-          </button>
         </div>
       </div>
 
       {/* Source Input Card */}
       <div ref={stageGlassRef} {...stageGlassProps} className="pp-card pp-glass pp-clipper-input-card">
-        {sourceMode === "upload" ? (
-          <div
-            className={`pp-dropzone${isDragging ? " is-dragging" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
+        <div
+          className={`pp-dropzone${isDragging ? " is-dragging" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            const f = e.dataTransfer?.files?.[0];
+            if (f) handleFileSelected(f);
+          }}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm,video/*"
+            className="pp-sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              handleFileSelected(f);
             }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              const f = e.dataTransfer?.files?.[0];
-              if (f) handleFileSelected(f);
-            }}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/mp4,video/quicktime,video/webm,video/*"
-              className="pp-sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                handleFileSelected(f);
-              }}
-            />
+          />
 
-            {scanning ? (
-              <div className="pp-dropzone-status">
-                <Loader2 size={18} className="pp-spin" aria-hidden="true" />
-                <span>Scanning timeline &amp; energy peaks… {scanProgress}%</span>
-              </div>
-            ) : videoSource ? (
-              <div className="pp-source-summary">
-                <div className="pp-source-summary-info">
-                  <Film size={16} aria-hidden="true" />
-                  <div>
-                    <strong>{videoSource.name}</strong>
-                    <div className="pp-setting-sub">
-                      {videoSource.durationFormatted} · {videoSource.width}×{videoSource.height} (
-                      {videoSource.aspectLabel}) · {videoSource.sizeFormatted}
-                    </div>
+          {scanning ? (
+            <div className="pp-dropzone-status">
+              <Loader2 size={18} className="pp-spin" aria-hidden="true" />
+              <span>Scanning timeline &amp; energy peaks… {scanProgress}%</span>
+            </div>
+          ) : videoSource ? (
+            <div className="pp-source-summary">
+              <div className="pp-source-summary-info">
+                <Film size={16} aria-hidden="true" />
+                <div>
+                  <strong>{videoSource.name}</strong>
+                  <div className="pp-setting-sub">
+                    {videoSource.durationFormatted} · {videoSource.width}×{videoSource.height} (
+                    {videoSource.aspectLabel}) · {videoSource.sizeFormatted}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="pp-btn-ghost pp-btn-sm"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Replace video
-                </button>
               </div>
-            ) : (
-              <div className="pp-dropzone-empty">
-                <Upload size={20} aria-hidden="true" />
-                <div>
-                  <strong>Drop a long video file here</strong>
-                  <p className="pp-setting-sub">
-                    MP4, MOV, or WebM · Processed locally in your browser for instant trimming &amp;
-                    9:16 export
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="pp-btn-primary pp-btn-sm"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Choose Video File
-                </button>
-              </div>
-            )}
-          </div>
-        ) : sourceMode === "url" ? (
-          <form className="pp-url-form" onSubmit={handleLoadUrl}>
-            <div className="pp-url-row">
-              <input
-                type="url"
-                className="pp-input"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Paste https:// YouTube, Twitch, or Kick VOD URL..."
-                aria-label="Video or stream URL"
-              />
-              <button type="submit" className="pp-btn-primary">
-                Load URL
-              </button>
-            </div>
-            <span className="pp-setting-sub">
-              Streams from YouTube, Twitch &amp; Kick cannot be downloaded directly due to platform
-              rules—YouTube pulls title, chapters &amp; public captions automatically, or switch to{" "}
               <button
                 type="button"
-                className="pp-mini-link-btn"
-                onClick={() => setSourceMode("transcript")}
+                className="pp-btn-ghost pp-btn-sm"
+                onClick={() => fileInputRef.current?.click()}
               >
-                Paste Transcript / .srt
-              </button>{" "}
-              / drop your local VOD file to render &amp; export in-browser.
-            </span>
-          </form>
-        ) : (
-          <div className="pp-url-form">
-            <input
-              ref={transcriptFileRef}
-              type="file"
-              accept=".srt,.vtt,.txt,text/plain"
-              className="pp-sr-only"
-              onChange={(e) => {
-                handleTranscriptFilePicked(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-            <div className="pp-field-header">
-              <label htmlFor="pp-clipper-srt-input" className="pp-label">
-                Timestamped Transcript, .srt, or .vtt
-              </label>
-              <button
-                type="button"
-                className="pp-btn-ghost pp-btn-xs"
-                onClick={() => transcriptFileRef.current?.click()}
-              >
-                <Upload size={11} />
-                <span>Load .srt / .vtt / .txt</span>
+                Replace video
               </button>
             </div>
-            <textarea
-              id="pp-clipper-srt-input"
-              className="pp-textarea pp-textarea-compact"
-              rows={4}
-              value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
-              placeholder={"Paste .srt, .vtt, or lines like:\n[01:14:20] Everyone gets this wrong about cameras...\n[01:15:02] Here is the exact lighting setup."}
-            />
-            <span className="pp-setting-sub">
-              Parsed locally in your browser (uses zero Whisper minutes). Attach a matching local
-              MP4 anytime to cut &amp; export directly.
-            </span>
-          </div>
-        )}
+          ) : (
+            <div className="pp-dropzone-empty">
+              <Upload size={20} aria-hidden="true" />
+              <div>
+                <strong>Drop an MP4 video file here</strong>
+                <p className="pp-setting-sub">
+                  MP4, MOV, or WebM · Processed locally in your browser for instant trimming &amp;
+                  9:16 export
+                </p>
+              </div>
+              <button
+                type="button"
+                className="pp-btn-primary pp-btn-sm"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Choose Video File
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Optional Extra Context for AI Clip Discovery */}
         {showContext && (
@@ -787,7 +603,7 @@ export default function ClipperView({
                   className="pp-input"
                   value={titleInput}
                   onChange={(e) => setTitleInput(e.target.value)}
-                  placeholder="e.g. Founder podcast ep 14"
+                  placeholder="Podcast ep 14"
                 />
               </div>
 
@@ -806,41 +622,24 @@ export default function ClipperView({
               </div>
             </div>
 
-            <div className="pp-clipper-context-grid">
-              <div className="pp-field">
-                <label htmlFor="pp-clipper-transcript" className="pp-label">
-                  Transcript or key timestamps{" "}
-                  <span className="pp-optional-badge">helps AI pick exact quotes</span>
-                </label>
-                <textarea
-                  id="pp-clipper-transcript"
-                  className="pp-textarea pp-textarea-compact"
-                  rows={3}
-                  value={transcript}
-                  onChange={(e) => setTranscript(e.target.value)}
-                  placeholder="Optional: paste a transcript or timestamps (e.g. 01:12 - why most creators quit)..."
-                />
-              </div>
-
-              <div className="pp-field">
-                <label htmlFor="pp-clipper-notes" className="pp-label">
-                  What kind of clips do you want? <span className="pp-optional-badge">optional</span>
-                </label>
-                <textarea
-                  id="pp-clipper-notes"
-                  className="pp-textarea pp-textarea-compact"
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional: e.g. Find 3 funny or surprising moments under 35s..."
-                />
-              </div>
+            <div className="pp-field">
+              <label htmlFor="pp-clipper-notes" className="pp-label">
+                What kind of clips do you want? <span className="pp-optional-badge">optional</span>
+              </label>
+              <textarea
+                id="pp-clipper-notes"
+                className="pp-textarea pp-textarea-compact"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Find 3 punchy moments under 35s..."
+              />
             </div>
           </div>
         )}
 
         <div className="pp-clipper-run-row">
-          {sourceMode === "upload" && videoSource?.telemetryPeaks?.length > 0 && (
+          {videoSource?.telemetryPeaks?.length > 0 && (
             <div className="pp-peaks-strip">
               <span className="pp-optional-badge">Best action moments (click to jump):</span>
               {videoSource.telemetryPeaks.map((pk) => (
@@ -869,9 +668,7 @@ export default function ClipperView({
               className="pp-btn-ghost pp-btn-sm"
               onClick={() => setShowContext((prev) => !prev)}
             >
-              <span>
-                {showContext ? "Hide transcript / notes" : "+ Add transcript or notes (optional)"}
-              </span>
+              <span>{showContext ? "Hide notes" : "+ Add notes (optional)"}</span>
             </button>
 
             <button
@@ -904,32 +701,27 @@ export default function ClipperView({
       )}
 
       {/* Player & Interactive Trimmer Stage */}
-      {(playableVideoUrl || (sourceMode === "url" && urlLoaded)) && (
+      {playableVideoUrl && (
         <div className="pp-clipper-stage-grid">
           <div className="pp-card pp-glass pp-clipper-player-card">
             <div className="pp-clipper-player-head">
-              <span className="pp-card-title">
-                {playableVideoUrl ? "Trim & Reframe Preview" : "URL Preview"}
-              </span>
-              {playableVideoUrl && (
-                <div className="pp-pill-group" role="group" aria-label="Output ratio">
-                  {ASPECT_RATIOS.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      title={r.label}
-                      className={`pp-view-pill${aspectRatio === r.id ? " is-active" : ""}`}
-                      onClick={() => setAspectRatio(r.id)}
-                    >
-                      {r.short}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <span className="pp-card-title">Trim &amp; Reframe Preview</span>
+              <div className="pp-pill-group" role="group" aria-label="Output ratio">
+                {ASPECT_RATIOS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    title={r.label}
+                    className={`pp-view-pill${aspectRatio === r.id ? " is-active" : ""}`}
+                    onClick={() => setAspectRatio(r.id)}
+                  >
+                    {r.short}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {playableVideoUrl && (
-              <div className="pp-clipper-framing-bar">
+            <div className="pp-clipper-framing-bar">
                 <div className="pp-pill-group" role="group" aria-label="Framing mode">
                   {FRAMING_MODES.map((m) => (
                     <button
@@ -971,41 +763,31 @@ export default function ClipperView({
                   </button>
                 )}
               </div>
-            )}
 
-            {playableVideoUrl ? (
-              <>
-                <div
-                  className="pp-clipper-viewport is-dynamic-ratio"
-                  style={{
-                    aspectRatio: `${previewDims.width} / ${previewDims.height}`,
-                  }}
-                >
-                  <video
-                    ref={videoRef}
-                    src={playableVideoUrl}
-                    playsInline
-                    className="pp-clipper-source-hidden"
-                    onLoadedMetadata={(e) => {
-                      const d = e.currentTarget.duration;
-                      if (sourceMode === "url" && Number.isFinite(d) && d > 0) {
-                        setUrlLoaded((prev) => (prev ? { ...prev, duration: d } : prev));
-                        setEndSec(Math.min(Math.round(d), 35));
-                      }
-                    }}
-                    onLoadedData={() => setCurrentTime((t) => t + 0.0001)}
-                    onSeeked={() => setCurrentTime(videoRef.current?.currentTime || startSec)}
-                    onTimeUpdate={handleVideoTimeUpdate}
-                    onEnded={() => setPlaying(false)}
-                  />
-                  <canvas
-                    ref={captionCanvasRef}
-                    className="pp-clipper-render-canvas"
-                    aria-label="Clipper live transformed preview"
-                  />
-                </div>
+              <div
+                className="pp-clipper-viewport is-dynamic-ratio"
+                style={{
+                  aspectRatio: `${previewDims.width} / ${previewDims.height}`,
+                }}
+              >
+                <video
+                  ref={videoRef}
+                  src={playableVideoUrl}
+                  playsInline
+                  className="pp-clipper-source-hidden"
+                  onLoadedData={() => setCurrentTime((t) => t + 0.0001)}
+                  onSeeked={() => setCurrentTime(videoRef.current?.currentTime || startSec)}
+                  onTimeUpdate={handleVideoTimeUpdate}
+                  onEnded={() => setPlaying(false)}
+                />
+                <canvas
+                  ref={captionCanvasRef}
+                  className="pp-clipper-render-canvas"
+                  aria-label="Clipper live transformed preview"
+                />
+              </div>
 
-                <div className="pp-clipper-controls">
+              <div className="pp-clipper-controls">
                   <div className="pp-clipper-play-bar">
                     <button
                       type="button"
@@ -1030,8 +812,8 @@ export default function ClipperView({
                     </label>
                   </div>
 
-                  {/* Energy sparkline if local upload */}
-                  {sourceMode === "upload" && videoSource?.energySeries?.length > 0 && (
+                  {/* Energy sparkline */}
+                  {videoSource?.energySeries?.length > 0 && (
                     <div className="pp-energy-strip" aria-hidden="true">
                       {videoSource.energySeries.map((pt, i) => {
                         const inRange = pt.t >= startSec && pt.t <= endSec;
@@ -1072,7 +854,7 @@ export default function ClipperView({
                   </div>
 
                   {/* Auto Captions Strip (reuses master Whisper transcript) */}
-                  {sourceMode === "upload" && videoSource?.file && (
+                  {videoSource?.file && (
                     <div className="pp-clipper-autocap-bar">
                       <button
                         type="button"
@@ -1182,63 +964,6 @@ export default function ClipperView({
                     )}
                   </div>
                 </div>
-              </>
-            ) : urlLoaded?.kind === "youtube" && urlLoaded.youtubeId ? (
-              <div className="pp-yt-embed-wrap">
-                {embedsAllowed ? (
-                  <iframe
-                    title="YouTube video preview"
-                    src={`https://www.youtube.com/embed/${urlLoaded.youtubeId}?start=${startSec}`}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                ) : (
-                  <div className="pp-embed-gate">
-                    <p className="pp-body-text">
-                      <strong>YouTube Preview Blocked</strong>
-                    </p>
-                    <p className="pp-setting-sub">
-                      Embedded YouTube players set third-party Google cookies and are blocked until
-                      you allow Embedded Content.
-                    </p>
-                    <div className="pp-embed-gate-actions">
-                      <button
-                        type="button"
-                        className="pp-btn-primary"
-                        onClick={() => saveCookieConsent(true)}
-                      >
-                        Allow &amp; Load YouTube Preview
-                      </button>
-                      <button
-                        type="button"
-                        className="pp-btn-ghost"
-                        onClick={openCookieSettings}
-                      >
-                        Cookie Settings
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <p className="pp-setting-sub">
-                  YouTube streams cannot be downloaded directly as raw MP4 files in-browser due to
-                  platform CORS/DRM. Use AI Find Best Clips to extract timestamps &amp; hooks, or
-                  drop the downloaded MP4 in the <strong>Long Video File</strong> tab to render &amp;
-                  export 9:16 clips.
-                </p>
-              </div>
-            ) : (
-              <div className="pp-url-note-box">
-                <p className="pp-body-text">
-                  Loaded URL: <strong>{urlLoaded?.normalizedUrl}</strong>
-                </p>
-                <p className="pp-setting-sub">
-                  Webpage links cannot be downloaded as raw video bytes in-browser. Run{" "}
-                  <strong>AI Find Best Clips</strong> with your transcript/notes to extract
-                  clippable hooks and save them to Projects, or switch to{" "}
-                  <strong>Long Video File</strong> with an MP4/MOV file to cut &amp; download clips.
-                </p>
-              </div>
-            )}
           </div>
 
           {/* Exported Clip Result Card */}
@@ -1471,7 +1196,7 @@ export default function ClipperView({
                 )}
 
                 <div className="pp-ai-clip-actions">
-                  {(playableVideoUrl || urlLoaded?.youtubeId) && (
+                  {playableVideoUrl && (
                     <button
                       type="button"
                       className="pp-btn-ghost pp-btn-sm"

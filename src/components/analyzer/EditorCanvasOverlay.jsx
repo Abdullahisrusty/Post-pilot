@@ -252,8 +252,13 @@ export default function EditorCanvasOverlay({
     const startY = e.clientY;
     const origX = active.xPct;
     const origY = active.yPct;
+    let rafId = 0;
+    let latestEv = null;
 
-    const onMove = (ev) => {
+    const flush = () => {
+      rafId = 0;
+      if (!latestEv) return;
+      const ev = latestEv;
       let nx = origX + ((ev.clientX - startX) / Math.max(80, canvasBox.width)) * 100;
       let ny = origY + ((ev.clientY - startY) / Math.max(80, canvasBox.height)) * 100;
       const snapX = Math.abs(nx - 50) <= 2.2;
@@ -267,7 +272,13 @@ export default function EditorCanvasOverlay({
       );
     };
 
+    const onMove = (ev) => {
+      latestEv = ev;
+      if (!rafId) rafId = requestAnimationFrame(flush);
+    };
+
     const onUp = (ev) => {
+      if (rafId) cancelAnimationFrame(rafId);
       setSnapGuides({ x: false, y: false });
       try {
         targetEl.releasePointerCapture?.(ev.pointerId);
@@ -299,15 +310,25 @@ export default function EditorCanvasOverlay({
     const cAbsY = (frameRect?.top || 0) + centerPxY;
     const startDist = Math.max(16, Math.hypot(e.clientX - cAbsX, e.clientY - cAbsY));
     const origScale = Math.max(0.1, Number(active.scale ?? 1));
+    let rafId = 0;
+    let latestEv = null;
 
-    const onMove = (ev) => {
-      const curDist = Math.max(8, Math.hypot(ev.clientX - cAbsX, ev.clientY - cAbsY));
+    const flush = () => {
+      rafId = 0;
+      if (!latestEv) return;
+      const curDist = Math.max(8, Math.hypot(latestEv.clientX - cAbsX, latestEv.clientY - cAbsY));
       const ratio = curDist / startDist;
       const nextScale = Number(Math.max(0.1, Math.min(4.0, origScale * ratio)).toFixed(2));
       active.onResize?.(nextScale);
     };
 
+    const onMove = (ev) => {
+      latestEv = ev;
+      if (!rafId) rafId = requestAnimationFrame(flush);
+    };
+
     const onUp = (ev) => {
+      if (rafId) cancelAnimationFrame(rafId);
       try {
         targetEl.releasePointerCapture?.(ev.pointerId);
       } catch {
@@ -341,7 +362,13 @@ export default function EditorCanvasOverlay({
       aspectPreset: active.crop?.aspectPreset || "free",
     };
 
-    const onMove = (ev) => {
+    let rafId = 0;
+    let latestEv = null;
+
+    const flush = () => {
+      rafId = 0;
+      if (!latestEv) return;
+      const ev = latestEv;
       const dx = (ev.clientX - startX) / Math.max(80, canvasBox.width);
       const dy = (ev.clientY - startY) / Math.max(80, canvasBox.height);
       let { x, y, width, height } = startCrop;
@@ -375,7 +402,13 @@ export default function EditorCanvasOverlay({
       });
     };
 
+    const onMove = (ev) => {
+      latestEv = ev;
+      if (!rafId) rafId = requestAnimationFrame(flush);
+    };
+
     const onUp = (ev) => {
+      if (rafId) cancelAnimationFrame(rafId);
       try {
         targetEl.releasePointerCapture?.(ev.pointerId);
       } catch {

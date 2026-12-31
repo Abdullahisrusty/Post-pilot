@@ -38,6 +38,16 @@ export async function onRequest(context) {
 
   if (!isApi) {
     const response = await context.next();
+    const contentType = String(response.headers.get("Content-Type") || "").toLowerCase();
+    // Guard: never let Cloudflare Pages SPA fallback serve/cache text/html for /assets/*
+    if (url.pathname.startsWith("/assets/") && contentType.includes("text/html")) {
+      const errHeaders = new Headers({
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      applyBaselineSecurityHeaders(errHeaders, false);
+      return new Response("Asset not found", { status: 404, headers: errHeaders });
+    }
     const headers = new Headers(response.headers);
     applyBaselineSecurityHeaders(headers, false);
     return new Response(response.body, {
@@ -103,8 +113,13 @@ export async function onRequest(context) {
       statusText: response.statusText,
       headers,
     });
-  } catch {
-    logger.done(500, "api_unhandled_error");
+  } catch (err) {
+    const errMsg = err && typeof err === "object" && "message" in err ? String(err.message) : String(err || "Unknown error");
+    const errStack = err && typeof err === "object" && "stack" in err ? String(err.stack) : "";
+    logger.done(500, "api_unhandled_error", {
+      error: errMsg,
+      stack: errStack,
+    });
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",
       "X-Request-Id": logger.requestId,

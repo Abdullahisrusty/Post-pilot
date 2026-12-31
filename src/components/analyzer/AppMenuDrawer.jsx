@@ -20,7 +20,6 @@ import {
   ShieldCheck,
   Sliders,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   Trash2,
   UserCheck,
@@ -202,18 +201,24 @@ export default function AppMenuDrawer({
             </span>
 
             {[
-              { id: "analyzer", label: "Check Idea", meta: "Free", icon: Wand2 },
-              { id: "clipper", label: "Clip Videos", meta: "Cut long videos", icon: Scissors },
-              { id: "editor", label: "Edit Videos", meta: "Timeline & music", icon: SlidersHorizontal },
+              { id: "analyzer", label: "Analyse", meta: "Free", icon: Wand2 },
               {
                 id: "projects",
-                label: "Your Videos",
+                label: "Videos",
                 meta: `${projectsCount} saved`,
                 icon: Film,
               },
+              { id: "editor", label: "Editor", meta: "Timeline & music", icon: SlidersHorizontal },
+              { id: "clipper", label: "Clipper", meta: "Cut long videos", icon: Scissors },
+              { id: "studio", label: "Scripts", meta: "Hooks & teleprompter", icon: Clapperboard },
               { id: "planner", label: "Calendar", meta: "Plan post dates", icon: Calendar },
-              { id: "studio", label: "Scripts & Teleprompter", meta: "Hooks & rules", icon: Clapperboard },
-              { id: "insights", label: "Stats & Estimator", meta: "Progress & views", icon: BarChart3 },
+              { id: "insights", label: "Analytics", meta: "Channel stats", icon: BarChart3 },
+              {
+                id: "connect",
+                label: "Accounts",
+                meta: connectedCount > 0 ? `${connectedCount}/3 linked` : "Link apps",
+                icon: Link2,
+              },
             ].map((win, idx) => {
               const Icon = win.icon;
               return (
@@ -264,30 +269,6 @@ export default function AppMenuDrawer({
                   })
                 }
                 aria-label="Toggle dark mode"
-              >
-                <span className="pp-switch-thumb" />
-              </button>
-            </div>
-
-            <div className="pp-setting-row">
-              <div className="pp-setting-copy">
-                <div className="pp-setting-title">
-                  <Sparkles size={13} aria-hidden="true" />
-                  <span>Liquid Glass Wobble</span>
-                </div>
-                <span className="pp-setting-sub">
-                  Low-sensitivity iOS 26 tilt &amp; cursor sheen on cards
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.glassMotion !== false}
-                className={`pp-switch${settings.glassMotion !== false ? " is-on" : ""}`}
-                onClick={() =>
-                  onUpdateSettings({ glassMotion: settings.glassMotion === false })
-                }
-                aria-label="Toggle liquid glass wobble"
               >
                 <span className="pp-switch-thumb" />
               </button>

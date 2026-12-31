@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Bug, Lightbulb, Send, X } from "lucide-react";
+import { Bug, Lightbulb, Mail, Send, X } from "lucide-react";
+import { LEGAL } from "../../config/legal";
 import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
 
 /**
@@ -39,7 +40,12 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventType,
-          reason: eventType === "bug_report" ? "Bug Report" : "Feature Request",
+          reason:
+            eventType === "contact_us"
+              ? "Contact Us"
+              : eventType === "bug_report"
+                ? "Bug Report"
+                : "Feature Request",
           comment: comment.trim(),
         }),
       });
@@ -71,7 +77,7 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
         <div className="pp-modal-header">
           <div className="pp-modal-title-row">
             <h2 id="pp-feedback-title" className="pp-modal-title">
-              Report Bug / Request Feature
+              Contact Us &amp; Feedback
             </h2>
           </div>
           <button
@@ -91,6 +97,16 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
           </p>
 
           <div className="pp-drawer-bands" role="group" aria-label="Feedback type">
+            <button
+              type="button"
+              disabled={submitting}
+              className={`pp-view-pill${eventType === "contact_us" ? " is-active" : ""}`}
+              onClick={() => setEventType("contact_us")}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <Mail size={13} aria-hidden="true" />
+              <span>Contact</span>
+            </button>
             <button
               type="button"
               disabled={submitting}
@@ -115,7 +131,11 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
 
           <label className="pp-field">
             <span className="pp-label">
-              {eventType === "bug_report" ? "What happened?" : "What should we build next?"}
+              {eventType === "contact_us"
+                ? "How can we help?"
+                : eventType === "bug_report"
+                  ? "What happened?"
+                  : "What should we build next?"}
             </span>
             <textarea
               className="pp-input"
@@ -125,14 +145,32 @@ export default function FeedbackModal({ isOpen, onSubmitted, onClose }) {
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder={
-                eventType === "bug_report"
-                  ? "Describe the issue and where you saw it (max 500 chars)..."
-                  : "Describe the feature or workflow improvement (max 500 chars)..."
+                eventType === "contact_us"
+                  ? "Write your message (include your email if you want a reply)..."
+                  : eventType === "bug_report"
+                    ? "Describe the issue and where you saw it (max 500 chars)..."
+                    : "Describe the feature or workflow improvement (max 500 chars)..."
               }
               disabled={submitting}
               style={{ resize: "vertical", minHeight: 92 }}
             />
           </label>
+
+          <a
+            href={`mailto:${LEGAL.supportEmail}?subject=${encodeURIComponent("GritReach Support")}`}
+            className="pp-btn-ghost pp-btn-sm"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              textDecoration: "none",
+              width: "100%",
+            }}
+          >
+            <Mail size={13} aria-hidden="true" />
+            <span>Or email {LEGAL.supportEmail} directly</span>
+          </a>
 
           {error && (
             <div className="pp-error" role="alert">

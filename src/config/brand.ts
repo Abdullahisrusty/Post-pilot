@@ -1,5 +1,5 @@
 // Flip CUSTOM_DOMAIN to "gritreach.com" once the custom domain is purchased & DNS verified.
-const CUSTOM_DOMAIN = "";
+const CUSTOM_DOMAIN = "gritreach.online";
 
 export const BRAND_NAME = "GritReach";
 export const BRAND_TAGLINE = "Know before you post.";

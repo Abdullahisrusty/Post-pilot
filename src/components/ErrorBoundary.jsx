@@ -1,28 +1,66 @@
 import { Component } from "react";
 
 /**
- * Lightweight React ErrorBoundary matching the minimalist off-white/grey GritReach palette.
- * Isolates crashes in heavy views (e.g., VideoEditorView, ClipperView) without taking down the app.
+ * Lightweight React ErrorBoundary matching the minimalist GritReach palette.
+ * Isolates crashes in heavy views and provides reliable recovery (clearing
+ * corrupted UI view state & stuck scroll locks, or performing a clean reload
+ * for root-level/chunk failures so users never get trapped in a crash loop).
  */
 export default class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, errorMessage: "" };
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error && typeof error.message === "string" ? error.message.slice(0, 140) : "",
+    };
   }
 
-  componentDidCatch() {
-    // Error intentionally swallowed from global crash; recovery UI shown below.
+  componentDidCatch(error, info) {
+    try {
+      console.error("[GritReach ErrorBoundary]", error, info?.componentStack || "");
+    } catch {
+      // Ignore console failures
+    }
+    // Release any stuck body scroll lock if a modal/sheet crashed while open
+    if (typeof document !== "undefined") {
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.left = "";
+      document.body.style.right = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
+    }
   }
 
   handleReset = () => {
-    this.setState({ hasError: false });
-    if (typeof this.props.onReset === "function") {
-      this.props.onReset();
+    try {
+      localStorage.removeItem("postpilot_last_view_v1");
+      sessionStorage.removeItem("gr_chunk_reload_v1");
+    } catch {
+      // Ignore storage failures
     }
+
+    if (typeof this.props.onReset === "function") {
+      this.setState({ hasError: false, errorMessage: "" });
+      this.props.onReset();
+      return;
+    }
+
+    if (this.props.isRoot && typeof window !== "undefined") {
+      if (window.location.pathname !== "/" || window.location.search) {
+        window.location.replace("/");
+      } else {
+        window.location.reload();
+      }
+      return;
+    }
+
+    this.setState({ hasError: false, errorMessage: "" });
   };
 
   render() {
@@ -47,7 +85,7 @@ export default class ErrorBoundary extends Component {
           </h2>
           <p
             style={{
-              margin: "0 0 16px",
+              margin: "0 0 14px",
               fontSize: 13,
               lineHeight: 1.5,
               color: "var(--text-secondary, #64748b)",
@@ -55,6 +93,20 @@ export default class ErrorBoundary extends Component {
           >
             Your saved workspace and drafts are safe. Reload this view to continue.
           </p>
+          {this.state.errorMessage && (
+            <p
+              style={{
+                margin: "0 0 16px",
+                fontSize: 11,
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                color: "var(--text-secondary, #64748b)",
+                opacity: 0.85,
+                wordBreak: "break-word",
+              }}
+            >
+              {this.state.errorMessage}
+            </p>
+          )}
           <button
             type="button"
             onClick={this.handleReset}
@@ -63,7 +115,8 @@ export default class ErrorBoundary extends Component {
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
-              padding: "8px 18px",
+              minHeight: 44,
+              padding: "10px 20px",
               borderRadius: 999,
               border: 0,
               cursor: "pointer",

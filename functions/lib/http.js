@@ -65,8 +65,8 @@ export function sanitizeInternalRedirect(rawPath, fallback = "/") {
     if (code <= 31 || code === 127) return fallback;
   }
   try {
-    const parsed = new URL(val, "https://post-pilot-3vm.pages.dev");
-    if (parsed.origin !== "https://post-pilot-3vm.pages.dev") return fallback;
+    const parsed = new URL(val, "https://gritreach.online");
+    if (parsed.origin !== "https://gritreach.online") return fallback;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return fallback;

@@ -201,10 +201,10 @@ export default function GetStarted() {
             </SpotlightSurface>
           </motion.div>
 
-          {/* FAR RIGHT / BOTTOM: Quiet single-line plain-text row: Privacy · Terms · Cookies */}
+          {/* FAR RIGHT / BOTTOM: Quiet single-line plain-text row: Privacy · Terms */}
           <div className="flex justify-center md:w-[348px] md:shrink-0 md:justify-end">
             <nav
-              aria-label="Legal & cookie popups"
+              aria-label="Legal popups"
               className="inline-flex items-center gap-3 px-2 py-1 text-xs font-medium text-[#E2E8F0]/90"
             >
               <button
@@ -223,16 +223,6 @@ export default function GetStarted() {
                 className="bg-transparent p-0 text-xs font-medium text-[#F1F5F9]/90 underline-offset-2 transition hover:text-white hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
               >
                 Terms
-              </button>
-              <span aria-hidden="true" className="text-white/45">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={() => openLegal("cookies")}
-                className="bg-transparent p-0 text-xs font-medium text-[#F1F5F9]/90 underline-offset-2 transition hover:text-white hover:underline focus-visible:ring-1 focus-visible:ring-white focus-visible:outline-none"
-              >
-                Cookies
               </button>
             </nav>
           </div>

@@ -25,6 +25,7 @@ import {
   Type,
   Upload,
   Volume2,
+  VolumeX,
   Wand2,
   X,
   Zap,
@@ -469,30 +470,95 @@ export function EditorToolSheet({
                 </div>
               </div>
 
-              {selectedClip && (
-                <div className="pp-field">
-                  <div className="pp-field-header">
-                    <span className="pp-label">
-                      <Volume2 size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                      Video Volume
-                    </span>
-                    <span className="pp-optional-badge">
-                      {Math.round((selectedClip.volume ?? 1) * 100)}%
-                    </span>
+              {/* CLIP AUDIO CARD (Independent from Music/Audio Track) */}
+              {selectedClip && selectedClip.mediaType !== "image" && (
+                <div className="pp-music-track-box">
+                  <div className="pp-music-track-head">
+                    <div className="pp-music-track-meta">
+                      <strong>Clip Audio</strong>
+                      <small>{selectedClip.name || "Selected video"}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className={`pp-btn-ghost pp-btn-xs${selectedClip.muted ? " is-active" : ""}`}
+                      onClick={() =>
+                        onUpdateClip?.({ muted: !selectedClip.muted }, false)
+                      }
+                      aria-pressed={Boolean(selectedClip.muted)}
+                      title="Mute or unmute only this video clip's audio (music stays untouched)"
+                    >
+                      {selectedClip.muted ? (
+                        <>
+                          <VolumeX size={12} aria-hidden="true" />
+                          <span>Clip Audio Off</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 size={12} aria-hidden="true" />
+                          <span>Turn Off Clip Audio</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={150}
-                    step={5}
-                    value={Math.round((selectedClip.volume ?? 1) * 100)}
-                    onChange={(e) =>
-                      onUpdateClip?.({ volume: Number(e.target.value) / 100 }, true)
-                    }
-                  />
+
+                  <div className="pp-field">
+                    <div className="pp-field-header">
+                      <span className="pp-label">Clip Volume</span>
+                      <span className="pp-optional-badge">
+                        {selectedClip.muted ? "Muted" : `${Math.round((selectedClip.volume ?? 1) * 100)}%`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={150}
+                      step={5}
+                      disabled={Boolean(selectedClip.muted)}
+                      value={Math.round((selectedClip.volume ?? 1) * 100)}
+                      onChange={(e) =>
+                        onUpdateClip?.({ volume: Number(e.target.value) / 100, muted: false }, true)
+                      }
+                    />
+                  </div>
+
+                  <div className="pp-project-row-2">
+                    <div className="pp-field">
+                      <span className="pp-label">
+                        Clip Fade In ({(selectedClip.audioFadeInSec ?? 0).toFixed(1)}s)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={3}
+                        step={0.2}
+                        disabled={Boolean(selectedClip.muted)}
+                        value={selectedClip.audioFadeInSec ?? 0}
+                        onChange={(e) =>
+                          onUpdateClip?.({ audioFadeInSec: Number(e.target.value) }, true)
+                        }
+                      />
+                    </div>
+                    <div className="pp-field">
+                      <span className="pp-label">
+                        Clip Fade Out ({(selectedClip.audioFadeOutSec ?? 0).toFixed(1)}s)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={3}
+                        step={0.2}
+                        disabled={Boolean(selectedClip.muted)}
+                        value={selectedClip.audioFadeOutSec ?? 0}
+                        onChange={(e) =>
+                          onUpdateClip?.({ audioFadeOutSec: Number(e.target.value) }, true)
+                        }
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
 
+              {/* MUSIC / AUDIO TRACK CARD (Independent from Clip Audio) */}
               {musicTrack && (
                 <div className="pp-music-track-box">
                   <div className="pp-music-track-head">
@@ -500,21 +566,44 @@ export function EditorToolSheet({
                       <strong>{musicTrack.name}</strong>
                       <small>{formatDuration(musicTrack.duration)}</small>
                     </div>
-                    <button
-                      type="button"
-                      className="pp-corner-x"
-                      onClick={onRemoveMusic}
-                      aria-label="Remove music track"
-                      title="Remove track"
-                    >
-                      <X size={11} strokeWidth={2.2} />
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`pp-btn-ghost pp-btn-xs${musicTrack.muted ? " is-active" : ""}`}
+                        onClick={() =>
+                          onUpdateMusic?.({ muted: !musicTrack.muted }, false)
+                        }
+                        aria-pressed={Boolean(musicTrack.muted)}
+                        title="Mute or unmute only this audio track (clip audio stays untouched)"
+                      >
+                        {musicTrack.muted ? (
+                          <>
+                            <VolumeX size={12} aria-hidden="true" />
+                            <span>Audio Off</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 size={12} aria-hidden="true" />
+                            <span>Turn Off Audio</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="pp-corner-x"
+                        onClick={onRemoveMusic}
+                        aria-label="Remove music track"
+                        title="Remove track"
+                      >
+                        <X size={11} strokeWidth={2.2} />
+                      </button>
+                    </div>
                   </div>
                   <div className="pp-field">
                     <div className="pp-field-header">
-                      <span className="pp-label">Music Volume</span>
+                      <span className="pp-label">Audio Track Volume</span>
                       <span className="pp-optional-badge">
-                        {Math.round((musicTrack.volume ?? 0.35) * 100)}%
+                        {musicTrack.muted ? "Muted" : `${Math.round((musicTrack.volume ?? 0.35) * 100)}%`}
                       </span>
                     </div>
                     <input
@@ -522,9 +611,10 @@ export function EditorToolSheet({
                       min={0}
                       max={100}
                       step={5}
+                      disabled={Boolean(musicTrack.muted)}
                       value={Math.round((musicTrack.volume ?? 0.35) * 100)}
                       onChange={(e) =>
-                        onUpdateMusic?.({ volume: Number(e.target.value) / 100 }, true)
+                        onUpdateMusic?.({ volume: Number(e.target.value) / 100, muted: false }, true)
                       }
                     />
                   </div>
@@ -536,6 +626,7 @@ export function EditorToolSheet({
                         min={0}
                         max={4}
                         step={0.2}
+                        disabled={Boolean(musicTrack.muted)}
                         value={musicTrack.fadeInSec ?? 0}
                         onChange={(e) =>
                           onUpdateMusic?.({ fadeInSec: Number(e.target.value) }, true)
@@ -549,6 +640,7 @@ export function EditorToolSheet({
                         min={0}
                         max={4}
                         step={0.2}
+                        disabled={Boolean(musicTrack.muted)}
                         value={musicTrack.fadeOutSec ?? 0}
                         onChange={(e) =>
                           onUpdateMusic?.({ fadeOutSec: Number(e.target.value) }, true)
@@ -656,9 +748,54 @@ export function EditorToolSheet({
                   <textarea
                     rows={2}
                     className="pp-textarea pp-textarea-compact"
+                    placeholder="Type overlay text..."
                     value={selectedOverlay.text}
                     onChange={(e) => onUpdateOverlay?.({ text: e.target.value }, true)}
                   />
+                  {/* Smooth Timeline Position & Duration Sliders for Text Box */}
+                  <div className="pp-field">
+                    <div className="pp-field-header">
+                      <span className="pp-label">Slide on Timeline</span>
+                      <span className="pp-optional-badge">
+                        {(selectedOverlay.startSec ?? 0).toFixed(1)}s – {(selectedOverlay.endSec ?? 3).toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0.5, Number((totalDuration - Math.max(0.4, (selectedOverlay.endSec ?? 3) - (selectedOverlay.startSec ?? 0))).toFixed(1)))}
+                      step={0.1}
+                      value={selectedOverlay.startSec ?? 0}
+                      onChange={(e) => {
+                        const dur = Math.max(0.4, (selectedOverlay.endSec ?? 3) - (selectedOverlay.startSec ?? 0));
+                        const nextStart = Number(e.target.value);
+                        const nextEnd = Number(Math.min(Math.max(totalDuration, nextStart + dur), nextStart + dur).toFixed(1));
+                        onUpdateOverlay?.({ startSec: nextStart, endSec: nextEnd }, true);
+                        onSeekTo?.(nextStart);
+                      }}
+                    />
+                  </div>
+                  <div className="pp-field">
+                    <div className="pp-field-header">
+                      <span className="pp-label">Text Duration</span>
+                      <span className="pp-optional-badge">
+                        {Math.max(0.4, (selectedOverlay.endSec ?? 3) - (selectedOverlay.startSec ?? 0)).toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={Math.max(1, Number(Math.min(totalDuration || 10, 30).toFixed(1)))}
+                      step={0.1}
+                      value={Math.max(0.4, (selectedOverlay.endSec ?? 3) - (selectedOverlay.startSec ?? 0))}
+                      onChange={(e) => {
+                        const nextDur = Number(e.target.value);
+                        const s = selectedOverlay.startSec ?? 0;
+                        const nextEnd = Number(Math.min(totalDuration || s + nextDur, s + nextDur).toFixed(1));
+                        onUpdateOverlay?.({ endSec: Math.max(s + 0.4, nextEnd) }, true);
+                      }}
+                    />
+                  </div>
                   <div className="pp-project-row-2">
                     <div className="pp-field">
                       <span className="pp-label">Start</span>

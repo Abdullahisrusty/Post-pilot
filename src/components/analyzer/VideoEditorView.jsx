@@ -823,7 +823,9 @@ export default function VideoEditorView({
       const vid = previewVideoRef.current;
       if (!vid) return;
 
-      vid.volume = Math.min(1, Math.max(0, clip.volume ?? 1));
+      const clipMuted = Boolean(clip.muted) || (clip.volume ?? 1) <= 0;
+      vid.muted = clipMuted;
+      vid.volume = clipMuted ? 0 : Math.min(1, Math.max(0, clip.volume ?? 1));
       const rate =
         playingRef.current && shuttleRateRef.current > 0 && !clip.reversed
           ? Math.min(8, Math.max(0.25, (clip.speed || 1) * shuttleRateRef.current))
@@ -1128,31 +1130,11 @@ export default function VideoEditorView({
     setSelectedClipId(nextClips[0]?.id || null);
     setSelectedClipIds(nextClips[0]?.id ? [nextClips[0].id] : []);
     setSelectedLayerId(nextLayers[0]?.id || null);
-    setCanvasSelectionKind("video");
+    setCanvasSelectionKind(null);
     playheadRef.current = 0;
     setPlayhead(0);
     setTimelineScrollResetKey((k) => k + 1);
     updateEditorMode("timeline");
-
-    // Pre-bind first video clip decoder right away so loadeddata/seeked paints frame 0 immediately
-    const firstVideoClip = nextClips.find(
-      (c) => c.mediaType !== "image" && !c.isStillFrame && c.objectUrl
-    );
-    const vid = previewVideoRef.current;
-    if (firstVideoClip && vid) {
-      activeClipUrlRef.current = firstVideoClip.objectUrl;
-      pendingSeekRef.current = {
-        targetTime: 0,
-        sourceTime: firstVideoClip.trimStart ?? 0,
-        clipUrl: firstVideoClip.objectUrl,
-      };
-      vid.src = firstVideoClip.objectUrl;
-      try {
-        vid.load();
-      } catch {
-        // Handled on next render frame.
-      }
-    }
 
     preloadImagesForExport(nextLayers, nextClips).then(() => {
       requestAnimationFrame(() => {
@@ -1377,8 +1359,9 @@ export default function VideoEditorView({
       if (!clip.objectUrl) return;
       const sourceChanged = activeClipUrlRef.current !== clip.objectUrl || !vid.getAttribute("src");
       const targetRate = Math.min(8, Math.max(0.25, (clip.speed || 1) * activeRate));
-      const targetVol = Math.min(1, Math.max(0, clip.volume ?? 1));
-      vid.muted = targetVol === 0;
+      const clipMuted = Boolean(clip.muted) || (clip.volume ?? 1) <= 0;
+      const targetVol = clipMuted ? 0 : Math.min(1, Math.max(0, clip.volume ?? 1));
+      vid.muted = clipMuted;
       vid.volume = targetVol;
       vid.playbackRate = targetRate;
 
@@ -1444,7 +1427,9 @@ export default function VideoEditorView({
       if (aud && musicTrack?.objectUrl) {
         const mStart = musicTrack.startSec ?? 0;
         const mEnd = musicTrack.endSec ?? totalDuration;
-        if (playheadRef.current >= mStart && playheadRef.current <= mEnd) {
+        const musicMuted = Boolean(musicTrack.muted) || (musicTrack.volume ?? 0.35) <= 0;
+        aud.muted = musicMuted;
+        if (!musicMuted && playheadRef.current >= mStart && playheadRef.current <= mEnd) {
           aud.volume = Math.min(1, Math.max(0, musicTrack.volume ?? 0.35));
           aud.playbackRate = Math.min(4, Math.max(0.5, activeRate));
           if (aud.readyState >= 1) {
@@ -1493,7 +1478,9 @@ export default function VideoEditorView({
         if (aud && musicTrack?.objectUrl) {
           const mStart = musicTrack.startSec ?? 0;
           const mEnd = musicTrack.endSec ?? totalDuration;
-          const shouldPlayMusic = nextT >= mStart && nextT <= mEnd;
+          const musicMuted = Boolean(musicTrack.muted) || (musicTrack.volume ?? 0.35) <= 0;
+          const shouldPlayMusic = !musicMuted && nextT >= mStart && nextT <= mEnd;
+          aud.muted = musicMuted;
           const duckEnabled = musicTrack.duckUnderSpeech ?? autoDucking;
           const isSpeechWindow = (musicTrack.speechWindows || []).some(
             (w) => nextT >= w.startSec && nextT <= w.endSec
@@ -1503,9 +1490,20 @@ export default function VideoEditorView({
           );
           const isSpeech = duckEnabled && (isSpeechWindow || isClipSpeech);
           const duckMult = Math.max(0.05, Math.min(1, Number(musicTrack.duckVolume ?? 0.25)));
-          const targetVol = isSpeech
-            ? (musicTrack.volume ?? 0.35) * duckMult
-            : musicTrack.volume ?? 0.35;
+          let targetVol = musicMuted
+            ? 0
+            : isSpeech
+              ? (musicTrack.volume ?? 0.35) * duckMult
+              : musicTrack.volume ?? 0.35;
+          // Apply live music fade-in and fade-out ramps
+          const mFadeIn = Math.max(0, Number(musicTrack.fadeInSec || 0));
+          const mFadeOut = Math.max(0, Number(musicTrack.fadeOutSec || 0));
+          if (mFadeIn > 0.05 && nextT - mStart < mFadeIn) {
+            targetVol *= Math.max(0, Math.min(1, (nextT - mStart) / mFadeIn));
+          }
+          if (mFadeOut > 0.05 && mEnd - nextT < mFadeOut) {
+            targetVol *= Math.max(0, Math.min(1, (mEnd - nextT) / mFadeOut));
+          }
           aud.volume = Math.min(1, Math.max(0, targetVol));
 
           if (shouldPlayMusic && aud.paused) {
@@ -1534,10 +1532,23 @@ export default function VideoEditorView({
           safePlayVideo();
         }
 
-        // Equal-power audio crossfade attenuation at cut seams during live preview
+        // Clip audio mute, fade-in/out & equal-power crossfade attenuation during live preview
         if (vid && !clip.isStillFrame && clip.mediaType !== "image") {
+          const clipMuted = Boolean(clip.muted) || (clip.volume ?? 1) <= 0;
+          vid.muted = clipMuted;
+          let baseVidVol = clipMuted ? 0 : Math.min(1, Math.max(0, clip.volume ?? 1));
+          const cFadeIn = Math.max(0, Number(clip.audioFadeInSec || 0));
+          const cFadeOut = Math.max(0, Number(clip.audioFadeOutSec || 0));
+          if (cFadeIn > 0.05 && hit.localPlayTime < cFadeIn) {
+            baseVidVol *= Math.max(0, Math.min(1, hit.localPlayTime / cFadeIn));
+          }
+          if (cFadeOut > 0.05 && hit.segment.playDuration - hit.localPlayTime < cFadeOut) {
+            baseVidVol *= Math.max(
+              0,
+              Math.min(1, (hit.segment.playDuration - hit.localPlayTime) / cFadeOut)
+            );
+          }
           const trLive = findActiveTransitionAtTime(timeline.segments, nextT);
-          const baseVidVol = Math.min(1, Math.max(0, clip.volume ?? 1));
           if (trLive && trLive.audioCrossfade !== false) {
             const g = computeEqualPowerCrossfadeGains(trLive.progress);
             vid.volume =

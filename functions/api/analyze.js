@@ -40,12 +40,17 @@ function normalizePivots(rawPivots) {
 
 export async function onRequestPost({ request, env }) {
   const ip = getClientIp(request, env);
-  const rl = await checkBurstAndRateLimit(env, `analyze:${ip}`, {
-    maxRequests: 45,
-    windowSeconds: 60,
-    burstMax: 6,
-    burstSeconds: 10,
-  });
+  let rl = { allowed: true };
+  try {
+    rl = await checkBurstAndRateLimit(env, `analyze:${ip}`, {
+      maxRequests: 45,
+      windowSeconds: 60,
+      burstMax: 6,
+      burstSeconds: 10,
+    });
+  } catch (err) {
+    console.error("[analyze] rate-limit check failed:", err?.message || String(err));
+  }
   if (!rl.allowed) {
     await logSecurityEvent(env, {
       request,
@@ -58,14 +63,19 @@ export async function onRequestPost({ request, env }) {
   }
 
   const body = await parseJsonBody(request, 64 * 1024);
-  if (!body) return jsonResponse({ error: "Bad JSON" }, 400);
+  if (!body || typeof body !== "object") return jsonResponse({ error: "Bad JSON" }, 400);
 
   const { idea, usual_views, niche } = body;
   if (!idea || !String(idea).trim()) {
     return jsonResponse({ error: "Describe your post idea" }, 400);
   }
 
-  const ent = await checkAiEntitlement(request, env, { feature: "analyze", requireAuth: false });
+  let ent = { ok: true, user: null };
+  try {
+    ent = await checkAiEntitlement(request, env, { feature: "analyze", requireAuth: false });
+  } catch (err) {
+    console.error("[analyze] entitlement check failed:", err?.message || String(err));
+  }
   if (!ent.ok) return ent.response;
 
   const trimmedIdea = normalizeText(idea, 2400);

@@ -25,6 +25,31 @@ import { formatDuration } from "./videoUtils.js";
 const MAX_VIDEOS = 8;
 const MAX_IMAGES = 16;
 
+const OVERLAY_RATIO_OPTIONS = [
+  { id: "full", label: "Full Frame", scale: 1.0, fit: "cover", xPct: 50, yPct: 50 },
+  { id: "half", label: "Half (50%)", scale: 0.55, fit: "contain", xPct: 50, yPct: 35 },
+  { id: "pip-16-9", label: "PiP 16:9", scale: 0.48, fit: "cover", xPct: 50, yPct: 26 },
+  { id: "pip-1-1", label: "PiP 1:1", scale: 0.42, fit: "cover", xPct: 74, yPct: 24 },
+  { id: "pip-4-5", label: "PiP 4:5", scale: 0.45, fit: "cover", xPct: 74, yPct: 28 },
+  { id: "corner", label: "Corner Logo", scale: 0.28, fit: "contain", xPct: 82, yPct: 14 },
+];
+
+function extractOverlayTimeFromPrompt(text) {
+  const s = String(text || "");
+  const range = s.match(/(?:from|between)\s*(\d+(?:\.\d+)?)\s*s?(?:ec|econds?)?\s*(?:to|-|–|and)\s*(\d+(?:\.\d+)?)\s*s?/i);
+  if (range) {
+    const start = Math.max(0, Number(range[1]) || 0);
+    const end = Math.max(start + 0.5, Number(range[2]) || start + 3);
+    return { startSec: start, endSec: end };
+  }
+  const atMatch = s.match(/(?:at|@)\s*(\d+(?:\.\d+)?)\s*s?(?:ec|econds?)?/i);
+  if (atMatch) {
+    const start = Math.max(0, Number(atMatch[1]) || 0);
+    return { startSec: start, endSec: Number((start + 3.5).toFixed(1)) };
+  }
+  return { startSec: 2, endSec: 5.5 };
+}
+
 const STYLE_OPTIONS = [
   { id: "auto", label: "Auto" },
   { id: "viral-short", label: "Viral Short (9:16)" },
@@ -110,6 +135,8 @@ export default function AiAutoEditPanel({
   const [buildStepNote, setBuildStepNote] = useState("");
   const [planResult, setPlanResult] = useState(null);
   const [cachedTranscripts, setCachedTranscripts] = useState(() => new Map());
+  const [overlayQuestion, setOverlayQuestion] = useState(null); // { ratioId, role, startSec, endSec }
+  const [overlayConfirmedKey, setOverlayConfirmedKey] = useState("");
 
   useEffect(() => {
     mountedRef.current = true;
@@ -366,7 +393,7 @@ export default function AiAutoEditPanel({
     return "viral-short";
   }
 
-  async function runBuildPlan(isReplan = false) {
+  async function runBuildPlan(isReplan = false, confirmedOverlay = null) {
     let activeVideos = videoAssets;
     let activeImages = imageAssets;
     let activeMusic = musicAsset;
@@ -387,6 +414,36 @@ export default function AiAutoEditPanel({
     }
 
     const instructionText = prompt.trim();
+    const mentionsOverlay = /\b(overlay|image|photo|picture|logo|watermark|put .* on top|show .* at)\b/i.test(
+      instructionText
+    );
+    const hasOverlayImages = activeImages.length > 0 && activeVideos.length > 0;
+    const currentOverlayKey = `${activeImages.map((i) => i.id).join(",")}|${instructionText}`;
+    if (
+      !isReplan &&
+      !confirmedOverlay &&
+      (hasOverlayImages || mentionsOverlay) &&
+      activeImages.length > 0 &&
+      overlayConfirmedKey !== currentOverlayKey
+    ) {
+      const parsedTime = extractOverlayTimeFromPrompt(instructionText);
+      setOverlayQuestion({
+        ratioId: "half",
+        role: activeImages[0]?.intendedRole === "background" ? "background" : "overlay",
+        startSec: parsedTime.startSec,
+        endSec: parsedTime.endSec,
+      });
+      window.setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: "smooth" }), 40);
+      return;
+    }
+
+    const activeOverlayChoice = confirmedOverlay || null;
+    const ratioMeta = activeOverlayChoice
+      ? OVERLAY_RATIO_OPTIONS.find((r) => r.id === activeOverlayChoice.ratioId) || OVERLAY_RATIO_OPTIONS[1]
+      : null;
+    const enrichedInstruction = activeOverlayChoice && ratioMeta
+      ? `${instructionText ? `${instructionText}. ` : ""}Overlay image as ${activeOverlayChoice.role} (${ratioMeta.label}, scale ${ratioMeta.scale}, fit ${ratioMeta.fit}) from ${activeOverlayChoice.startSec}s to ${activeOverlayChoice.endSec}s.`
+      : instructionText;
     const styleLabel = STYLE_OPTIONS.find((s) => s.id === recipeId)?.label || "Auto";
     if (!isReplan) {
       const assetSummary = [
@@ -445,7 +502,13 @@ export default function AiAutoEditPanel({
         id: img.id,
         name: img.name,
         label: img.label,
-        intendedRole: img.intendedRole || "auto",
+        intendedRole: activeOverlayChoice?.role || img.intendedRole || "auto",
+        overlayScale: ratioMeta?.scale,
+        overlayFit: ratioMeta?.fit,
+        overlayXPct: ratioMeta?.xPct,
+        overlayYPct: ratioMeta?.yPct,
+        overlayStartSec: activeOverlayChoice?.startSec,
+        overlayEndSec: activeOverlayChoice?.endSec,
         width: img.width || 1080,
         height: img.height || 1080,
       }));
@@ -460,7 +523,7 @@ export default function AiAutoEditPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             recipeId: effectiveRecipe,
-            prompt: instructionText,
+            prompt: enrichedInstruction,
             videos: compactVideos,
             images: compactImages,
             music: activeMusic
@@ -478,7 +541,7 @@ export default function AiAutoEditPanel({
               },
             })
           );
-          setStatusMsg(data?.error || "Free plan limit reached. Upgrade to Pro to keep going.");
+          pushToast?.(data?.error || "Free plan limit reached. Upgrade to Pro to keep going.", "error");
           return;
         }
         if (res.ok && data?.plan && !data.fallbackToLocal) {
@@ -492,7 +555,7 @@ export default function AiAutoEditPanel({
       if (!finalPlan) {
         finalPlan = buildLocalAutoEditPlan({
           recipeId: effectiveRecipe,
-          prompt: instructionText,
+          prompt: enrichedInstruction,
           videos: compactVideos,
           images: compactImages,
           hasMusic: Boolean(activeMusic),
@@ -537,7 +600,8 @@ export default function AiAutoEditPanel({
 
   const editingVideo = videoAssets.find((v) => v.id === editingChipId);
   const editingImage = imageAssets.find((i) => i.id === editingChipId);
-  const showActiveFeed = historyItems.length > 0 || buildStepIdx >= 0 || Boolean(planResult);
+  const showActiveFeed =
+    historyItems.length > 0 || buildStepIdx >= 0 || Boolean(planResult) || Boolean(overlayQuestion);
 
   return (
     <div
@@ -611,6 +675,116 @@ export default function AiAutoEditPanel({
                 <p>{item.text}</p>
               </div>
             ))}
+
+            {overlayQuestion && (
+              <div className="pp-gemini-plan-card" role="region" aria-label="Image overlay ratio options">
+                <div className="pp-ai-review-head">
+                  <span className="pp-optional-badge">Quick Question</span>
+                  <strong>How should we overlay your image?</strong>
+                </div>
+
+                <div className="pp-field" style={{ marginTop: 8 }}>
+                  <span className="pp-label">Overlay Ratio &amp; Size</span>
+                  <div className="pp-pill-group">
+                    {OVERLAY_RATIO_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`pp-view-pill${overlayQuestion.ratioId === opt.id ? " is-active" : ""}`}
+                        onClick={() =>
+                          setOverlayQuestion((prev) => (prev ? { ...prev, ratioId: opt.id } : prev))
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pp-field" style={{ marginTop: 8 }}>
+                  <span className="pp-label">Placement</span>
+                  <div className="pp-pill-group">
+                    {[
+                      { id: "overlay", label: "Over Video" },
+                      { id: "background", label: "Behind Video" },
+                      { id: "slide", label: "Inline Slide" },
+                    ].map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        className={`pp-view-pill${overlayQuestion.role === r.id ? " is-active" : ""}`}
+                        onClick={() =>
+                          setOverlayQuestion((prev) => (prev ? { ...prev, role: r.id } : prev))
+                        }
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pp-project-row-2" style={{ marginTop: 8 }}>
+                  <div className="pp-field">
+                    <span className="pp-label">Start (sec)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      className="pp-input pp-input-xs"
+                      value={overlayQuestion.startSec}
+                      onChange={(e) =>
+                        setOverlayQuestion((prev) =>
+                          prev ? { ...prev, startSec: Math.max(0, Number(e.target.value) || 0) } : prev
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="pp-field">
+                    <span className="pp-label">End (sec)</span>
+                    <input
+                      type="number"
+                      min={0.5}
+                      step={0.5}
+                      className="pp-input pp-input-xs"
+                      value={overlayQuestion.endSec}
+                      onChange={(e) =>
+                        setOverlayQuestion((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                endSec: Math.max(prev.startSec + 0.5, Number(e.target.value) || prev.startSec + 3),
+                              }
+                            : prev
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: 8, marginTop: 12, justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="pp-btn-ghost pp-btn-sm"
+                    onClick={() => setOverlayQuestion(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-btn-primary pp-btn-sm"
+                    onClick={() => {
+                      const choice = { ...overlayQuestion };
+                      const key = `${imageAssets.map((i) => i.id).join(",")}|${prompt.trim()}`;
+                      setOverlayConfirmedKey(key);
+                      setOverlayQuestion(null);
+                      runBuildPlan(false, choice);
+                    }}
+                  >
+                    Confirm &amp; Build Edit
+                  </button>
+                </div>
+              </div>
+            )}
 
             {buildStepIdx >= 0 && (
               <div className="pp-gemini-progress-card" role="status">

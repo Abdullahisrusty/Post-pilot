@@ -2201,7 +2201,7 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
 
     for (const seg of segments) {
       const clip = seg.clip;
-      if (clip.isStillFrame || clip.mediaType === "image" || (clip.volume ?? 1) <= 0 || clip.reversed) continue;
+      if (clip.isStillFrame || clip.mediaType === "image" || clip.muted || (clip.volume ?? 1) <= 0 || clip.reversed) continue;
       const buf = await decodeBlob(clip.file);
       if (!buf) continue;
 
@@ -2245,7 +2245,18 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
 
       const gain = offline.createGain();
       const baseVol = Math.min(1.5, Math.max(0, clip.volume ?? 1)) * (clip.loudnessNorm ? 1.25 : 1);
-      gain.gain.setValueAtTime(baseVol, seg.startAt);
+      const clipFadeIn = Math.min(seg.playDuration * 0.45, Math.max(0, Number(clip.audioFadeInSec || 0)));
+      const clipFadeOut = Math.min(seg.playDuration * 0.45, Math.max(0, Number(clip.audioFadeOutSec || 0)));
+      if (clipFadeIn > 0.04) {
+        gain.gain.setValueAtTime(0.001, seg.startAt);
+        gain.gain.linearRampToValueAtTime(baseVol, seg.startAt + clipFadeIn);
+      } else {
+        gain.gain.setValueAtTime(baseVol, seg.startAt);
+      }
+      if (clipFadeOut > 0.04 && seg.endAt - clipFadeOut > seg.startAt + clipFadeIn) {
+        gain.gain.setValueAtTime(baseVol, seg.endAt - clipFadeOut);
+        gain.gain.linearRampToValueAtTime(0.001, seg.endAt);
+      }
 
       // Equal-power audio crossfades across adjoining transition seams
       if (seg.index > 0) {
@@ -2296,7 +2307,7 @@ async function renderMixedAudioForMp4({ clips, segments, musicTrack, totalDurati
       src.start(seg.startAt, offset, srcDur);
     }
 
-    if (musicTrack?.file && (musicTrack.volume ?? 0.35) > 0) {
+    if (musicTrack?.file && !musicTrack.muted && (musicTrack.volume ?? 0.35) > 0) {
       const mBuf = await decodeBlob(musicTrack.file);
       if (mBuf) {
         hasAnyAudio = true;

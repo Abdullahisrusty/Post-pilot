@@ -68,7 +68,19 @@ export function logStructured(level, { route = "", event = "request", requestId 
     durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
   };
   if (meta && typeof meta === "object") {
-    payload.meta = sanitizeLogValue(meta);
+    const { error, stack, ...rest } = meta;
+    if (error) {
+      payload.error = sanitizeLogValue(String(error).slice(0, 320));
+    }
+    if (stack && level === "error") {
+      payload.stack = String(stack)
+        .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+        .replace(/enc:v1:\S+/gi, "[redacted_secret]")
+        .slice(0, 900);
+    }
+    if (Object.keys(rest).length > 0) {
+      payload.meta = sanitizeLogValue(rest);
+    }
   }
   const line = JSON.stringify(payload);
   if (level === "error") console.error(line);

@@ -15,7 +15,52 @@ const ALLOWED_EVENT_TYPES = new Set([
   "subscription_cancel",
   "bug_report",
   "feature_request",
+  "contact_us",
 ]);
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function sendSupportEmail(env, { id, eventType, reason, comment, createdAt }) {
+  const resendKey = String(env?.RESEND_API_KEY || "").trim();
+  if (!resendKey) return false;
+  const toAddr = String(env?.SUPPORT_EMAIL || "").trim() || "atom@gritreach.online";
+  const fromAddr =
+    String(env?.EMAIL_FROM || "").trim() || "GritReach <onboarding@resend.dev>";
+  const subject = `[GritReach] ${reason || eventType}`;
+  const text = `New GritReach submission\n\nType: ${eventType}\nCategory: ${reason || "General"}\nTime: ${createdAt}\nID: ${id}\n\nMessage:\n${comment || "(empty)"}`;
+  const html = `<div style="font-family:Inter,Arial,sans-serif;color:#14181F;line-height:1.6;max-width:540px;margin:0 auto;padding:20px;">
+  <h2 style="margin:0 0 8px;font-size:17px;">New GritReach Message</h2>
+  <p style="margin:0 0 14px;font-size:13px;color:#52525b;"><strong>Type:</strong> ${escapeHtml(eventType)} · <strong>Category:</strong> ${escapeHtml(reason || "General")}</p>
+  <div style="padding:14px 16px;border-radius:12px;background:#f4f4f5;border:1px solid #e4e4e7;white-space:pre-wrap;font-size:14px;color:#111111;">${escapeHtml(comment || "(empty)")}</div>
+  <p style="margin:14px 0 0;font-size:11px;color:#71717a;">ID: ${escapeHtml(id)} · ${escapeHtml(createdAt)}</p>
+</div>`;
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromAddr,
+        to: [toAddr],
+        subject,
+        text,
+        html,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * POST /api/feedback — Anonymized, DPDP-safe exit feedback and in-app bug/feature reports.
@@ -64,7 +109,13 @@ export async function onRequestPost({ request, env }) {
   const reason = normalizeText(body.reason || "", 120);
   const comment = normalizeText(body.comment || "", 500);
 
-  if ((eventType === "bug_report" || eventType === "feature_request") && !comment && !reason) {
+  if (
+    (eventType === "bug_report" ||
+      eventType === "feature_request" ||
+      eventType === "contact_us") &&
+    !comment &&
+    !reason
+  ) {
     return jsonResponse({ error: "Please enter a brief note before submitting." }, 400);
   }
 
@@ -85,5 +136,13 @@ export async function onRequestPost({ request, env }) {
     .bind(id, eventType, reason, comment, createdAt)
     .run();
 
-  return jsonResponse({ ok: true, id, eventType });
+  const emailed = await sendSupportEmail(env, {
+    id,
+    eventType,
+    reason,
+    comment,
+    createdAt,
+  });
+
+  return jsonResponse({ ok: true, id, eventType, emailed });
 }

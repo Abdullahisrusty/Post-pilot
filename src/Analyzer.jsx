@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BRAND_NAME } from "./config/brand";
 import {
@@ -13,6 +13,7 @@ import {
   Link2,
   Lock,
   Menu,
+  Plus,
   Scissors,
   Send,
   SlidersHorizontal,
@@ -21,10 +22,12 @@ import {
   X,
 } from "lucide-react";
 import "./analyzer.css";
+import "./styles/desktop-liquid.css";
+import DesktopRightRail from "./components/analyzer/DesktopRightRail.jsx";
 import IdeaForm from "./components/analyzer/IdeaForm.jsx";
+import MobilePlatformBranches from "./components/analyzer/MobilePlatformBranches.jsx";
 import AnalysisResults from "./components/analyzer/AnalysisResults.jsx";
 import PostPilotLogo from "./components/analyzer/PostPilotLogo.jsx";
-import FloatingPlatformsRig from "./components/analyzer/FloatingPlatformsRig.jsx";
 import InstagramConnectModal from "./components/analyzer/InstagramConnectModal.jsx";
 import RecentHistoryBar from "./components/analyzer/RecentHistoryBar.jsx";
 import ConnectAccountsView from "./components/analyzer/ConnectAccountsView.jsx";
@@ -50,14 +53,16 @@ import {
   serializeClipForProject,
 } from "./components/analyzer/projectsStore.js";
 
-const PricingModal = lazy(() => import("./components/analyzer/PricingModal.jsx"));
-const PublishModal = lazy(() => import("./components/analyzer/PublishModal.jsx"));
-const WorkMiniGamesModal = lazy(() => import("./components/analyzer/WorkMiniGamesModal.jsx"));
-const ScheduleCalendarView = lazy(() => import("./components/analyzer/ScheduleCalendarView.jsx"));
-const StudioView = lazy(() => import("./components/analyzer/StudioView.jsx"));
-const InsightsView = lazy(() => import("./components/analyzer/InsightsView.jsx"));
-const ClipperView = lazy(() => import("./components/analyzer/ClipperView.jsx"));
-const VideoEditorView = lazy(() => import("./components/analyzer/VideoEditorView.jsx"));
+import { lazyWithRetry } from "./lib/lazyWithRetry.js";
+
+const PricingModal = lazyWithRetry(() => import("./components/analyzer/PricingModal.jsx"));
+const PublishModal = lazyWithRetry(() => import("./components/analyzer/PublishModal.jsx"));
+const WorkMiniGamesModal = lazyWithRetry(() => import("./components/analyzer/WorkMiniGamesModal.jsx"));
+const ScheduleCalendarView = lazyWithRetry(() => import("./components/analyzer/ScheduleCalendarView.jsx"));
+const StudioView = lazyWithRetry(() => import("./components/analyzer/StudioView.jsx"));
+const InsightsView = lazyWithRetry(() => import("./components/analyzer/InsightsView.jsx"));
+const ClipperView = lazyWithRetry(() => import("./components/analyzer/ClipperView.jsx"));
+const VideoEditorView = lazyWithRetry(() => import("./components/analyzer/VideoEditorView.jsx"));
 
 function ViewLoadingFallback() {
   return (
@@ -132,7 +137,16 @@ function saveLastView(viewId, editorSubView) {
 function loadStoredJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (Array.isArray(fallback)) {
+      return Array.isArray(parsed) ? parsed : fallback;
+    }
+    if (fallback && typeof fallback === "object") {
+      return typeof parsed === "object" && !Array.isArray(parsed) ? parsed : fallback;
+    }
+    return parsed;
   } catch {
     return fallback;
   }
@@ -265,6 +279,7 @@ export default function Analyzer() {
   const [cloudReady, setCloudReady] = useState(false);
   const [editorMounted, setEditorMounted] = useState(false);
   const [mobileEditorFullscreen, setMobileEditorFullscreen] = useState(false);
+  const [deskDensity, setDeskDensity] = useState("grid"); // 'grid' | 'focus' (desktop >= 1024px)
 
   const textareaRef = useRef(null);
   const clipUrlRef = useRef(null);
@@ -315,7 +330,7 @@ export default function Analyzer() {
       const ws = await res.json();
       if (Array.isArray(ws.projects) && ws.projects.length > 0) setProjects(ws.projects);
       if (Array.isArray(ws.history) && ws.history.length > 0) setHistory(ws.history);
-      if (ws.settings && Object.keys(ws.settings).length > 0) {
+      if (ws.settings && typeof ws.settings === "object" && !Array.isArray(ws.settings) && Object.keys(ws.settings).length > 0) {
         setSettings((prev) => ({ ...prev, ...ws.settings }));
       }
       if (ws.igProfile) setIgProfile(ws.igProfile);
@@ -906,6 +921,7 @@ export default function Analyzer() {
                 navigateView("analyzer");
               }
             }}
+            aria-label={`Open ${BRAND_NAME} menu or home`}
             title={authUser ? `${BRAND_NAME} Studio Home` : `Back to ${BRAND_NAME} home`}
           >
             <span className="pp-brand-mark" aria-hidden="true">
@@ -914,10 +930,39 @@ export default function Analyzer() {
             <span className="pp-brand-name">{BRAND_NAME}</span>
           </Link>
 
+          {/* Desktop (>= 1024px) Centered Frosted Nav Pill Strip */}
+          <nav className="gr-desk-topnav" aria-label="Primary desktop navigation">
+            <div className="gr-desk-topnav-track">
+              {[
+                { id: "analyzer", label: "Analyse" },
+                { id: "projects", label: "Videos" },
+                { id: "editor", label: "Editor" },
+                { id: "clipper", label: "Clipper" },
+                { id: "studio", label: "Scripts" },
+                { id: "planner", label: "Calendar" },
+                { id: "insights", label: "Analytics" },
+                { id: "connect", label: "Accounts" },
+              ].map((navItem) => {
+                const isActive = activeView === navItem.id;
+                return (
+                  <button
+                    key={navItem.id}
+                    type="button"
+                    className={`gr-desk-topnav-pill${isActive ? " is-active" : ""}`}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => navigateView(navItem.id)}
+                  >
+                    <span>{navItem.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
           <div className="pp-header-actions">
             <button
               type="button"
-              className={`pp-ig-link-btn${authUser ? " is-linked" : ""}`}
+              className={`pp-ig-link-btn pp-header-auth-btn${authUser ? " is-linked" : ""}`}
               onClick={() => {
                 if (authUser) {
                   setMenuOpen(true);
@@ -938,7 +983,7 @@ export default function Analyzer() {
 
             <button
               type="button"
-              className={`pp-ig-link-btn${igProfile?.handle ? " is-linked" : ""}`}
+              className={`pp-ig-link-btn pp-header-ig-btn${igProfile?.handle ? " is-linked" : ""}`}
               onClick={() => setIgModalOpen(true)}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -971,12 +1016,31 @@ export default function Analyzer() {
         </header>
         )}
 
-        <div className="pp-workspace-shell">
-          {/* Left Sidebar with 3D Pop-Out Hover Effects */}
+        {!isMobileEditsActive && (
+          <div className="gr-mob-subbar" aria-label="Quick support links">
+            <button
+              type="button"
+              className="gr-mob-subbar-btn"
+              onClick={() => setMenuOpen(true)}
+            >
+              Help
+            </button>
+            <button
+              type="button"
+              className="gr-mob-subbar-btn"
+              onClick={() => setFeedbackOpen(true)}
+            >
+              Contact Us
+            </button>
+          </div>
+        )}
+
+        <div className={`pp-workspace-shell${activeView === "editor" ? " is-editor-stage" : ""}`}>
+          {/* Left Sidebar (Quiet Hairline Rail on >= 1024px) */}
           {!isMobileEditsActive && (
           <aside className="pp-sidebar" aria-label="Workspace navigation">
             {[
-              { id: "analyzer", label: "Check Idea", sub: "Free test", icon: Wand2, free: true, tip: "Free — check your idea before posting" },
+              { id: "analyzer", label: "Analyse", sub: "Free test", icon: Wand2, free: true, tip: "Free — analyse your idea before posting" },
               { id: "projects", label: "Your Videos", sub: "YT · IG · FB", icon: Film, free: true, badge: projects.length > 0 ? projects.length : null, tip: "Free — Your YouTube, Instagram & Facebook videos" },
               { id: "editor", label: "Edit Videos", sub: "Cut & SFX", icon: SlidersHorizontal, free: false, tip: "Full timeline video editor & gadgets" },
               { id: "clipper", label: "Clip Videos", sub: "Long → Short", icon: Scissors, free: false, tip: "Cut short clips from long videos" },
@@ -1023,10 +1087,107 @@ export default function Analyzer() {
                 </PopWindowButton>
               );
             })}
+
+            {/* Desktop (>= 1024px) Quiet Hairline Live Workspace Stats */}
+            <div className="gr-desk-left-stats" aria-label="Workspace summary">
+              <div className="gr-desk-stat-row">
+                <span>Plan</span>
+                <strong className="gr-desk-tnum">
+                  {settings.selectedPlanId === "pro" || settings.selectedPlanId === "studio"
+                    ? "Pro · 4K"
+                    : "Free · 1080p"}
+                </strong>
+              </div>
+              <div className="gr-desk-stat-row">
+                <span>Saved Videos</span>
+                <strong className="gr-desk-tnum">{projects.length}</strong>
+              </div>
+              <div className="gr-desk-stat-row">
+                <span>Analyses</span>
+                <strong className="gr-desk-tnum">{history.length}</strong>
+              </div>
+              <div className="gr-desk-stat-row">
+                <span>Connected</span>
+                <strong
+                  className={`gr-desk-tnum${connectedPlatforms.length > 0 ? " gr-desk-stat-emerald" : ""}`}
+                >
+                  {connectedPlatforms.length}/3
+                </strong>
+              </div>
+            </div>
           </aside>
           )}
 
           <main className="pp-workspace-main">
+            {/* Desktop (>= 1024px) Compact Stage Action Header */}
+            {!isMobileEditsActive && activeView !== "editor" && (
+              <div className="gr-desk-stage-bar">
+                <div className="gr-desk-stage-title-wrap">
+                  <h2 className="gr-desk-stage-title">
+                    {activeView === "projects"
+                      ? "Your Videos"
+                      : activeView === "clipper"
+                        ? "MP4 Clipper"
+                        : activeView === "studio"
+                          ? "Script Director"
+                          : activeView === "planner"
+                            ? "Content Calendar"
+                            : activeView === "insights"
+                              ? "Channel Analytics"
+                              : activeView === "connect"
+                                ? "Connected Accounts"
+                                : "Analyse"}
+                  </h2>
+                  <span className="gr-desk-stage-sub gr-desk-tnum">
+                    {activeView === "projects"
+                      ? `${projects.length} video${projects.length === 1 ? "" : "s"} in workspace`
+                      : activeView === "analyzer"
+                        ? `${history.length} check${history.length === 1 ? "" : "s"} · ${projects.length} draft${projects.length === 1 ? "" : "s"}`
+                        : "Local-first creator studio"}
+                  </span>
+                </div>
+
+                <div className="gr-desk-stage-controls">
+                  {activeView === "analyzer" && (
+                    <div className="gr-desk-well gr-desk-seg-pills" role="group" aria-label="Stage layout">
+                      <button
+                        type="button"
+                        className={`gr-desk-seg-btn${deskDensity === "grid" ? " is-active" : ""}`}
+                        onClick={() => setDeskDensity("grid")}
+                      >
+                        Grid
+                      </button>
+                      <button
+                        type="button"
+                        className={`gr-desk-seg-btn${deskDensity === "focus" ? " is-active" : ""}`}
+                        onClick={() => setDeskDensity("focus")}
+                      >
+                        Focus
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="gr-desk-ghost-cta"
+                    onClick={() => navigateView("editor")}
+                  >
+                    <Plus size={12} strokeWidth={2.2} aria-hidden="true" />
+                    <span>New Edit</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="gr-desk-primary-cta"
+                    onClick={handleOpenPublishQuickAction}
+                  >
+                    <Plus size={12} strokeWidth={2.2} aria-hidden="true" />
+                    <span>Publish Video</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Clean, Self-Explanatory Quick Actions Bar */}
             {!isMobileEditsActive && (
             <div className="pp-window-quickbar" role="toolbar" aria-label="Quick workspace actions">
@@ -1112,7 +1273,6 @@ export default function Analyzer() {
               <div className="pp-videos-hub-tabs" role="tablist" aria-label="Your Videos sections">
                 {[
                   { id: "analytics", label: "Analytics", icon: BarChart3 },
-                  { id: "calendar", label: "Calendar", icon: Calendar },
                   { id: "projects", label: "Projects", icon: FolderKanban, count: projects.length },
                 ].map((tab) => {
                   const TabIcon = tab.icon;
@@ -1150,22 +1310,6 @@ export default function Analyzer() {
                     onOpenProjects={() => setVideosHubTab("projects")}
                     onOpenAccounts={() => navigateView("connect")}
                     onOpenAuth={() => setAuthOpen(true)}
-                  />
-                </Suspense>
-              ) : videosHubTab === "calendar" ? (
-                <Suspense fallback={<ViewLoadingFallback />}>
-                  <ScheduleCalendarView
-                    projects={projects}
-                    authUser={authUser}
-                    platformConnections={platformConnections}
-                    initialScheduleDraft={scheduleDraft}
-                    onClearInitialDraft={() => setScheduleDraft(null)}
-                    onOpenAccounts={() => navigateView("connect")}
-                    onOpenAuth={(reason) => {
-                      if (reason) setAuthReason(reason);
-                      setAuthOpen(true);
-                    }}
-                    onToast={showToast}
                   />
                 </Suspense>
               ) : (
@@ -1231,25 +1375,20 @@ export default function Analyzer() {
               />
             </Suspense>
           ) : (
-            <>
-              <section className="pp-hero pp-hero-grid">
-                <div className="pp-hero-copy">
-                  <div className="pp-hero-kicker-row">
-                    <span className="pp-section-eyebrow">Idea Truth → Script Director → Captions → Flip-Publish</span>
-                  </div>
-                  <h1 className="pp-title">Know before you record.</h1>
-                  <p className="pp-subtitle">
-                    Check live YouTube outlier signals against your channel, lock in a tight hook
-                    and shot plan, cut locally with word-level captions, and flip-publish in one pass.
-                  </p>
+            <div className={`gr-analyse-canvas${!loading && !result && !abComparison && !error ? " is-idle" : ""}`}>
+              {!loading && !result && !abComparison && !error && (
+                <MobilePlatformBranches
+                  connectedPlatforms={connectedPlatforms}
+                  onOpenConnect={() => navigateView("connect")}
+                />
+              )}
+              <div className="gr-analyse-dock">
+                <div className="gr-analyse-heading-row">
+                  <h1 className="gr-analyse-title">Analyse</h1>
+                  <span className="gr-analyse-context">(before you publish)</span>
                 </div>
 
-                <div className="pp-hero-visual">
-                  <FloatingPlatformsRig />
-                </div>
-              </section>
-
-              {activeProject && (
+                {activeProject && (
                 <div className="pp-active-project-bar">
                   <div className="pp-active-project-info">
                     <Folder size={13} aria-hidden="true" />
@@ -1313,6 +1452,7 @@ export default function Analyzer() {
                 onOpenHookGame={() => setMiniGamesState({ open: true, game: "bubbles" })}
                 onSubmit={submit}
               />
+              </div>
 
               <RecentHistoryBar
                 items={history}
@@ -1355,7 +1495,272 @@ export default function Analyzer() {
                   onReset={handleReset}
                 />
               )}
-            </>
+
+              {/* Desktop (>= 1024px) Spacious 2-Column .glass-panel Journal Grid */}
+              {deskDensity === "grid" && (
+                <div className="gr-desk-journal-grid" aria-label="Studio workspace cards">
+                  {/* Card 1: Latest Idea Check or Outlier Readiness */}
+                  {history[0] ? (
+                    <article className="glass-panel gr-desk-journal-card">
+                      <div className="gr-desk-jcard-head">
+                        <div className="gr-desk-jcard-tags">
+                          <span className="gr-desk-muted-chip">
+                            {history[0].niche || history[0].result?.niche || "Idea Signal"}
+                          </span>
+                          <span className="gr-desk-muted-chip">
+                            {history[0].result?.tone || "Short-form"}
+                          </span>
+                        </div>
+                        <span
+                          className={`gr-desk-jcard-metric gr-desk-tnum${
+                            (history[0].result?.verdict_action || "").toLowerCase() === "post"
+                              ? " is-emerald"
+                              : ""
+                          }`}
+                        >
+                          {history[0].result?.market_signal?.outliers?.[0]?.outlierMultiplier
+                            ? `${history[0].result.market_signal.outliers[0].outlierMultiplier}x outlier`
+                            : history[0].result?.verdict_action || "Reviewed"}
+                        </span>
+                      </div>
+
+                      <div className="gr-desk-jcard-well">
+                        <div className="gr-desk-jcard-spark">
+                          <span className="gr-desk-micro-label">RETENTION &amp; HOOK SIGNAL</span>
+                          <svg
+                            viewBox="0 0 240 52"
+                            fill="none"
+                            style={{ width: "100%", height: "54px" }}
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M4 38 L38 22 L72 28 L108 12 L146 19 L184 9 L236 15"
+                              stroke="#171717"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M4 38 L38 22 L72 28 L108 12 L146 19 L184 9 L236 15 L236 50 L4 50 Z"
+                              fill="rgba(23,23,23,0.05)"
+                            />
+                          </svg>
+                          <span className="gr-desk-stage-sub gr-desk-tnum">
+                            {history[0].result?.market_signal?.medianViews
+                              ? `Median ${Number(history[0].result.market_signal.medianViews).toLocaleString()} views`
+                              : "Ready to open full diagnosis"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <h3 className="gr-desk-jcard-title">
+                          {history[0].ideaText || "Latest Idea Check"}
+                        </h3>
+                        <p className="gr-desk-jcard-body">
+                          {history[0].result?.verdict ||
+                            "Click below to reload this idea check and title pivots."}
+                        </p>
+                      </div>
+
+                      <div className="gr-desk-jcard-foot">
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => handleSelectHistory(history[0])}
+                        >
+                          Load analysis →
+                        </button>
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => navigateView("studio")}
+                        >
+                          Open Script Director
+                        </button>
+                      </div>
+                    </article>
+                  ) : (
+                    <article className="glass-panel gr-desk-journal-card">
+                      <div className="gr-desk-jcard-head">
+                        <div className="gr-desk-jcard-tags">
+                          <span className="gr-desk-muted-chip">Outlier Check</span>
+                          <span className="gr-desk-muted-chip">YouTube · Reels</span>
+                        </div>
+                        <span className="gr-desk-jcard-metric gr-desk-tnum">0 checks</span>
+                      </div>
+
+                      <div className="gr-desk-jcard-well">
+                        <div className="gr-desk-jcard-spark">
+                          <span className="gr-desk-micro-label">MARKET BASELINE CURVE</span>
+                          <svg
+                            viewBox="0 0 240 52"
+                            fill="none"
+                            style={{ width: "100%", height: "54px" }}
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M4 40 C44 36, 68 18, 112 22 C154 26, 186 10, 236 12"
+                              stroke="#525252"
+                              strokeWidth="1.5"
+                              strokeDasharray="3 3"
+                            />
+                          </svg>
+                          <span className="gr-desk-stage-sub">
+                            Enter a topic above to pull live outlier multipliers
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <h3 className="gr-desk-jcard-title">Live Market Outlier Signal</h3>
+                        <p className="gr-desk-jcard-body">
+                          Compares your next hook against recent 2x+ competing uploads and channel baseline.
+                        </p>
+                      </div>
+
+                      <div className="gr-desk-jcard-foot">
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => textareaRef.current?.focus()}
+                        >
+                          Focus idea input →
+                        </button>
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => navigateView("insights")}
+                        >
+                          Channel Analytics
+                        </button>
+                      </div>
+                    </article>
+                  )}
+
+                  {/* Card 2: Latest Saved Video Project or Local Cut Studio */}
+                  {projects[0] ? (
+                    <article className="glass-panel gr-desk-journal-card">
+                      <div className="gr-desk-jcard-head">
+                        <div className="gr-desk-jcard-tags">
+                          {(projects[0].platforms || ["youtube"]).slice(0, 2).map((pid) => (
+                            <span key={pid} className="gr-desk-muted-chip">
+                              {pid === "youtube" ? "YouTube" : pid === "instagram" ? "Instagram" : "Facebook"}
+                            </span>
+                          ))}
+                        </div>
+                        <span className="gr-desk-jcard-metric gr-desk-tnum">
+                          {projects[0].clipMeta?.durationFormatted || "Draft"}
+                        </span>
+                      </div>
+
+                      <div className="gr-desk-jcard-well">
+                        {projects[0].clipMeta?.thumbnailUrl ? (
+                          <img
+                            src={projects[0].clipMeta.thumbnailUrl}
+                            alt={projects[0].title || "Project preview"}
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="gr-desk-jcard-spark">
+                            <span className="gr-desk-micro-label">VIDEO DRAFT</span>
+                            <span className="gr-desk-stage-sub gr-desk-tnum">
+                              {projects[0].clipMeta?.aspectLabel || "1080p · Zero watermark"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <h3 className="gr-desk-jcard-title">
+                          {projects[0].title || "Untitled Video"}
+                        </h3>
+                        <p className="gr-desk-jcard-body">
+                          {projects[0].result?.verdict ||
+                            projects[0].caption ||
+                            projects[0].ideaText ||
+                            "Saved in Your Videos — open to review, cut, or schedule."}
+                        </p>
+                      </div>
+
+                      <div className="gr-desk-jcard-foot">
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => {
+                            setVideosHubTab("projects");
+                            navigateView("projects");
+                          }}
+                        >
+                          Open in Videos →
+                        </button>
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => navigateView("editor")}
+                        >
+                          Open Timeline
+                        </button>
+                      </div>
+                    </article>
+                  ) : (
+                    <article className="glass-panel gr-desk-journal-card">
+                      <div className="gr-desk-jcard-head">
+                        <div className="gr-desk-jcard-tags">
+                          <span className="gr-desk-muted-chip">Timeline &amp; Captions</span>
+                          <span className="gr-desk-muted-chip">1080p Free</span>
+                        </div>
+                        <span className="gr-desk-jcard-metric gr-desk-tnum is-emerald">Ready</span>
+                      </div>
+
+                      <div className="gr-desk-jcard-well">
+                        <div className="gr-desk-jcard-spark">
+                          <span className="gr-desk-micro-label">LOCAL RENDER PIPELINE</span>
+                          <svg
+                            viewBox="0 0 240 52"
+                            fill="none"
+                            style={{ width: "100%", height: "54px" }}
+                            aria-hidden="true"
+                          >
+                            <rect x="6" y="12" width="84" height="12" rx="4" fill="rgba(23,23,23,0.14)" />
+                            <rect x="96" y="12" width="64" height="12" rx="4" fill="rgba(23,23,23,0.22)" />
+                            <rect x="166" y="12" width="68" height="12" rx="4" fill="rgba(23,23,23,0.14)" />
+                            <rect x="24" y="30" width="142" height="10" rx="3" fill="rgba(23,23,23,0.08)" />
+                          </svg>
+                          <span className="gr-desk-stage-sub gr-desk-tnum">
+                            0 watermarks · Browser-native MP4
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <h3 className="gr-desk-jcard-title">Cut, Caption &amp; Flip-Publish</h3>
+                        <p className="gr-desk-jcard-body">
+                          Trim quiet pauses, sync word-level captions, and schedule across YouTube, IG &amp; FB.
+                        </p>
+                      </div>
+
+                      <div className="gr-desk-jcard-foot">
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => navigateView("editor")}
+                        >
+                          Open Video Editor →
+                        </button>
+                        <button
+                          type="button"
+                          className="gr-desk-jcard-link"
+                          onClick={() => navigateView("planner")}
+                        >
+                          30-Day Calendar
+                        </button>
+                      </div>
+                    </article>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
             </div>
@@ -1387,6 +1792,30 @@ export default function Analyzer() {
               </div>
             )}
           </main>
+
+          {/* Desktop (>= 1024px) Cohesive Right Sidebar (.glass-panel) */}
+          {!isMobileEditsActive && activeView !== "editor" && (
+            <DesktopRightRail
+              projects={projects}
+              history={history}
+              connectedCount={connectedPlatforms.length}
+              planLabel={
+                settings.selectedPlanId === "pro" || settings.selectedPlanId === "studio"
+                  ? "Pro"
+                  : "Free"
+              }
+              activeHistoryId={activeHistoryId}
+              onSelectHistory={(item) => {
+                handleSelectHistory(item);
+                if (activeView !== "analyzer") navigateView("analyzer");
+              }}
+              onOpenProject={(proj) => {
+                setActiveProjectId(proj?.id || null);
+                setVideosHubTab("projects");
+                navigateView("projects");
+              }}
+            />
+          )}
         </div>
         {activeView !== "editor" && <LegalFooter variant="app" />}
       </div>

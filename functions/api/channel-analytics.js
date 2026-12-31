@@ -93,7 +93,21 @@ function safeJsonParse(raw, fallback) {
 }
 
 async function fetchYouTubeStats(env, row) {
-  const tokenRes = await getValidAccessToken(env, row);
+  let tokenRes;
+  try {
+    tokenRes = await getValidAccessToken(env, row);
+  } catch (err) {
+    return {
+      connected: true,
+      live: false,
+      reconnectRequired: false,
+      handle: row?.handle || row?.display_name || "YouTube Channel",
+      accountUrl: row?.account_url || "",
+      note: err?.message || "Unable to read YouTube credentials.",
+      metrics: null,
+      recentVideos: [],
+    };
+  }
   if (!tokenRes.ok) {
     return {
       connected: true,
@@ -207,8 +221,22 @@ async function fetchYouTubeStats(env, row) {
 }
 
 async function fetchInstagramStats(env, row) {
-  const tokenRes = await getValidAccessToken(env, row);
-  const igUserId = String(row.ig_user_id || "").trim();
+  let tokenRes;
+  try {
+    tokenRes = await getValidAccessToken(env, row);
+  } catch (err) {
+    return {
+      connected: true,
+      live: false,
+      reconnectRequired: false,
+      handle: row?.handle || row?.display_name || "Instagram Profile",
+      accountUrl: row?.account_url || "",
+      note: err?.message || "Unable to read Instagram credentials.",
+      metrics: null,
+      recentVideos: [],
+    };
+  }
+  const igUserId = String(row?.ig_user_id || "").trim();
 
   if (!tokenRes.ok || !igUserId) {
     return {
@@ -297,8 +325,22 @@ async function fetchInstagramStats(env, row) {
 }
 
 async function fetchFacebookStats(env, row) {
-  const tokenRes = await getValidAccessToken(env, row);
-  const pageId = String(row.page_id || "").trim();
+  let tokenRes;
+  try {
+    tokenRes = await getValidAccessToken(env, row);
+  } catch (err) {
+    return {
+      connected: true,
+      live: false,
+      reconnectRequired: false,
+      handle: row?.handle || row?.display_name || "Facebook Page",
+      accountUrl: row?.account_url || "",
+      note: err?.message || "Unable to read Facebook credentials.",
+      metrics: null,
+      recentVideos: [],
+    };
+  }
+  const pageId = String(row?.page_id || "").trim();
 
   if (!tokenRes.ok || !pageId) {
     return {
@@ -492,54 +534,72 @@ function attachPlatformHealth(platData) {
 }
 
 export async function onRequestGet({ request, env }) {
-  await ensureD1Schema(env);
+  const emptyGuestState = {
+    signedIn: false,
+    platforms: {
+      youtube: { connected: false, live: false, recentVideos: [] },
+      instagram: { connected: false, live: false, recentVideos: [] },
+      facebook: { connected: false, live: false, recentVideos: [] },
+    },
+    reviewedVideoIds: { youtube: [], instagram: [], facebook: [] },
+    coachingByPlatform: {},
+    notes: {},
+  };
+
+  if (!env?.DB) {
+    return jsonResponse(emptyGuestState);
+  }
+
+  try {
+    await ensureD1Schema(env);
+  } catch (err) {
+    console.error("[channel-analytics] ensureD1Schema failed:", err?.message || String(err));
+    return jsonResponse(emptyGuestState);
+  }
+
   const url = new URL(request.url);
   const action = String(url.searchParams.get("action") || "").toLowerCase();
   const user = await getSessionUser(request, env);
 
   if (action === "notes") {
-    if (!user || !env?.DB) {
+    if (!user) {
       return jsonResponse({ error: "Sign in to load channel notes." }, 401);
     }
     const platform = String(url.searchParams.get("platform") || "all").toLowerCase();
     if (platform !== "all" && !VALID_PLATFORMS.has(platform)) {
       return jsonResponse({ error: "Unsupported platform." }, 400);
     }
-    if (platform === "all") {
-      const { results } = await env.DB.prepare(
-        "SELECT platform, note_text, updated_at FROM channel_notes WHERE user_id = ?"
-      )
-        .bind(user.id)
-        .all();
-      const notes = {};
-      for (const r of results || []) {
-        notes[r.platform] = { noteText: r.note_text || "", updatedAt: r.updated_at || "" };
+    try {
+      if (platform === "all") {
+        const { results } = await env.DB.prepare(
+          "SELECT platform, note_text, updated_at FROM channel_notes WHERE user_id = ?"
+        )
+          .bind(user.id)
+          .all();
+        const notes = {};
+        for (const r of results || []) {
+          notes[r.platform] = { noteText: r.note_text || "", updatedAt: r.updated_at || "" };
+        }
+        return jsonResponse({ notes });
       }
-      return jsonResponse({ notes });
+      const row = await env.DB.prepare(
+        "SELECT note_text, updated_at FROM channel_notes WHERE user_id = ? AND platform = ?"
+      )
+        .bind(user.id, platform)
+        .first();
+      return jsonResponse({
+        platform,
+        noteText: row?.note_text || "",
+        updatedAt: row?.updated_at || "",
+      });
+    } catch (err) {
+      console.error("[channel-analytics] notes query failed:", err?.message || String(err));
+      return jsonResponse(platform === "all" ? { notes: {} } : { platform, noteText: "", updatedAt: "" });
     }
-    const row = await env.DB.prepare(
-      "SELECT note_text, updated_at FROM channel_notes WHERE user_id = ? AND platform = ?"
-    )
-      .bind(user.id, platform)
-      .first();
-    return jsonResponse({
-      platform,
-      noteText: row?.note_text || "",
-      updatedAt: row?.updated_at || "",
-    });
   }
 
-  if (!user || !env?.DB) {
-    return jsonResponse({
-      signedIn: false,
-      platforms: {
-        youtube: { connected: false, live: false, recentVideos: [] },
-        instagram: { connected: false, live: false, recentVideos: [] },
-        facebook: { connected: false, live: false, recentVideos: [] },
-      },
-      reviewedVideoIds: { youtube: [], instagram: [], facebook: [] },
-      notes: {},
-    });
+  if (!user) {
+    return jsonResponse(emptyGuestState);
   }
 
   const cacheKey = userCacheKey(user.id, "analytics:all");
@@ -549,17 +609,26 @@ export async function onRequestGet({ request, env }) {
   }
 
   const [rawPlatforms, revRows, noteRows] = await Promise.all([
-    loadPlatformStatsForUser(env, user.id),
+    loadPlatformStatsForUser(env, user.id).catch((err) => {
+      console.error("[channel-analytics] loadPlatformStatsForUser failed:", err?.message || String(err));
+      return {
+        youtube: { connected: false, live: false, recentVideos: [] },
+        instagram: { connected: false, live: false, recentVideos: [] },
+        facebook: { connected: false, live: false, recentVideos: [] },
+      };
+    }),
     env.DB.prepare(
       "SELECT platform, video_id, review_json, model, updated_at FROM video_reviews WHERE user_id = ?"
     )
       .bind(user.id)
-      .all(),
+      .all()
+      .catch(() => ({ results: [] })),
     env.DB.prepare(
       "SELECT platform, note_text, updated_at FROM channel_notes WHERE user_id = ?"
     )
       .bind(user.id)
-      .all(),
+      .all()
+      .catch(() => ({ results: [] })),
   ]);
 
   const platforms = {

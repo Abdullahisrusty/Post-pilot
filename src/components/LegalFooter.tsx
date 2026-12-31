@@ -21,7 +21,7 @@ export default function LegalFooter({ variant = "app" }: LegalFooterProps) {
 
   return (
     <footer
-      className={`pp-landing-root pp-editorial-sans w-full text-[11px] leading-relaxed ${
+      className={`pp-legal-footer pp-landing-root pp-editorial-sans w-full text-[11px] leading-relaxed ${
         isLanding
           ? "relative z-30 hidden border-t border-white/15 bg-[#09090a]/75 px-4 py-2 text-[#CBD5E1] backdrop-blur-md md:block"
           : "mt-10 border-t border-[var(--border-subtle,rgba(15,23,42,0.08))] px-1 py-5 text-[var(--text-muted,#767c8a)]"
@@ -54,9 +54,11 @@ export default function LegalFooter({ variant = "app" }: LegalFooterProps) {
           <Link className={linkClass} to="/refund-policy">
             Refund &amp; Cancellation
           </Link>
-          <button type="button" className={`${linkClass} bg-transparent p-0 text-[11px]`} onClick={openCookieSettings}>
-            Cookie settings
-          </button>
+          {isLanding && (
+            <button type="button" className={`${linkClass} bg-transparent p-0 text-[11px]`} onClick={openCookieSettings}>
+              Cookie Settings
+            </button>
+          )}
         </nav>
       </div>
     </footer>
