@@ -10,16 +10,16 @@ import { logSecurityEvent } from "./logger.js";
  */
 export const FEATURE_LIMITS = {
   analyze: { period: "day", anon: 3, free: 5, pro: 100, max: null },
-  assistant: { period: "day", anon: 5, free: 5, pro: 150, max: null },
-  editor_ai: { period: "day", anon: 0, free: 5, pro: 150, max: null },
-  ai_edit_plan: { period: "day", anon: 0, free: 3, pro: 150, max: null },
-  transcribe: { period: "month", anon: 0, free: 10, pro: 300, max: null }, // minutes/month
+  assistant: { period: "day", anon: 5, free: 5, pro: 100, max: null },
+  editor_ai: { period: "day", anon: 0, free: 5, pro: 50, max: null },
+  ai_edit_plan: { period: "month", anon: 0, free: 3, pro: 30, max: null }, // 30 AI Edits / month on Pro
+  transcribe: { period: "month", anon: 0, free: 10, pro: 100, max: null }, // 100 min / month on Pro
   clip_moments: { period: "month", anon: 0, free: 2, pro: 30, max: null },
-  script_writer: { period: "month", anon: 0, free: 3, pro: 100, max: null }, // blueprints/month
-  script_edit: { period: "day", anon: 0, free: 15, pro: 250, max: null },
-  video_metadata: { period: "month", anon: 0, free: 3, pro: 100, max: null },
-  video_review: { period: "day", anon: 0, free: 5, pro: 150, max: null },
-  publish: { period: "month", anon: 0, free: 3, pro: 30, max: null }, // null = unlimited on Max
+  script_writer: { period: "month", anon: 0, free: 3, pro: 50, max: null }, // 50 scripts / month on Pro
+  script_edit: { period: "day", anon: 0, free: 15, pro: 150, max: null },
+  video_metadata: { period: "month", anon: 0, free: 3, pro: 50, max: null },
+  video_review: { period: "day", anon: 0, free: 5, pro: 30, max: null },
+  publish: { period: "month", anon: 0, free: 3, pro: 30, max: null }, // 30 total videos / month (any duration) on Pro
 };
 
 export const PLAN_POLICIES = {
@@ -28,18 +28,24 @@ export const PLAN_POLICIES = {
     maxConnectedPlatforms: 1,
     maxExportResolution: "1080p",
     watermark: false,
+    fullChannelAnalytics: false,
+    fullAccountControl: false,
   },
   pro: {
     plan: "pro",
     maxConnectedPlatforms: 3,
     maxExportResolution: "4k",
     watermark: false,
+    fullChannelAnalytics: false,
+    fullAccountControl: false,
   },
   max: {
     plan: "max",
     maxConnectedPlatforms: 3,
     maxExportResolution: "4k",
     watermark: false,
+    fullChannelAnalytics: true,
+    fullAccountControl: true,
     priorityQueue: true,
   },
 };

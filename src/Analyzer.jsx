@@ -914,6 +914,13 @@ export default function Analyzer() {
 
   return (
     <div className={`pp-page${isMobileEditsActive ? " is-mobile-edits-fullscreen" : ""}`}>
+      {/* Desktop-only (>= 1024px) living drifting dark-grey ambient cloud layers */}
+      <div className="gr-desk-ambient-clouds" aria-hidden="true">
+        <span className="gr-cloud-orb gr-cloud-1" />
+        <span className="gr-cloud-orb gr-cloud-2" />
+        <span className="gr-cloud-orb gr-cloud-3" />
+        <span className="gr-cloud-orb gr-cloud-4" />
+      </div>
       <BackgroundWatermark
         handle={igProfile?.handle}
         niche={niche || settings.defaultNiche}

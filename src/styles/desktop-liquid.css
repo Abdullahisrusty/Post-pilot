@@ -10,7 +10,8 @@
 .gr-desk-left-stats,
 .gr-desk-stage-bar,
 .gr-desk-journal-grid,
-.gr-desk-right-rail {
+.gr-desk-right-rail,
+.gr-desk-ambient-clouds {
   display: none;
 }
 
@@ -34,71 +35,126 @@
   }
 
   [data-theme="light"] .pp-page {
-    background: #eff1f5 !important;
+    background: #eef1f5 !important;
     isolation: isolate;
   }
 
-  /* Live drifting dark-grey / cool-slate ambient color clouds (Image 2 aesthetic, >= 1024px ONLY) */
-  [data-theme="light"] .pp-page::before,
-  [data-theme="light"] .pp-page::after {
-    content: "";
+  /* Full-Screen Living Ambient Dark-Grey / Slate Cloud Field (Desktop >= 1024px ONLY) */
+  .gr-desk-ambient-clouds {
+    display: block;
     position: fixed;
-    pointer-events: none;
+    inset: 0;
     z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .gr-cloud-orb {
+    position: absolute;
     border-radius: 9999px;
     will-change: transform, opacity;
   }
 
-  [data-theme="light"] .pp-page::before {
+  /* Cloud 1: Deep slate-charcoal mist sweeping across top & upper-center */
+  .gr-cloud-1 {
     top: -18vh;
-    left: 16vw;
-    width: 62vw;
-    height: 54vh;
+    left: 12vw;
+    width: 68vw;
+    height: 62vh;
     background: radial-gradient(
-      ellipse at 50% 45%,
-      rgba(51, 65, 85, 0.34) 0%,
-      rgba(100, 116, 139, 0.2) 38%,
-      rgba(148, 163, 184, 0.08) 68%,
+      ellipse at 50% 50%,
+      rgba(51, 65, 85, 0.42) 0%,
+      rgba(71, 85, 105, 0.24) 38%,
+      rgba(148, 163, 184, 0.1) 68%,
       transparent 100%
     );
-    filter: blur(56px);
-    animation: grAmbientCloudA 22s ease-in-out infinite alternate;
+    filter: blur(62px);
+    animation: grCloudDrift1 18s ease-in-out infinite alternate;
   }
 
-  [data-theme="light"] .pp-page::after {
+  /* Cloud 2: Cool steel-blue grey cloud gliding across center-right */
+  .gr-cloud-2 {
+    top: 18vh;
+    right: -12vw;
+    width: 64vw;
+    height: 64vh;
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(71, 85, 105, 0.36) 0%,
+      rgba(100, 116, 139, 0.22) 42%,
+      rgba(191, 207, 226, 0.14) 72%,
+      transparent 100%
+    );
+    filter: blur(68px);
+    animation: grCloudDrift2 22s ease-in-out infinite alternate;
+  }
+
+  /* Cloud 3: Warm stone-graphite mist breathing in lower-left */
+  .gr-cloud-3 {
     bottom: -16vh;
-    right: -8vw;
-    width: 58vw;
-    height: 56vh;
+    left: -10vw;
+    width: 66vw;
+    height: 60vh;
     background: radial-gradient(
       ellipse at 50% 50%,
-      rgba(71, 85, 105, 0.28) 0%,
-      rgba(120, 134, 152, 0.16) 42%,
-      rgba(203, 213, 225, 0.14) 72%,
+      rgba(63, 63, 70, 0.32) 0%,
+      rgba(113, 113, 122, 0.18) 44%,
+      rgba(212, 212, 216, 0.14) 74%,
       transparent 100%
     );
-    filter: blur(64px);
-    animation: grAmbientCloudB 26s ease-in-out infinite alternate;
+    filter: blur(66px);
+    animation: grCloudDrift3 25s ease-in-out infinite alternate;
   }
 
-  [data-theme="dark"] .pp-page::before {
-    content: "";
-    position: fixed;
-    top: -16vh;
-    left: 20vw;
-    width: 58vw;
-    height: 50vh;
-    pointer-events: none;
-    z-index: 0;
-    border-radius: 9999px;
+  /* Cloud 4: Soft silver-slate cross-fade wash drifting through middle */
+  .gr-cloud-4 {
+    top: 32vh;
+    left: 22vw;
+    width: 56vw;
+    height: 52vh;
     background: radial-gradient(
       ellipse at 50% 50%,
-      rgba(71, 85, 105, 0.26) 0%,
-      rgba(51, 65, 85, 0.12) 48%,
+      rgba(100, 116, 139, 0.26) 0%,
+      rgba(148, 163, 184, 0.16) 46%,
       transparent 100%
     );
-    filter: blur(64px);
-    animation: grAmbientCloudA 24s ease-in-out infinite alternate;
+    filter: blur(72px);
+    animation: grCloudDrift4 20s ease-in-out infinite alternate;
+  }
+
+  [data-theme="dark"] .gr-cloud-1 {
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(71, 85, 105, 0.34) 0%,
+      rgba(51, 65, 85, 0.16) 48%,
+      transparent 100%
+    );
+  }
+
+  [data-theme="dark"] .gr-cloud-2 {
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(100, 116, 139, 0.26) 0%,
+      rgba(30, 41, 59, 0.16) 52%,
+      transparent 100%
+    );
+  }
+
+  [data-theme="dark"] .gr-cloud-3 {
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(63, 63, 70, 0.3) 0%,
+      rgba(39, 39, 42, 0.14) 50%,
+      transparent 100%
+    );
+  }
+
+  [data-theme="dark"] .gr-cloud-4 {
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(148, 163, 184, 0.14) 0%,
+      transparent 72%
+    );
   }
 
   .pp-container {
@@ -107,8 +163,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .pp-page::before,
-    .pp-page::after {
+    .gr-cloud-orb {
       animation: none !important;
     }
   }
@@ -135,9 +190,9 @@
   [data-theme="light"] .pp-sched-empty-card,
   [data-theme="light"] .pp-ai-clip-card,
   [data-theme="light"] .pp-coaching-col {
-    background: rgba(255, 255, 255, 0.72) !important;
-    backdrop-filter: blur(22px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+    background: rgba(255, 255, 255, 0.64) !important;
+    backdrop-filter: blur(26px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(26px) saturate(160%) !important;
     border: 1px solid rgba(255, 255, 255, 0.85) !important;
     border-radius: 18px !important;
     box-shadow:
@@ -1934,38 +1989,74 @@
   to { transform: scale(1.12); }
 }
 
-@keyframes grAmbientCloudA {
+@keyframes grCloudDrift1 {
   0% {
-    transform: translate3d(-4%, -2%, 0) scale(1);
-    opacity: 0.85;
-    filter: blur(56px) hue-rotate(0deg);
+    transform: translate3d(-8vw, -4vh, 0) scale(1);
+    opacity: 0.75;
+    filter: blur(62px) hue-rotate(0deg);
   }
   50% {
-    transform: translate3d(8%, 5%, 0) scale(1.08);
+    transform: translate3d(14vw, 8vh, 0) scale(1.12);
     opacity: 1;
-    filter: blur(60px) hue-rotate(14deg);
+    filter: blur(68px) hue-rotate(18deg);
   }
   100% {
-    transform: translate3d(-2%, 8%, 0) scale(0.96);
-    opacity: 0.78;
-    filter: blur(54px) hue-rotate(-10deg);
+    transform: translate3d(2vw, 14vh, 0) scale(0.95);
+    opacity: 0.65;
+    filter: blur(60px) hue-rotate(-14deg);
   }
 }
 
-@keyframes grAmbientCloudB {
+@keyframes grCloudDrift2 {
   0% {
-    transform: translate3d(4%, 3%, 0) scale(1);
-    opacity: 0.8;
-    filter: blur(64px) hue-rotate(0deg);
+    transform: translate3d(6vw, 4vh, 0) scale(1.04);
+    opacity: 0.68;
+    filter: blur(68px) hue-rotate(0deg);
   }
   50% {
-    transform: translate3d(-9%, -6%, 0) scale(1.1);
-    opacity: 0.95;
-    filter: blur(68px) hue-rotate(-14deg);
+    transform: translate3d(-16vw, -10vh, 0) scale(1.14);
+    opacity: 0.96;
+    filter: blur(72px) hue-rotate(-20deg);
   }
   100% {
-    transform: translate3d(3%, -4%, 0) scale(0.98);
-    opacity: 0.75;
-    filter: blur(62px) hue-rotate(10deg);
+    transform: translate3d(-6vw, 10vh, 0) scale(0.94);
+    opacity: 0.6;
+    filter: blur(64px) hue-rotate(14deg);
+  }
+}
+
+@keyframes grCloudDrift3 {
+  0% {
+    transform: translate3d(-4vw, 6vh, 0) scale(0.98);
+    opacity: 0.62;
+    filter: blur(66px) hue-rotate(0deg);
+  }
+  50% {
+    transform: translate3d(16vw, -12vh, 0) scale(1.12);
+    opacity: 0.92;
+    filter: blur(74px) hue-rotate(16deg);
+  }
+  100% {
+    transform: translate3d(8vw, 2vh, 0) scale(1.02);
+    opacity: 0.55;
+    filter: blur(62px) hue-rotate(-12deg);
+  }
+}
+
+@keyframes grCloudDrift4 {
+  0% {
+    transform: translate3d(-10vw, -6vh, 0) scale(0.92);
+    opacity: 0.45;
+    filter: blur(72px) hue-rotate(-10deg);
+  }
+  50% {
+    transform: translate3d(12vw, 10vh, 0) scale(1.16);
+    opacity: 0.88;
+    filter: blur(78px) hue-rotate(22deg);
+  }
+  100% {
+    transform: translate3d(-4vw, 12vh, 0) scale(1);
+    opacity: 0.5;
+    filter: blur(70px) hue-rotate(-18deg);
   }
 }
