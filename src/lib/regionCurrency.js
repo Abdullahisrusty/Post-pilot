@@ -50,6 +50,23 @@ export function useRegionCurrency() {
   return currency;
 }
 
+export function useIsMobileViewport(breakpoint = 768) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth <= breakpoint : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const mq = window.matchMedia(`(max-width: ${breakpoint}px)`);
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, [breakpoint]);
+
+  return isMobile;
+}
+
 export function getRegionalPlans(currency) {
   const isINR = currency === "INR";
   return {

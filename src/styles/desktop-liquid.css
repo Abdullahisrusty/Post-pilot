@@ -34,10 +34,83 @@
   }
 
   [data-theme="light"] .pp-page {
-    background:
-      radial-gradient(circle at 12% 10%, rgba(255, 255, 255, 0.9), transparent 40%),
-      radial-gradient(circle at 88% 85%, rgba(226, 232, 240, 0.45), transparent 45%),
-      #f2f2f0 !important;
+    background: #eff1f5 !important;
+    isolation: isolate;
+  }
+
+  /* Live drifting dark-grey / cool-slate ambient color clouds (Image 2 aesthetic, >= 1024px ONLY) */
+  [data-theme="light"] .pp-page::before,
+  [data-theme="light"] .pp-page::after {
+    content: "";
+    position: fixed;
+    pointer-events: none;
+    z-index: 0;
+    border-radius: 9999px;
+    will-change: transform, opacity;
+  }
+
+  [data-theme="light"] .pp-page::before {
+    top: -18vh;
+    left: 16vw;
+    width: 62vw;
+    height: 54vh;
+    background: radial-gradient(
+      ellipse at 50% 45%,
+      rgba(51, 65, 85, 0.34) 0%,
+      rgba(100, 116, 139, 0.2) 38%,
+      rgba(148, 163, 184, 0.08) 68%,
+      transparent 100%
+    );
+    filter: blur(56px);
+    animation: grAmbientCloudA 22s ease-in-out infinite alternate;
+  }
+
+  [data-theme="light"] .pp-page::after {
+    bottom: -16vh;
+    right: -8vw;
+    width: 58vw;
+    height: 56vh;
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(71, 85, 105, 0.28) 0%,
+      rgba(120, 134, 152, 0.16) 42%,
+      rgba(203, 213, 225, 0.14) 72%,
+      transparent 100%
+    );
+    filter: blur(64px);
+    animation: grAmbientCloudB 26s ease-in-out infinite alternate;
+  }
+
+  [data-theme="dark"] .pp-page::before {
+    content: "";
+    position: fixed;
+    top: -16vh;
+    left: 20vw;
+    width: 58vw;
+    height: 50vh;
+    pointer-events: none;
+    z-index: 0;
+    border-radius: 9999px;
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(71, 85, 105, 0.26) 0%,
+      rgba(51, 65, 85, 0.12) 48%,
+      transparent 100%
+    );
+    filter: blur(64px);
+    animation: grAmbientCloudA 24s ease-in-out infinite alternate;
+  }
+
+  .pp-container {
+    position: relative;
+    z-index: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pp-page::before,
+    .pp-page::after {
+      animation: none !important;
+    }
   }
 
   /* Soften background architectural watermark on desktop so glass panels stay calm */
@@ -1859,4 +1932,40 @@
 @keyframes grEffSlowZoom {
   from { transform: scale(1); }
   to { transform: scale(1.12); }
+}
+
+@keyframes grAmbientCloudA {
+  0% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+    opacity: 0.85;
+    filter: blur(56px) hue-rotate(0deg);
+  }
+  50% {
+    transform: translate3d(8%, 5%, 0) scale(1.08);
+    opacity: 1;
+    filter: blur(60px) hue-rotate(14deg);
+  }
+  100% {
+    transform: translate3d(-2%, 8%, 0) scale(0.96);
+    opacity: 0.78;
+    filter: blur(54px) hue-rotate(-10deg);
+  }
+}
+
+@keyframes grAmbientCloudB {
+  0% {
+    transform: translate3d(4%, 3%, 0) scale(1);
+    opacity: 0.8;
+    filter: blur(64px) hue-rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-9%, -6%, 0) scale(1.1);
+    opacity: 0.95;
+    filter: blur(68px) hue-rotate(-14deg);
+  }
+  100% {
+    transform: translate3d(3%, -4%, 0) scale(0.98);
+    opacity: 0.75;
+    filter: blur(62px) hue-rotate(10deg);
+  }
 }
