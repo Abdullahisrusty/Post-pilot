@@ -714,6 +714,15 @@ export default function MobileGetStarted({
           aria-label="Mobile legal links"
           className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] text-[#52525b]"
         >
+          <Link
+            to="/pricing"
+            className="inline-flex min-h-[28px] items-center text-[10px] text-[#52525b] active:text-[#111111]"
+          >
+            Pricing
+          </Link>
+          <span aria-hidden="true" className="text-black/20">
+            ·
+          </span>
           <button
             type="button"
             onClick={() => onOpenLegal("privacy")}

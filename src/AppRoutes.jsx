@@ -8,6 +8,7 @@ import GetStarted from "./pages/GetStarted";
 
 const Analyzer = lazyWithRetry(() => import("./Analyzer.jsx"));
 const LegalPage = lazyWithRetry(() => import("./pages/LegalPage"));
+const PricingPage = lazyWithRetry(() => import("./pages/PricingPage"));
 
 function PageFallback() {
   return (
@@ -39,6 +40,7 @@ export default function AppRoutes() {
             <Route path="/reset-password" element={<GetStarted />} />
             <Route path="/studio" element={<Analyzer />} />
             <Route path="/onboarding" element={<Analyzer />} />
+            <Route path="/pricing" element={<PricingPage />} />
             <Route path="/privacy" element={<LegalPage kind="privacy" />} />
             <Route path="/terms" element={<LegalPage kind="terms" />} />
             <Route path="/refund-policy" element={<LegalPage kind="refund" />} />

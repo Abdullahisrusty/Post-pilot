@@ -519,6 +519,20 @@ export default function Analyzer() {
   }, []);
 
   useEffect(() => {
+    const viewTitles = {
+      analyzer: "Analyse — GritReach Studio",
+      projects: "Your Videos — GritReach Studio",
+      editor: "Video Editor — GritReach Studio",
+      clipper: "MP4 Clipper — GritReach Studio",
+      studio: "Script Director — GritReach Studio",
+      planner: "Content Calendar — GritReach Studio",
+      insights: "Channel Analytics — GritReach Studio",
+      connect: "Connect Accounts — GritReach Studio",
+    };
+    document.title = viewTitles[activeView] || `${BRAND_NAME} Studio`;
+  }, [activeView]);
+
+  useEffect(() => {
     const theme = settings.theme === "light" ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.glassMotion =

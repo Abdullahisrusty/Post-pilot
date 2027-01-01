@@ -4,22 +4,22 @@ import { getClientIp, jsonResponse } from "./http.js";
 import { logSecurityEvent } from "./logger.js";
 
 /**
- * Centralized Free vs. Pro quotas and platform policies.
- * Payment gateways (Merchant of Record) only need to update users.plan ('free' | 'pro')
- * and users.plan_status ('active').
+ * Centralized Free vs. Pro vs. Max quotas and platform policies.
+ * Payment gateways (Razorpay / Merchant of Record) only need to update users.plan
+ * ('free' | 'pro' | 'max') and users.plan_status ('active').
  */
 export const FEATURE_LIMITS = {
-  analyze: { period: "day", anon: 3, free: 5, pro: 100 },
-  assistant: { period: "day", anon: 5, free: 5, pro: 150 },
-  editor_ai: { period: "day", anon: 0, free: 5, pro: 150 },
-  ai_edit_plan: { period: "day", anon: 0, free: 3, pro: 150 },
-  transcribe: { period: "month", anon: 0, free: 10, pro: 300 }, // minutes/month
-  clip_moments: { period: "month", anon: 0, free: 2, pro: 30 },
-  script_writer: { period: "month", anon: 0, free: 3, pro: 100 }, // blueprints/month
-  script_edit: { period: "day", anon: 0, free: 15, pro: 250 }, // lightweight hooks_only & rewrite_beat edits
-  video_metadata: { period: "month", anon: 0, free: 3, pro: 100 },
-  video_review: { period: "day", anon: 0, free: 5, pro: 150 },
-  publish: { period: "month", anon: 0, free: 3, pro: null }, // null = unlimited
+  analyze: { period: "day", anon: 3, free: 5, pro: 100, max: null },
+  assistant: { period: "day", anon: 5, free: 5, pro: 150, max: null },
+  editor_ai: { period: "day", anon: 0, free: 5, pro: 150, max: null },
+  ai_edit_plan: { period: "day", anon: 0, free: 3, pro: 150, max: null },
+  transcribe: { period: "month", anon: 0, free: 10, pro: 300, max: null }, // minutes/month
+  clip_moments: { period: "month", anon: 0, free: 2, pro: 30, max: null },
+  script_writer: { period: "month", anon: 0, free: 3, pro: 100, max: null }, // blueprints/month
+  script_edit: { period: "day", anon: 0, free: 15, pro: 250, max: null },
+  video_metadata: { period: "month", anon: 0, free: 3, pro: 100, max: null },
+  video_review: { period: "day", anon: 0, free: 5, pro: 150, max: null },
+  publish: { period: "month", anon: 0, free: 3, pro: 30, max: null }, // null = unlimited on Max
 };
 
 export const PLAN_POLICIES = {
@@ -35,10 +35,17 @@ export const PLAN_POLICIES = {
     maxExportResolution: "4k",
     watermark: false,
   },
+  max: {
+    plan: "max",
+    maxConnectedPlatforms: 3,
+    maxExportResolution: "4k",
+    watermark: false,
+    priorityQueue: true,
+  },
 };
 
 /**
- * Pro plan features stay hard-locked server-side until a real payment gateway
+ * Pro & Max plan features stay hard-locked server-side until a real payment gateway
  * webhook secret is configured AND PRO_PLAN_ENABLED="true".
  */
 export function isProBillingLive(env) {
@@ -49,14 +56,12 @@ export function isProBillingLive(env) {
 
 export function resolveEffectivePlan(user, env) {
   const betaUnlimited = String(env?.BETA_UNLIMITED_MODE || "").trim().toLowerCase() === "true";
-  if (betaUnlimited) return "pro";
+  if (betaUnlimited) return "max";
   if (!user) return "anon";
   if (!isProBillingLive(env)) return "free";
-  if (
-    user.planStatus === "active" &&
-    (user.plan === "pro" || user.plan === "studio")
-  ) {
-    return "pro";
+  if (user.planStatus === "active") {
+    if (user.plan === "max") return "max";
+    if (user.plan === "pro" || user.plan === "studio") return "pro";
   }
   return "free";
 }
@@ -65,7 +70,12 @@ export function getUserPlanPolicy(user, env) {
   const effective = resolveEffectivePlan(user, env);
   const betaUnlimited = String(env?.BETA_UNLIMITED_MODE || "").trim().toLowerCase() === "true";
   const billingLive = isProBillingLive(env);
-  const base = effective === "pro" ? PLAN_POLICIES.pro : PLAN_POLICIES.free;
+  const base =
+    effective === "max"
+      ? PLAN_POLICIES.max
+      : effective === "pro"
+        ? PLAN_POLICIES.pro
+        : PLAN_POLICIES.free;
   return {
     ...base,
     effectivePlan: effective,

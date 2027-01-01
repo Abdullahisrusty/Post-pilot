@@ -4,6 +4,95 @@ import { pruneExpiredRecords } from "./lib/retention.js";
 
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+const ROUTE_SEO = {
+  "/": {
+    canonical: "https://gritreach.online/",
+    title: "GritReach — Know Before You Post | AI Video Studio for Creators",
+    description:
+      "Check video ideas against real YouTube outliers before you film, edit with zero-watermark 1080p auto-captions in your browser, and publish to YouTube, Instagram, and Facebook.",
+  },
+  "/get-started": {
+    canonical: "https://gritreach.online/",
+    title: "GritReach — Know Before You Post | AI Video Studio for Creators",
+    description:
+      "Check video ideas against real YouTube outliers before you film, edit with zero-watermark 1080p auto-captions in your browser, and publish to YouTube, Instagram, and Facebook.",
+  },
+  "/reset-password": {
+    canonical: "https://gritreach.online/reset-password",
+    title: "Reset Password — GritReach",
+    description: "Reset your GritReach creator account password securely.",
+  },
+  "/studio": {
+    canonical: "https://gritreach.online/studio",
+    title: "GritReach Studio — Idea Analyzer, Video Editor & Flip-Publish",
+    description:
+      "Analyse video ideas against live YouTube outliers, write scripts, clip and edit MP4s with Shorts auto-captions, and schedule uploads.",
+  },
+  "/onboarding": {
+    canonical: "https://gritreach.online/studio",
+    title: "GritReach Studio — Idea Analyzer, Video Editor & Flip-Publish",
+    description:
+      "Analyse video ideas against live YouTube outliers, write scripts, clip and edit MP4s with Shorts auto-captions, and schedule uploads.",
+  },
+  "/pricing": {
+    canonical: "https://gritreach.online/pricing",
+    title: "Pricing — GritReach (Free, Pro & Max Plans)",
+    description:
+      "Transparent Free, Pro, and Unlimited Max plans for GritReach — 1080p zero-watermark free exports, 4K Pro exports, and unlimited creator tools.",
+  },
+  "/privacy": {
+    canonical: "https://gritreach.online/privacy",
+    title: "Privacy Policy — GritReach",
+    description: "How GritReach handles your account data, OAuth tokens, local video files, and DPDP privacy rights.",
+  },
+  "/terms": {
+    canonical: "https://gritreach.online/terms",
+    title: "Terms & Conditions — GritReach",
+    description: "Terms of service for using the GritReach creator studio web application.",
+  },
+  "/refund-policy": {
+    canonical: "https://gritreach.online/refund-policy",
+    title: "Refund & Cancellation Policy — GritReach",
+    description: "Clear 1-click cancellation and refund policy for GritReach plans.",
+  },
+  "/grievance": {
+    canonical: "https://gritreach.online/grievance",
+    title: "Grievance Officer & Contact — GritReach",
+    description: "Contact GritReach support and Grievance Officer details.",
+  },
+};
+
+function normalizeRoutePath(pathname) {
+  if (!pathname || pathname === "/") return "/";
+  return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+}
+
+function buildNotFoundHtml(pathname) {
+  const safePath = String(pathname || "").replace(/[<>&"]/g, "");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>404 — Page Not Found | GritReach</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f2f2f0;color:#111111;font-family:Inter,system-ui,sans-serif;padding:24px;}
+    main{max-width:420px;text-align:center;background:#ffffff;border:1px solid rgba(0,0,0,0.08);border-radius:20px;padding:32px 24px;}
+    h1{margin:0 0 8px;font-size:22px;letter-spacing:-0.02em;}
+    p{margin:0 0 20px;color:#52525b;font-size:14px;line-height:1.5;}
+    a{display:inline-block;padding:10px 20px;border-radius:9999px;background:#111111;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Page not found (404)</h1>
+    <p>The page <code>${safePath}</code> does not exist on GritReach.</p>
+    <a href="/">Back to GritReach</a>
+  </main>
+</body>
+</html>`;
+}
+
 function resolveMaxBodyBytes(pathname) {
   if (pathname === "/api/publish" || pathname === "/api/media-upload") {
     return 105 * 1024 * 1024;
@@ -50,6 +139,54 @@ export async function onRequest(context) {
     }
     const headers = new Headers(response.headers);
     applyBaselineSecurityHeaders(headers, false);
+
+    // Real HTTP 404 for unknown routes (prevents Google Soft 404s) + per-route canonical/title/meta via HTMLRewriter
+    if (contentType.includes("text/html")) {
+      const normPath = normalizeRoutePath(url.pathname);
+      const seo = ROUTE_SEO[normPath];
+      if (!seo) {
+        headers.set("Content-Type", "text/html; charset=utf-8");
+        headers.set("Cache-Control", "no-store");
+        return new Response(buildNotFoundHtml(normPath), { status: 404, headers });
+      }
+      if (typeof HTMLRewriter === "function") {
+        const rewritten = new HTMLRewriter()
+          .on("title", {
+            element(el) {
+              el.setInnerContent(seo.title);
+            },
+          })
+          .on('link[rel="canonical"]', {
+            element(el) {
+              el.setAttribute("href", seo.canonical);
+            },
+          })
+          .on('meta[name="description"]', {
+            element(el) {
+              el.setAttribute("content", seo.description);
+            },
+          })
+          .on('meta[property="og:url"]', {
+            element(el) {
+              el.setAttribute("content", seo.canonical);
+            },
+          })
+          .on('meta[property="og:title"]', {
+            element(el) {
+              el.setAttribute("content", seo.title);
+            },
+          })
+          .transform(
+            new Response(response.body, {
+              status: response.status,
+              statusText: response.statusText,
+              headers,
+            })
+          );
+        return rewritten;
+      }
+    }
+
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

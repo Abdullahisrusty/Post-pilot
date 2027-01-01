@@ -45,6 +45,9 @@ export default function LegalFooter({ variant = "app" }: LegalFooterProps) {
         </div>
 
         <nav aria-label="Legal" className="flex shrink-0 flex-wrap gap-x-3 gap-y-1">
+          <Link className={linkClass} to="/pricing">
+            Pricing
+          </Link>
           <Link className={linkClass} to="/privacy">
             Privacy Policy
           </Link>

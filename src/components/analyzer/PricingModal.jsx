@@ -11,12 +11,12 @@ const PLANS = [
     badge: "1080p HD Free · Zero Watermarks",
     monthlyPrice: 0,
     annualPrice: 0,
-    description: "Everything you need to test ideas, write scripts, caption Shorts, and publish cleanly.",
+    description: "Try GritReach with clean 1080p exports and zero watermarks.",
     features: [
       "1080p HD Free · Zero Watermarks",
       "5 live YouTube idea checks / day (3 signed out)",
       "3 AI Auto-Edits / day · 10 min / mo auto captions",
-      "3 Script & Production blueprints / month",
+      "3 Script blueprints / mo · 2 MP4 clips / mo",
       "1 connected platform · 3 publishes / month",
     ],
   },
@@ -27,14 +27,30 @@ const PLANS = [
     highlighted: true,
     monthlyPrice: 19,
     annualPrice: 14,
-    foundingNote: "Locked until payment gateway launches — Founding Creator $9/mo lock",
-    description: "For daily creators shipping across YouTube, Instagram, and Facebook in 4K.",
+    foundingNote: "₹399/mo in India (yearly) · Locked until payments launch",
+    description: "All 3 platforms with generous creator limits and 4K local exports.",
     features: [
-      "4K local exports — zero watermarks (Pro-only)",
-      "300 min / month Shorts word-level auto captions",
+      "4K local exports — zero watermarks",
+      "All 3 platforms (YT, IG & FB) · 30 publishes / month",
       "100 live YouTube outlier checks / day",
-      "150 AI Auto-Edits / day · 100 Script blueprints / mo",
+      "150 AI Auto-Edits / day · 300 min / mo auto captions",
+      "30 MP4 clips / mo · 100 Script blueprints / mo",
+    ],
+  },
+  {
+    id: "max",
+    name: "Max",
+    badge: "Unlimited · Coming Soon",
+    monthlyPrice: 49,
+    annualPrice: 39,
+    foundingNote: "₹999/mo in India (yearly) · Everything unlimited",
+    description: "Zero caps across every AI tool, caption minute, clip, and upload.",
+    features: [
+      "Unlimited 4K local exports — zero watermarks",
       "Unlimited Flip-Publish across YouTube, Instagram & Facebook",
+      "Unlimited live YouTube outlier checks & A/B testing",
+      "Unlimited AI Auto-Edits, captions, MP4 clips & scripts",
+      "Priority AI routing & early access to new tools",
     ],
   },
 ];
@@ -255,10 +271,10 @@ export default function PricingModal({
                     {!isCurrent && <Lock size={13} aria-hidden="true" />}
                     <span>
                       {isCurrent
-                        ? "Pro Active"
+                        ? `${plan.name} Active`
                         : foundingNoted
                           ? "Locked · Spot Saved (Coming Soon)"
-                          : "Pro Locked · Coming Soon"}
+                          : `${plan.name} Locked · Coming Soon`}
                     </span>
                   </button>
                 )}
