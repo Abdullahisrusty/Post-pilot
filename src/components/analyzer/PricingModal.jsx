@@ -1,63 +1,12 @@
 import { useEffect, useState } from "react";
-import { Check, CreditCard, Lock, Sparkles, X } from "lucide-react";
+import { Check, CreditCard, Lock, ShieldCheck, X } from "lucide-react";
 import CancelSubscriptionModal from "./CancelSubscriptionModal.jsx";
-import { useLiquidGlass } from "./useLiquidGlass.js";
-import { useBodyScrollLock } from "../../lib/useBodyScrollLock.js";
-
-const PLANS = [
-  {
-    id: "free",
-    name: "Free",
-    badge: "1080p HD Free · Zero Watermarks",
-    monthlyPrice: 0,
-    annualPrice: 0,
-    description: "Try GritReach with clean 1080p exports and zero watermarks.",
-    features: [
-      "1080p HD Free · Zero Watermarks",
-      "5 live YouTube idea checks / day (3 signed out)",
-      "3 AI Auto-Edits / day · 10 min / mo auto captions",
-      "3 Script blueprints / mo · 2 MP4 clips / mo",
-      "1 connected platform · 3 publishes / month",
-    ],
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    badge: "Locked · Coming Soon",
-    highlighted: true,
-    monthlyPrice: 19,
-    annualPrice: 14,
-    foundingNote: "₹399/mo in India (yearly) · Locked until payments launch",
-    description: "All 3 platforms with generous creator limits and 4K local exports.",
-    features: [
-      "4K local exports — zero watermarks",
-      "All 3 platforms (YT, IG & FB) · 30 publishes / month",
-      "100 live YouTube outlier checks / day",
-      "150 AI Auto-Edits / day · 300 min / mo auto captions",
-      "30 MP4 clips / mo · 100 Script blueprints / mo",
-    ],
-  },
-  {
-    id: "max",
-    name: "Max",
-    badge: "Unlimited · Coming Soon",
-    monthlyPrice: 49,
-    annualPrice: 39,
-    foundingNote: "₹999/mo in India (yearly) · Everything unlimited",
-    description: "Zero caps across every AI tool, caption minute, clip, and upload.",
-    features: [
-      "Unlimited 4K local exports — zero watermarks",
-      "Unlimited Flip-Publish across YouTube, Instagram & Facebook",
-      "Unlimited live YouTube outlier checks & A/B testing",
-      "Unlimited AI Auto-Edits, captions, MP4 clips & scripts",
-      "Priority AI routing & early access to new tools",
-    ],
-  },
-];
+import { useBodyScrollLock } from "../../lib/useBodyScrollLock";
+import { getRegionalPlans, useRegionCurrency } from "../../lib/regionCurrency.js";
 
 /**
- * Clean binary Free vs. Pro plans modal with Monthly / Yearly toggle
- * and Founding Creator early-access state (no fake billing checkout).
+ * Translucent, blurry-backdrop Plans window with 3 cylindrical glass bars
+ * (Free / Pro / Max) and automatic region-based currency (INR for India, USD globally).
  */
 export default function PricingModal({
   isOpen,
@@ -67,7 +16,10 @@ export default function PricingModal({
   onPlanUpdated,
   onClose,
 }) {
-  const [billing, setBilling] = useState("annual"); // 'monthly' | 'annual'
+  const currency = useRegionCurrency();
+  const { paymentMethods, plans } = getRegionalPlans(currency);
+  const [billing, setBilling] = useState("annual"); // 'annual' | 'monthly'
+  const [expandedId, setExpandedId] = useState("pro");
   const [foundingNoted, setFoundingNoted] = useState(() => {
     try {
       return localStorage.getItem("postpilot_founding_waitlist_v1") === "1";
@@ -77,7 +29,6 @@ export default function PricingModal({
   });
   const [notice, setNotice] = useState("");
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
-  const { ref: glassRef, glassProps } = useLiquidGlass(0.22);
 
   useBodyScrollLock(isOpen);
 
@@ -94,7 +45,8 @@ export default function PricingModal({
 
   if (!isOpen) return null;
 
-  const isProActive = selectedPlanId === "pro" || selectedPlanId === "studio";
+  const isPaidActive =
+    selectedPlanId === "pro" || selectedPlanId === "max" || selectedPlanId === "studio";
   const isAlreadyCanceling = Boolean(authUser?.cancelAtPeriodEnd);
 
   function handleCanceledPlan(data) {
@@ -103,15 +55,15 @@ export default function PricingModal({
     onPlanUpdated?.(data);
   }
 
-  function handleProInterest() {
+  function handleLockedPlanClick(planName) {
     try {
       localStorage.setItem("postpilot_founding_waitlist_v1", "1");
     } catch {
-      // Ignore storage failures
+      // Ignore storage errors
     }
     setFoundingNoted(true);
     setNotice(
-      "Founding Creator ($9/mo lock) early-access spot noted for your workspace. Billing opens soon — no card or charge today."
+      `${planName} plan is locked until payment checkout goes live. Your early-access interest is noted — no charge today.`
     );
   }
 
@@ -121,162 +73,306 @@ export default function PricingModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pp-pricing-title"
+      style={{
+        background: "rgba(10, 12, 16, 0.44)",
+        backdropFilter: "blur(18px)",
+        WebkitBackdropFilter: "blur(18px)",
+      }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={glassRef} {...glassProps} className="pp-pricing-modal pp-glass glass-modal glass-modal-anim">
-        <div className="pp-modal-header">
-          <div className="pp-modal-title-row">
-            <span className="pp-pricing-icon-badge" aria-hidden="true">
+      <div
+        className="glass-modal-anim"
+        style={{
+          width: "min(560px, calc(100vw - 24px))",
+          maxHeight: "90dvh",
+          overflowY: "auto",
+          borderRadius: 34,
+          padding: "22px 20px 20px",
+          background: "rgba(246, 246, 244, 0.72)",
+          backdropFilter: "blur(28px) saturate(160%)",
+          WebkitBackdropFilter: "blur(28px) saturate(160%)",
+          border: "1px solid rgba(255, 255, 255, 0.85)",
+          boxShadow:
+            "inset 0 1px 0 rgba(255,255,255,0.95), 0 28px 64px -20px rgba(0, 0, 0, 0.32)",
+          color: "#111111",
+          display: "flex",
+          flexDirection: "column",
+          gap: 14,
+        }}
+      >
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 9999,
+                background: "rgba(17, 17, 17, 0.08)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              aria-hidden="true"
+            >
               <CreditCard size={15} />
             </span>
             <div>
-              <h2 id="pp-pricing-title" className="pp-modal-title">
+              <h2
+                id="pp-pricing-title"
+                style={{ margin: 0, fontSize: 17, fontWeight: 800, letterSpacing: "-0.02em" }}
+              >
                 GritReach Plans
               </h2>
-              <span className="pp-stub-status">
-                Free exports stay clean at 1080p with zero watermarks · Pro unlocks 4K &amp; unlimited Flip-Publish
-              </span>
+              <p style={{ margin: 0, fontSize: 11.5, color: "#52525b" }}>
+                Zero watermarks on every plan
+              </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            className="pp-icon-btn"
-            onClick={onClose}
-            aria-label="Close plans window"
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {/* Monthly / Yearly Pill */}
+            <div
+              role="group"
+              aria-label="Billing interval"
+              style={{
+                display: "inline-flex",
+                padding: 3,
+                borderRadius: 9999,
+                background: "rgba(0, 0, 0, 0.06)",
+              }}
+            >
+              {[
+                { id: "annual", label: "Yearly" },
+                { id: "monthly", label: "Monthly" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBilling(opt.id)}
+                  style={{
+                    border: 0,
+                    borderRadius: 9999,
+                    padding: "5px 11px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    background: billing === opt.id ? "#111111" : "transparent",
+                    color: billing === opt.id ? "#ffffff" : "#52525b",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close plans window"
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 9999,
+                border: "1px solid rgba(0,0,0,0.08)",
+                background: "rgba(255,255,255,0.7)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                color: "#111111",
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
         </div>
 
-        {pricingContext && (
+        {pricingContext?.reason && (
           <div
             role="status"
             style={{
-              marginBottom: 12,
-              padding: "10px 12px",
-              borderRadius: 12,
-              border: "1px solid var(--border-strong, #c8c5bd)",
-              background: "var(--bg-inset, #efece6)",
+              padding: "9px 14px",
+              borderRadius: 9999,
+              background: "rgba(17, 17, 17, 0.07)",
+              border: "1px solid rgba(17, 17, 17, 0.1)",
               display: "flex",
-              alignItems: "flex-start",
-              gap: 10,
+              alignItems: "center",
+              gap: 8,
+              fontSize: 12,
+              fontWeight: 600,
+              color: "#18181b",
             }}
           >
-            <Lock size={15} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <strong style={{ fontSize: 13 }}>
-                {pricingContext.kind === "pro_feature" ? "Pro Plan Feature" : "Limit Reached"}
-              </strong>
-              <span style={{ fontSize: 12, color: "var(--text-secondary, #475569)" }}>
-                {pricingContext.reason ||
-                  (pricingContext.kind === "pro_feature"
-                    ? "This feature is included in the Pro plan. Upgrade to unlock it."
-                    : "You've hit your Free plan limit. Upgrade to Pro to keep going.")}
-              </span>
-            </div>
+            <Lock size={13} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span>{pricingContext.reason}</span>
           </div>
         )}
 
-        <div className="pp-billing-row">
-          <div className="pp-billing-switch" role="group" aria-label="Billing interval">
-            <button
-              type="button"
-              className={`pp-billing-btn${billing === "monthly" ? " is-active" : ""}`}
-              onClick={() => setBilling("monthly")}
-            >
-              Monthly
-            </button>
-            <button
-              type="button"
-              className={`pp-billing-btn${billing === "annual" ? " is-active" : ""}`}
-              onClick={() => setBilling("annual")}
-            >
-              <span>Yearly</span>
-              <span className="pp-save-tag">Save 26%</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="pp-pricing-grid">
-          {PLANS.map((plan) => {
+        {/* 3 Cylindrical Translucent Glass Plan Bars */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {plans.map((plan) => {
             const price = billing === "annual" ? plan.annualPrice : plan.monthlyPrice;
             const isCurrent =
-              (plan.id === "free" && !isProActive) || (plan.id === "pro" && isProActive);
+              (plan.id === "free" && !isPaidActive) ||
+              (plan.id === selectedPlanId && isPaidActive);
+            const isOpenBar = expandedId === plan.id;
 
             return (
               <section
                 key={plan.id}
-                className={`pp-plan-card${plan.highlighted ? " is-highlighted" : ""}${
-                  isCurrent ? " is-current" : ""
-                }`}
+                onClick={() => setExpandedId(plan.id)}
+                style={{
+                  borderRadius: isOpenBar ? 28 : 9999,
+                  padding: isOpenBar ? "14px 18px 16px" : "12px 18px",
+                  background: plan.highlighted
+                    ? "rgba(255, 255, 255, 0.86)"
+                    : "rgba(255, 255, 255, 0.66)",
+                  backdropFilter: "blur(20px)",
+                  WebkitBackdropFilter: "blur(20px)",
+                  border: plan.highlighted
+                    ? "1px solid rgba(17, 17, 17, 0.22)"
+                    : "1px solid rgba(255, 255, 255, 0.88)",
+                  boxShadow:
+                    "inset 0 1px 0 rgba(255,255,255,0.95), 0 10px 26px -14px rgba(0, 0, 0, 0.14)",
+                  cursor: "pointer",
+                  transition: "border-radius 220ms ease, background 180ms ease",
+                }}
               >
-                <div className="pp-plan-top">
-                  <div className="pp-plan-name-row">
-                    <h3 className="pp-plan-name">{plan.name}</h3>
-                    {plan.badge && (
-                      <span
-                        className={`pp-plan-badge${plan.highlighted ? " is-accent" : ""}`}
-                      >
-                        {plan.highlighted && <Sparkles size={10} aria-hidden="true" />}
-                        {plan.badge}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="pp-plan-price-row">
-                    <span className="pp-plan-price">${price}</span>
-                    <span className="pp-plan-period">
-                      {price === 0
-                        ? "/ month forever"
-                        : billing === "annual"
-                          ? "/ month · billed yearly"
-                          : "/ month"}
+                {/* Cylindrical Bar Header Row */}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                    <strong style={{ fontSize: 15, fontWeight: 800, letterSpacing: "-0.02em" }}>
+                      {plan.name}
+                    </strong>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        padding: "2px 9px",
+                        borderRadius: 9999,
+                        background: plan.highlighted ? "#111111" : "rgba(0, 0, 0, 0.06)",
+                        color: plan.highlighted ? "#ffffff" : "#52525b",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {plan.badge}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        color: "#71717a",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {plan.tagline}
                     </span>
                   </div>
 
-                  {plan.foundingNote && (
-                    <div className="pp-founding-pill">{plan.foundingNote}</div>
-                  )}
-
-                  <p className="pp-plan-desc">{plan.description}</p>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 3, flexShrink: 0 }}>
+                    <span
+                      style={{
+                        fontSize: 20,
+                        fontWeight: 800,
+                        letterSpacing: "-0.03em",
+                        fontFeatureSettings: '"tnum" 1',
+                      }}
+                    >
+                      {price}
+                    </span>
+                    <span style={{ fontSize: 11, color: "#71717a" }}>/mo</span>
+                  </div>
                 </div>
 
-                <ul className="pp-plan-features">
-                  {plan.features.map((feat) => (
-                    <li key={feat}>
-                      <Check size={13} aria-hidden="true" />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
+                {/* Expanded Feature List + Action Pill */}
+                {isOpenBar && (
+                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(0,0,0,0.06)" }}>
+                    <ul
+                      style={{
+                        listStyle: "none",
+                        margin: "0 0 12px",
+                        padding: 0,
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                        gap: "6px 12px",
+                        fontSize: 12,
+                        color: "#27272a",
+                      }}
+                    >
+                      {plan.features.map((feat) => (
+                        <li key={feat} style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+                          <Check size={13} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
 
-                {plan.id === "free" ? (
-                  <button
-                    type="button"
-                    className="pp-btn-ghost pp-plan-cta"
-                    onClick={onClose}
-                  >
-                    {isCurrent ? "Active Free Plan" : "Continue on Free"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="pp-btn-primary pp-plan-cta"
-                    onClick={handleProInterest}
-                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-                  >
-                    {!isCurrent && <Lock size={13} aria-hidden="true" />}
-                    <span>
-                      {isCurrent
-                        ? `${plan.name} Active`
-                        : foundingNoted
-                          ? "Locked · Spot Saved (Coming Soon)"
-                          : `${plan.name} Locked · Coming Soon`}
-                    </span>
-                  </button>
+                    {plan.id === "free" ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onClose();
+                        }}
+                        style={{
+                          width: "100%",
+                          height: 38,
+                          borderRadius: 9999,
+                          border: "1px solid rgba(0,0,0,0.12)",
+                          background: "rgba(255,255,255,0.85)",
+                          color: "#111111",
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {isCurrent ? "Active Free Plan" : "Continue on Free"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleLockedPlanClick(plan.name);
+                        }}
+                        style={{
+                          width: "100%",
+                          height: 38,
+                          borderRadius: 9999,
+                          border: 0,
+                          background: "#111111",
+                          color: "#ffffff",
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 6,
+                        }}
+                      >
+                        {!isCurrent && <Lock size={13} aria-hidden="true" />}
+                        <span>
+                          {isCurrent
+                            ? `${plan.name} Active`
+                            : foundingNoted
+                              ? `${plan.name} Locked · Coming Soon`
+                              : `Upgrade to ${plan.name} · Coming Soon`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </section>
             );
@@ -284,48 +380,70 @@ export default function PricingModal({
         </div>
 
         {notice && (
-          <div className="pp-pricing-notice" role="status">
+          <div
+            role="status"
+            style={{
+              padding: "9px 14px",
+              borderRadius: 16,
+              background: "rgba(17, 17, 17, 0.06)",
+              fontSize: 12,
+              color: "#18181b",
+            }}
+          >
             {notice}
           </div>
         )}
 
-        {/* Click-to-Cancel / Manage Subscription (zero dark patterns) */}
+        {/* Payment Options Strip */}
         <div
           style={{
-            marginTop: 12,
-            padding: "10px 12px",
-            borderRadius: 12,
-            border: "1px solid var(--border-subtle, #dddcd6)",
-            background: "var(--bg-inset, #efece6)",
             display: "flex",
-            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
             gap: 8,
-            fontSize: 12,
+            padding: "10px 14px",
+            borderRadius: 9999,
+            background: "rgba(255, 255, 255, 0.58)",
+            border: "1px solid rgba(255, 255, 255, 0.85)",
+            fontSize: 11.5,
+            color: "#52525b",
           }}
         >
-          {!isProActive ? (
-            <span style={{ color: "var(--text-secondary, #475569)" }}>
-              You&apos;re on the Free plan — no card on file, nothing to cancel.
-            </span>
-          ) : isAlreadyCanceling ? (
-            <span style={{ color: "var(--text-primary, #14181f)", fontWeight: 600 }}>
-              Plan set to end{" "}
-              {authUser?.planRenewsAt ? `on ${String(authUser.planRenewsAt).slice(0, 10)}` : "at period end"}{" "}
-              — zero future charges.
-            </span>
-          ) : (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span>Need to stop your Pro plan? Cancel anytime in 1 step.</span>
-              <button
-                type="button"
-                className="pp-btn-ghost pp-btn-xs"
-                onClick={() => setCancelModalOpen(true)}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+            <ShieldCheck size={14} aria-hidden="true" />
+            <span>Payment options:</span>
+          </span>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {paymentMethods.map((method) => (
+              <span
+                key={method}
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: 9999,
+                  background: "rgba(17, 17, 17, 0.07)",
+                  color: "#18181b",
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
               >
-                Cancel Plan
-              </button>
-            </div>
-          )}
+                {method}
+              </span>
+            ))}
+          </div>
         </div>
+
+        {isPaidActive && !isAlreadyCanceling && (
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              className="pp-btn-ghost pp-btn-xs"
+              onClick={() => setCancelModalOpen(true)}
+            >
+              Cancel Plan
+            </button>
+          </div>
+        )}
 
         <CancelSubscriptionModal
           isOpen={cancelModalOpen}
@@ -333,15 +451,6 @@ export default function PricingModal({
           onCanceled={handleCanceledPlan}
           onClose={() => setCancelModalOpen(false)}
         />
-
-        <p className="pp-setting-sub" style={{ marginTop: 12, textAlign: "center" }}>
-          Shown in USD. Taxes (such as GST) are displayed before checkout once billing launches — no
-          hidden charges. See our{" "}
-          <a href="/refund-policy" target="_blank" rel="noopener noreferrer">
-            Refund &amp; Cancellation Policy
-          </a>
-          .
-        </p>
       </div>
     </div>
   );

@@ -1104,12 +1104,30 @@ export default function Analyzer() {
 
             {/* Desktop (>= 1024px) Quiet Hairline Live Workspace Stats */}
             <div className="gr-desk-left-stats" aria-label="Workspace summary">
-              <div className="gr-desk-stat-row">
+              <button
+                type="button"
+                className="gr-desk-stat-row"
+                onClick={() => openPricingModal()}
+                style={{
+                  width: "100%",
+                  border: 0,
+                  background: "transparent",
+                  padding: "4px 0",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  textAlign: "left",
+                }}
+                title="View GritReach Plans & Payment Options"
+              >
                 <span>Plan</span>
-                <strong className="gr-desk-tnum">
-                  {planPolicy?.effectivePlan === "pro" ? "Pro · 4K" : "Free · 1080p"}
+                <strong className="gr-desk-tnum" style={{ textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  {planPolicy?.effectivePlan === "max"
+                    ? "Max · 4K"
+                    : planPolicy?.effectivePlan === "pro"
+                      ? "Pro · 4K"
+                      : "Free · 1080p"}
                 </strong>
-              </div>
+              </button>
               <div className="gr-desk-stat-row">
                 <span>Saved Videos</span>
                 <strong className="gr-desk-tnum">{projects.length}</strong>
